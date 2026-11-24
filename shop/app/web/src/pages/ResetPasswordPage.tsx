@@ -24,7 +24,7 @@ export const ResetPasswordPage: React.FC = () => {
           Đang chuyển hướng đến Huy Tutor SSO...
         </h1>
         <p className="text-xs text-gray-600">
-          Đặt lại mật khẩu được quản lý tập trung tại cổng xác thực SSO.
+          Đặt lại mật khẩu tại SSO.
         </p>
       </div>
     </main>

@@ -22,7 +22,7 @@ export const HeaderFooterDemoPage: React.FC = () => {
           <h2 className="font-extrabold text-[#e60049] uppercase">1. Điều khoản sử dụng</h2>
           <p>
             Tài liệu học tập và giảng dạy tại huytutor.edu.vn thuộc bản quyền của Hộ Kinh Doanh Huy
-            Crecom. Tài liệu đọc thử trên website được gắn lớp bảo vệ Watermark chéo nhằm chống sao
+            Crecom. Tài liệu đọc thử trên website được gắn Watermark chéo nhằm chống sao
             chép trái phép.
           </p>
         </div>
