@@ -580,7 +580,7 @@ export function evaluateBestComboForCart(params: {
     const discountPercent =
       totalOriginalPrice > 0 ? Math.round((comboDiscountAmount / totalOriginalPrice) * 100) : 0;
 
-    // Tính tổng giá bán lẻ của các tài liệu trong gói mà khách chưa sở hữu (chỉ loại trừ sở hữu cùng định dạng, khớp orderController.ts:744-755)
+    // Tính tổng giá bán lẻ sau khấu trừ nâng cấp PDF->Word của các tài liệu trong gói mà khách chưa sở hữu cùng định dạng
     const missingProds = pkgProds.filter((p) => {
       const cleanId = String(p.id || '').toLowerCase().trim();
       const cleanSlug = String(p.slug || '').toLowerCase().trim();
@@ -589,27 +589,48 @@ export function evaluateBestComboForCart(params: {
         return isOwnedSameFormat(oid) && (slug === cleanSlug || id === cleanId);
       });
     });
-    const missingRetailSum = missingProds.reduce(
-      (sum, p) => sum + getProductRetailPrice(p, activeFormat),
-      0
-    );
+
+    let missingPreComboSum = 0;
+    for (const p of missingProds) {
+      const retailPrice = getProductRetailPrice(p, activeFormat);
+      const matchingCartBase = bases.find(
+        (b) =>
+          matchesProductKey(p, b.item.slug || b.item.productId) ||
+          matchesProductKey(p, b.item.productId)
+      );
+      const qty = matchingCartBase ? matchingCartBase.qty : 1;
+      let itemUpgradeOffset = 0;
+      if (activeFormat === 'Word' && isOwnedPdfForWordUpgrade(p.slug || p.id)) {
+        const pdfRetailPrice = getProductRetailPrice(p, 'PDF');
+        const paidPdf = getPaidAmountForOwnedItem(p.slug || p.id, 'PDF', pdfRetailPrice);
+        itemUpgradeOffset = Math.min(Math.max(0, paidPdf), retailPrice);
+      } else if (matchingCartBase?.isUpgrade) {
+        itemUpgradeOffset = matchingCartBase.upgradeUnitOffset;
+      }
+      missingPreComboSum += Math.max(0, retailPrice - itemUpgradeOffset) * qty;
+    }
 
     // Mức thanh toán ưu đãi combo sau khi khấu trừ tiền tài liệu đã mua
     const discountedComboPayable = comboPrice - ownedOffsetAmount;
 
     // Khách hàng luôn được hưởng mức giá tối ưu nhất:
-    // - Nếu combo sau khấu trừ > 0: lấy mức tối ưu giữa (giá lẻ các cuốn còn thiếu) và (combo sau khấu trừ)
-    // - Nếu combo sau khấu trừ <= 0: khách chỉ cần thanh toán theo giá lẻ các cuốn còn thiếu
+    // - Nếu combo sau khấu trừ > 0: lấy mức tối ưu giữa (tổng giá sau nâng cấp các cuốn còn thiếu) và (combo sau khấu trừ)
+    // - Nếu combo sau khấu trừ <= 0: khách chỉ cần thanh toán theo tổng giá sau nâng cấp các cuốn còn thiếu
     let comboPayable = 0;
-    if (discountedComboPayable > 0) {
-      comboPayable = missingRetailSum > 0 ? Math.min(missingRetailSum, discountedComboPayable) : discountedComboPayable;
+    if (missingProds.length > 0) {
+      if (discountedComboPayable > 0) {
+        comboPayable = Math.min(missingPreComboSum, discountedComboPayable);
+      } else {
+        comboPayable = missingPreComboSum;
+      }
     } else {
-      comboPayable = missingRetailSum > 0 ? missingRetailSum : 0;
+      comboPayable = discountedComboPayable > 0 ? discountedComboPayable : 0;
     }
 
     // Tính toán các sản phẩm còn dư nằm ngoài combo (tính giá lẻ bình thường hoặc giá nâng cấp lẻ)
     const comboKeySet = buildComboKeySet(pkgProductIds);
     const extraItems: ExtraCartItemCalculation[] = [];
+    let comboItemsPreComboSum = 0;
     let extraItemsPayable = 0;
 
     for (const base of bases) {
@@ -618,7 +639,9 @@ export function evaluateBestComboForCart(params: {
       const itId = String(it.productId || '').toLowerCase().trim();
       const isPartOfCombo = comboKeySet.has(itSlug) || comboKeySet.has(itId);
 
-      if (!isPartOfCombo) {
+      if (isPartOfCombo) {
+        comboItemsPreComboSum += base.preComboLinePrice;
+      } else {
         extraItems.push({
           cartItemId: it.cartItemId,
           productId: it.productId,
@@ -633,6 +656,10 @@ export function evaluateBestComboForCart(params: {
         });
         extraItemsPayable += base.preComboLinePrice;
       }
+    }
+
+    if (comboItemsPreComboSum >= 0 && comboPayable > comboItemsPreComboSum) {
+      comboPayable = comboItemsPreComboSum;
     }
 
     const totalPayable = comboPayable + extraItemsPayable;
