@@ -69,7 +69,7 @@ export const CartDrawer: React.FC = () => {
     setCheckoutItems([...selectedCartItems]);
     setIsCartOpen(false);
     setIsCheckoutOpen(true);
-    deselectAllCartItems();
+    deselectAllCartItems({ silent: true });
   };
 
   return (

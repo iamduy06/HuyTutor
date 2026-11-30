@@ -66,7 +66,7 @@ export interface StoreContextValue {
   buyNow: (product: Product, formatCode: UiFormatCode, quantity?: number) => void;
   toggleCartItemSelect: (cartItemId: string) => void;
   selectOnlyFormat: (formatCode: UiFormatCode) => void;
-  deselectAllCartItems: () => void;
+  deselectAllCartItems: (options?: { silent?: boolean }) => void;
   bulkChangeSelectedFormats: (targetFormat: 'Word' | 'PDF') => void;
   updateCartItemQty: (cartItemId: string, delta: number) => void;
   updateCartItemFormat: (cartItemId: string, newFormatCode: UiFormatCode) => void;
@@ -1467,7 +1467,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const deselectAllCartItems = () => {
+  const deselectAllCartItems = (options?: { silent?: boolean }) => {
+    if (options?.silent) {
+      prevMatchedComboRef.current = { id: null, title: null, count: 0 };
+    }
     setCartItems((prev) => prev.map((item) => ({ ...item, selected: false })));
   };
 

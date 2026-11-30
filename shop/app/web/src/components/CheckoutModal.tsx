@@ -50,7 +50,10 @@ export const CheckoutModal: React.FC = () => {
   const [needInvoice, setNeedInvoice] = useState(false);
   const [invoiceTaxOrCccd, setInvoiceTaxOrCccd] = useState('');
   const [invoiceAddress, setInvoiceAddress] = useState('');
-  const [flashcardQuantity, setFlashcardQuantity] = useState<number>(1);
+  const [flashcardQtyOverride, setFlashcardQtyOverride] = useState<{
+    baseSignature: string;
+    quantity: number;
+  } | null>(null);
   const [selectedGateway, setSelectedGateway] = useState<'sepay' | 'paypal'>('sepay');
   const isVietnamUser = clientRegion.isVietnam !== false && clientRegion.country === 'VN';
   const isVatInvoiceEnabled = Boolean(siteConfigs?.checkout_config?.enable_vat_invoice);
@@ -130,7 +133,12 @@ export const CheckoutModal: React.FC = () => {
   const [pendingOrderItems, setPendingOrderItems] = useState<CartItem[]>([]);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
 
+  const orderSessionVersionRef = useRef<number>(0);
+  const activeOrderCodeRef = useRef<string | null>(null);
+
   const resetOrderState = () => {
+    orderSessionVersionRef.current += 1;
+    activeOrderCodeRef.current = null;
     setCreatedOrder(null);
     setPaymentInfo(null);
     setPendingOrderSignature(null);
@@ -152,9 +160,30 @@ export const CheckoutModal: React.FC = () => {
     return selectedFormats[0] || 'Word';
   }, [effectiveCheckoutItems, selectedFormats]);
 
-  const currentCheckoutSignature = useMemo(
+  const baseCheckoutSignature = useMemo(
     () => buildCheckoutSignature(effectiveCheckoutItems, user?.id),
     [effectiveCheckoutItems, user?.id]
+  );
+
+  const initialFlashcardQty = Math.max(1, Number(effectiveCheckoutItems[0]?.quantity) || 1);
+  const flashcardQuantity =
+    isCheckoutOpen &&
+    flashcardQtyOverride &&
+    flashcardQtyOverride.baseSignature === baseCheckoutSignature
+      ? flashcardQtyOverride.quantity
+      : initialFlashcardQty;
+
+  const effectiveCheckoutItemsWithQty = useMemo(() => {
+    if (activeFormat === 'Flashcard') {
+      const qty = Math.max(1, flashcardQuantity);
+      return effectiveCheckoutItems.map((it) => ({ ...it, quantity: qty }));
+    }
+    return effectiveCheckoutItems;
+  }, [effectiveCheckoutItems, activeFormat, flashcardQuantity]);
+
+  const currentCheckoutSignature = useMemo(
+    () => buildCheckoutSignature(effectiveCheckoutItemsWithQty, user?.id),
+    [effectiveCheckoutItemsWithQty, user?.id]
   );
 
   // Synchronous render guard so stale unpaid orders never flicker for even 1 frame
@@ -181,6 +210,7 @@ export const CheckoutModal: React.FC = () => {
 
   const activeOrder = isOrderValidForCurrentSession ? createdOrder : null;
   const activePaymentInfo = isOrderValidForCurrentSession ? paymentInfo : null;
+  activeOrderCodeRef.current = activeOrder?.order_code || null;
 
   // Reset unpaid/paid order state on logout, user switch, closed paid order, or invalidated session
   useEffect(() => {
@@ -200,7 +230,7 @@ export const CheckoutModal: React.FC = () => {
       resetOrderState();
       setNeedInvoice(false);
       setConsentOrderProcessing(false);
-      setFlashcardQuantity(Math.max(1, Number(effectiveCheckoutItems[0]?.quantity) || 1));
+      setFlashcardQtyOverride(null);
     }
   }, [
     user?.id,
@@ -209,15 +239,14 @@ export const CheckoutModal: React.FC = () => {
     paymentInfo,
     pendingOrderSignature,
     isOrderValidForCurrentSession,
-    effectiveCheckoutItems,
   ]);
 
-  // Sync flashcardQuantity from current checkout selection when opening form
+  // Clear local Flashcard quantity override whenever modal closes so reopening syncs cleanly from incoming items
   useEffect(() => {
-    if (isCheckoutOpen && !activeOrder && effectiveCheckoutItems.length > 0) {
-      setFlashcardQuantity(Math.max(1, Number(effectiveCheckoutItems[0]?.quantity) || 1));
+    if (!isCheckoutOpen) {
+      setFlashcardQtyOverride(null);
     }
-  }, [isCheckoutOpen, activeOrder, currentCheckoutSignature]);
+  }, [isCheckoutOpen]);
 
   const clearSelectedCartItemsRef = useRef(clearSelectedCartItems);
   clearSelectedCartItemsRef.current = clearSelectedCartItems;
@@ -237,11 +266,18 @@ export const CheckoutModal: React.FC = () => {
     if (!isCheckoutOpen || !activeOrderCode || activeOrderPaymentStatus === 'paid') return;
 
     let isCancelled = false;
+    const capturedVersion = orderSessionVersionRef.current;
 
     const pollStatus = async () => {
       try {
         const res = await apiClient.getOrderStatus(activeOrderCode, activeOrderViewToken);
-        if (isCancelled) return;
+        if (
+          isCancelled ||
+          orderSessionVersionRef.current !== capturedVersion ||
+          activeOrderCodeRef.current !== activeOrderCode
+        ) {
+          return;
+        }
         if (res.order.order_code === activeOrderCode && res.order.payment_status === 'paid') {
           setCreatedOrder(res.order);
           clearSelectedCartItemsRef.current(pendingOrderItemsRef.current);
@@ -267,14 +303,6 @@ export const CheckoutModal: React.FC = () => {
     const cfg = pkgBlock?.config as ComboPackagesBlockConfig | undefined;
     return (cfg?.packages || []) as ComboPackageItem[];
   }, [siteConfigs?.combo_page_blocks]);
-
-  const effectiveCheckoutItemsWithQty = useMemo(() => {
-    if (activeFormat === 'Flashcard') {
-      const qty = Math.max(1, flashcardQuantity);
-      return effectiveCheckoutItems.map((it) => ({ ...it, quantity: qty }));
-    }
-    return effectiveCheckoutItems;
-  }, [effectiveCheckoutItems, activeFormat, flashcardQuantity]);
 
   const hasCheckoutFormatConflict = useMemo(
     () => new Set(effectiveCheckoutItemsWithQty.map((it) => it.formatCode)).size > 1,
@@ -341,8 +369,9 @@ export const CheckoutModal: React.FC = () => {
 
   const handleClose = () => {
     hasTrackedBeginCheckoutRef.current = false;
+    setFlashcardQtyOverride(null);
     setCheckoutItems([]);
-    deselectAllCartItems();
+    deselectAllCartItems({ silent: true });
     setIsCheckoutOpen(false);
     setFormError(null);
     setVerifyingPayment(false);
@@ -481,6 +510,8 @@ export const CheckoutModal: React.FC = () => {
         })),
       });
 
+      orderSessionVersionRef.current += 1;
+      activeOrderCodeRef.current = response.order.order_code;
       setCreatedOrder(response.order);
       setPaymentInfo(response.paymentInstruction);
       setPendingOrderSignature(currentCheckoutSignature);
@@ -498,10 +529,17 @@ export const CheckoutModal: React.FC = () => {
     if (!activeOrder) return;
     const targetOrderCode = activeOrder.order_code;
     const targetViewToken = activeOrder.view_token;
+    const capturedVersion = orderSessionVersionRef.current;
     setVerifyingPayment(true);
     setFormError(null);
     try {
       const res = await apiClient.getOrderStatus(targetOrderCode, targetViewToken);
+      if (
+        orderSessionVersionRef.current !== capturedVersion ||
+        activeOrderCodeRef.current !== targetOrderCode
+      ) {
+        return;
+      }
       if (res.order.order_code !== targetOrderCode) return;
       if (res.order.payment_status === 'paid') {
         setCreatedOrder(res.order);
@@ -511,9 +549,17 @@ export const CheckoutModal: React.FC = () => {
         showToastRef.current('Hệ thống đang kiểm tra giao dịch từ ngân hàng, vui lòng đợi trong giây lát...');
       }
     } catch {
+      if (
+        orderSessionVersionRef.current !== capturedVersion ||
+        activeOrderCodeRef.current !== targetOrderCode
+      ) {
+        return;
+      }
       setFormError('Chưa nhận được giao dịch hoặc đang xử lý. Vui lòng kiểm tra lại sau ít phút.');
     } finally {
-      setVerifyingPayment(false);
+      if (orderSessionVersionRef.current === capturedVersion) {
+        setVerifyingPayment(false);
+      }
     }
   };
 
@@ -737,7 +783,12 @@ export const CheckoutModal: React.FC = () => {
                       min={1}
                       max={500}
                       value={flashcardQuantity}
-                      onChange={(e) => setFlashcardQuantity(Math.max(1, Number(e.target.value)))}
+                      onChange={(e) =>
+                        setFlashcardQtyOverride({
+                          baseSignature: baseCheckoutSignature,
+                          quantity: Math.max(1, Number(e.target.value)),
+                        })
+                      }
                       className="w-full border border-[#e60049] rounded-sm px-3 py-2 text-xs focus:outline-none"
                     />
                   </div>
