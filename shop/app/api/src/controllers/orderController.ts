@@ -551,7 +551,10 @@ export const orderController = {
             ? Math.max(1, Number(flashcardQuantity))
             : Math.max(1, Number(rawItem.quantity || 1));
         const dbProd = allProducts.find(
-          (p) => p.id === slugOrId || p.slug === slugOrId || p.code === slugOrId
+          (p) =>
+            String(p.id || '').toLowerCase().trim() === slugOrId.toLowerCase().trim() ||
+            String(p.slug || '').toLowerCase().trim() === slugOrId.toLowerCase().trim() ||
+            String(p.code || '').toLowerCase().trim() === slugOrId.toLowerCase().trim()
         );
 
         // SEC-06: Chặn đứng thao túng giá từ client - Bắt buộc sản phẩm và định dạng phải tồn tại trong DB
@@ -607,9 +610,14 @@ export const orderController = {
       const userId = req.user.id;
       const orderProductKeys = new Set(
         resolvedItems.flatMap((it) => {
-          const dbP = allProducts.find((p) => p.id === it.product_id || p.slug === it.product_id);
+          const cleanItId = String(it.product_id || '').toLowerCase().trim();
+          const dbP = allProducts.find(
+            (p) =>
+              String(p.id || '').toLowerCase().trim() === cleanItId ||
+              String(p.slug || '').toLowerCase().trim() === cleanItId
+          );
           return [
-            String(it.product_id || '').toLowerCase().trim(),
+            cleanItId,
             dbP ? String(dbP.id).toLowerCase().trim() : '',
             dbP ? String(dbP.slug).toLowerCase().trim() : '',
           ].filter(Boolean);
@@ -619,12 +627,23 @@ export const orderController = {
       const resolveProductKeys = (prodIdOrSlug: string) => {
         const clean = String(prodIdOrSlug || '').toLowerCase().trim();
         const prod = allProducts.find(
-          (p) => String(p.id).toLowerCase().trim() === clean || String(p.slug).toLowerCase().trim() === clean
+          (p) =>
+            String(p.id || '').toLowerCase().trim() === clean ||
+            String(p.slug || '').toLowerCase().trim() === clean
         );
         return {
           id: prod ? String(prod.id).toLowerCase().trim() : clean,
           slug: prod ? String(prod.slug).toLowerCase().trim() : clean,
         };
+      };
+
+      const matchesProductKey = (prod: any, key: string): boolean => {
+        const clean = String(key || '').toLowerCase().trim();
+        if (!clean || !prod) return false;
+        return (
+          String(prod.id || '').toLowerCase().trim() === clean ||
+          String(prod.slug || '').toLowerCase().trim() === clean
+        );
       };
 
       const isOwnedSameFormat = (prodIdOrSlug: string): boolean => {
@@ -683,8 +702,8 @@ export const orderController = {
           if (badgeFormat === selectedFormat) {
             const match = (pkg.discount_badge || '').match(/(\d+)\s*%/);
             const discountPct = match ? parseInt(match[1], 10) : 0;
-            const pkgProds = allProducts.filter(
-              (p) => pkgProductIds.includes(p.id) || pkgProductIds.includes(p.slug)
+            const pkgProds = allProducts.filter((p) =>
+              pkgProductIds.some((pid) => matchesProductKey(p, pid))
             );
             const sumOrig = pkgProds.reduce((sum, p) => {
               const fmt = p.formats?.find((f: any) => f.format_code === selectedFormat && f.is_active);
@@ -701,13 +720,13 @@ export const orderController = {
         let ownedOffsetAmount = 0;
 
         for (const prodKey of pkgProductIds) {
-          const cleanKey = String(prodKey).toLowerCase().trim();
-          const inOrder = orderProductKeys.has(cleanKey);
-          const dbProd = allProducts.find(
-            (p) =>
-              String(p.id).toLowerCase().trim() === cleanKey ||
-              String(p.slug).toLowerCase().trim() === cleanKey
-          );
+          const cleanKey = String(prodKey || '').toLowerCase().trim();
+          const resolved = resolveProductKeys(prodKey);
+          const inOrder =
+            orderProductKeys.has(cleanKey) ||
+            orderProductKeys.has(resolved.id) ||
+            orderProductKeys.has(resolved.slug);
+          const dbProd = allProducts.find((p) => matchesProductKey(p, prodKey));
           const fmtObj = dbProd?.formats?.find((f: any) => f.format_code === selectedFormat);
           const retailPrice = fmtObj ? Number(fmtObj.price || 0) : 0;
           const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
@@ -730,8 +749,8 @@ export const orderController = {
 
         if (!allAccountedFor || cartProductIds.length === 0) continue;
 
-        const pkgProds = allProducts.filter(
-          (p) => pkgProductIds.includes(p.id) || pkgProductIds.includes(p.slug)
+        const pkgProds = allProducts.filter((p) =>
+          pkgProductIds.some((pid) => matchesProductKey(p, pid))
         );
         const totalOriginalPrice = pkgProds.reduce((sum, p) => {
           const fmt = p.formats?.find((f: any) => f.format_code === selectedFormat && f.is_active);
@@ -749,48 +768,70 @@ export const orderController = {
             return isOwnedSameFormat(oid) && (slug === cleanSlug || id === cleanId);
           });
         });
-        const missingRetailSum = missingProds.reduce((sum, p) => {
+        let missingPreComboSum = 0;
+        for (const p of missingProds) {
           const fmt = p.formats?.find((f: any) => f.format_code === selectedFormat && f.is_active);
-          return sum + (fmt ? Number(fmt.price || 0) : 0);
-        }, 0);
+          const retailPrice = fmt ? Number(fmt.price || 0) : 0;
+          const matchingOrderItem = resolvedItems.find((it) => matchesProductKey(p, it.product_id));
+          const qty = matchingOrderItem ? matchingOrderItem.quantity : 1;
+          let itemUpgradeOffset = 0;
+          if (selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(p.slug || p.id)) {
+            const pdfFmt = p.formats?.find((f: any) => f.format_code === 'PDF');
+            const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
+            const paidPdf = await getHistoricalPaidAmount(userId, email1, p.slug || p.id, 'PDF', pdfRetailPrice);
+            itemUpgradeOffset = Math.min(Math.max(0, paidPdf), retailPrice);
+          }
+          missingPreComboSum += Math.max(0, retailPrice - itemUpgradeOffset) * qty;
+        }
 
         const discountedComboPayable = comboPrice - ownedOffsetAmount;
         let comboPayable = 0;
-        if (discountedComboPayable > 0) {
-          comboPayable = missingRetailSum > 0 ? Math.min(missingRetailSum, discountedComboPayable) : discountedComboPayable;
+        if (missingProds.length > 0) {
+          if (discountedComboPayable > 0) {
+            comboPayable = Math.min(missingPreComboSum, discountedComboPayable);
+          } else {
+            comboPayable = missingPreComboSum;
+          }
         } else {
-          comboPayable = missingRetailSum > 0 ? missingRetailSum : 0;
+          comboPayable = discountedComboPayable > 0 ? discountedComboPayable : 0;
         }
 
         // Các tài liệu ngoài combo (nếu có): Tính giá lẻ hoặc nâng cấp PDF -> Word lẻ
         const comboKeySet = new Set(
           pkgProductIds.flatMap((id) => {
-            const prod = allProducts.find((p) => p.id === id || p.slug === id);
+            const prod = allProducts.find((p) => matchesProductKey(p, id));
             return [
-              String(id).toLowerCase().trim(),
+              String(id || '').toLowerCase().trim(),
               prod ? String(prod.id).toLowerCase().trim() : '',
               prod ? String(prod.slug).toLowerCase().trim() : '',
             ].filter(Boolean);
           })
         );
 
+        let comboItemsPreComboSum = 0;
         let extraItemsPayable = 0;
         for (const item of resolvedItems) {
           const itId = String(item.product_id || '').toLowerCase().trim();
-          const isPartOfCombo = comboKeySet.has(itId);
-          if (!isPartOfCombo) {
-            const isUpgrade = selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(itId);
-            if (isUpgrade) {
-              const dbProd = allProducts.find((p) => p.id === itId || p.slug === itId);
-              const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
-              const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
-              const paidPdf = await getHistoricalPaidAmount(userId, email1, itId, 'PDF', pdfRetailPrice);
-              const upgradeOffset = Math.min(paidPdf, item.unit_price);
-              extraItemsPayable += Math.max(0, item.unit_price - upgradeOffset) * item.quantity;
-            } else {
-              extraItemsPayable += item.unit_price * item.quantity;
-            }
+          const dbProd = allProducts.find((p) => matchesProductKey(p, itId));
+          const itSlug = dbProd ? String(dbProd.slug || '').toLowerCase().trim() : '';
+          const isPartOfCombo = comboKeySet.has(itId) || (itSlug ? comboKeySet.has(itSlug) : false);
+          const isUpgrade = selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(itId);
+          let upgradeOffset = 0;
+          if (isUpgrade) {
+            const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
+            const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
+            const paidPdf = await getHistoricalPaidAmount(userId, email1, itId, 'PDF', pdfRetailPrice);
+            upgradeOffset = Math.min(Math.max(0, paidPdf), item.unit_price);
           }
+          const linePreCombo = Math.max(0, item.unit_price - upgradeOffset) * item.quantity;
+          if (isPartOfCombo) {
+            comboItemsPreComboSum += linePreCombo;
+          } else {
+            extraItemsPayable += linePreCombo;
+          }
+        }
+        if (comboItemsPreComboSum >= 0 && comboPayable > comboItemsPreComboSum) {
+          comboPayable = comboItemsPreComboSum;
         }
 
         const totalPayable = comboPayable + extraItemsPayable;
@@ -832,7 +873,7 @@ export const orderController = {
           const itId = String(item.product_id || '').toLowerCase().trim();
           const isUpgrade = selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(itId);
           if (isUpgrade) {
-            const dbProd = allProducts.find((p) => p.id === itId || p.slug === itId);
+            const dbProd = allProducts.find((p) => matchesProductKey(p, itId));
             const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
             const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
             const paidPdf = await getHistoricalPaidAmount(userId, email1, itId, 'PDF', pdfRetailPrice);
