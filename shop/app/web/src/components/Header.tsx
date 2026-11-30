@@ -30,10 +30,28 @@ export const Header: React.FC = () => {
 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // Chỉ lấy các menu đang kích hoạt, sắp xếp theo sort_order
+  // Chỉ lấy các menu đang kích hoạt, sắp xếp theo sort_order và sắp xếp menu con theo order_index
   const activeMenus = (menus || [])
     .filter((m) => m.is_active)
-    .sort((a, b) => a.sort_order - b.sort_order);
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((m) => ({
+      ...m,
+      children: Array.isArray(m.children)
+        ? [...m.children]
+            .filter((sub) => sub.is_active !== false)
+            .sort((a, b) => {
+              const orderA =
+                typeof a.order_index === 'number' && Number.isFinite(a.order_index)
+                  ? a.order_index
+                  : Number.MAX_SAFE_INTEGER;
+              const orderB =
+                typeof b.order_index === 'number' && Number.isFinite(b.order_index)
+                  ? b.order_index
+                  : Number.MAX_SAFE_INTEGER;
+              return orderA - orderB;
+            })
+        : [],
+    }));
 
   const isPathActive = (slug: string) => {
     if (slug === '/') return location.pathname === '/';

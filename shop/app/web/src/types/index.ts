@@ -44,6 +44,7 @@ export interface MenuItemChild {
   url: string;
   order_index?: number;
   is_highlight?: boolean;
+  is_active?: boolean;
 }
 
 export interface MenuItem {
