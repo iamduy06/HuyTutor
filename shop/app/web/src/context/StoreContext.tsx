@@ -18,6 +18,7 @@ import {
 } from '../types';
 import {
   evaluateBestComboForCart,
+  createFallbackCartEvaluation,
   detectComboTransitionNotice,
   ComboCartEvaluation,
 } from '../utils/comboPricingEngine';
@@ -70,8 +71,9 @@ export interface StoreContextValue {
   updateCartItemQty: (cartItemId: string, delta: number) => void;
   updateCartItemFormat: (cartItemId: string, newFormatCode: UiFormatCode) => void;
   removeCartItem: (cartItemId: string) => void;
-  clearSelectedCartItems: () => void;
+  clearSelectedCartItems: (explicitItems?: CartItem[]) => void;
   clearCart: () => Promise<void>;
+  cartMutationNonce: number;
   checkoutItems: CartItem[];
   setCheckoutItems: (items: CartItem[]) => void;
 
@@ -352,6 +354,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutItems, setCheckoutItems] = useState<CartItem[]>([]);
+  const [cartMutationNonce, setCartMutationNonce] = useState<number>(0);
   const [sampleModalProduct, setSampleModalProduct] = useState<Product | null>(null);
   const [formatModalProduct, setFormatModalProduct] = useState<Product | null>(null);
   const [formatModalInitialFormat, setFormatModalInitialFormat] = useState<UiFormatCode | undefined>(undefined);
@@ -1030,6 +1033,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
+    setCartMutationNonce((n) => n + 1);
+
     let unitPrice = resolveFormatPrice(product, formatCode);
     const originalPrice = unitPrice;
     let upgradeOffset = 0;
@@ -1193,6 +1198,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (formatCode !== 'Flashcard') {
+      const existingMatch = cartItems.find((it) => it.cartItemId === cartItemId);
+      const checkoutBuyNowItem: CartItem = {
+        ...buyNowItem,
+        cartItemId: existingMatch ? existingMatch.cartItemId : cartItemId,
+      };
       setCartItems((prev) => {
         const normalized = prev.map((it) => ({
           ...it,
@@ -1234,9 +1244,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           },
         ];
       });
+      setCheckoutItems([checkoutBuyNowItem]);
+      setIsCartOpen(false);
       setIsCheckoutOpen(true);
       return;
     } else {
+      const existingMatch = cartItems.find((it) => it.cartItemId === cartItemId);
+      const effectiveQty = existingMatch ? Math.max(existingMatch.quantity, quantity) : quantity;
+      const checkoutBuyNowItem: CartItem = {
+        ...buyNowItem,
+        cartItemId: existingMatch ? existingMatch.cartItemId : cartItemId,
+        quantity: effectiveQty,
+      };
       setCartItems((prev) => {
         const deselectedOtherFormats = prev.map((it) => ({
           ...it,
@@ -1271,6 +1290,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           },
         ];
       });
+      setCheckoutItems([checkoutBuyNowItem]);
     }
 
     setIsCartOpen(false);
@@ -1381,44 +1401,49 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
 
     if (actionType === 'open_checkout') {
+      const comboItems: CartItem[] = unownedProducts.map((p) => {
+        const defaultCartItemId = `${p.slug}__${formatCode}`;
+        const existingMatch = cartItems.find((it) => it.cartItemId === defaultCartItemId);
+        const cartItemId = existingMatch ? existingMatch.cartItemId : defaultCartItemId;
+        let unitPrice = resolveFormatPrice(p, formatCode);
+        const originalPrice = unitPrice;
+        let upgradeOffset = 0;
+        const status = checkOwnershipStatus(p.slug, formatCode);
+        const isUpgrade = status.isUpgrade;
+        if (isUpgrade) {
+          const pdfPrice = resolveFormatPrice(p, 'PDF');
+          upgradeOffset = Math.min(pdfPrice, unitPrice);
+          unitPrice = Math.max(0, unitPrice - upgradeOffset);
+        }
+        return {
+          cartItemId,
+          productId: p.id,
+          slug: p.slug,
+          categorySlug: p.category_slug,
+          code: p.code,
+          title: p.title,
+          googleFormProductName: p.google_form_product_name || p.title,
+          formatCode,
+          unitPrice,
+          originalPrice,
+          upgradeOffset,
+          isUpgrade,
+          upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+          quantity: 1,
+          selected: true,
+          isComboEligible: p.is_combo_eligible,
+          comboPackageId: pkg.id,
+          comboPackageTitle: pkg.title,
+        };
+      });
       if (!user) {
-        const comboItems: CartItem[] = unownedProducts.map((p) => {
-          const cartItemId = `${p.slug}__${formatCode}`;
-          let unitPrice = resolveFormatPrice(p, formatCode);
-          const originalPrice = unitPrice;
-          let upgradeOffset = 0;
-          const status = checkOwnershipStatus(p.slug, formatCode);
-          const isUpgrade = status.isUpgrade;
-          if (isUpgrade) {
-            const pdfPrice = resolveFormatPrice(p, 'PDF');
-            upgradeOffset = Math.min(pdfPrice, unitPrice);
-            unitPrice = Math.max(0, unitPrice - upgradeOffset);
-          }
-          return {
-            cartItemId,
-            productId: p.id,
-            slug: p.slug,
-            categorySlug: p.category_slug,
-            code: p.code,
-            title: p.title,
-            googleFormProductName: p.google_form_product_name || p.title,
-            formatCode,
-            unitPrice,
-            originalPrice,
-            upgradeOffset,
-            isUpgrade,
-            upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
-            quantity: 1,
-            selected: true,
-            isComboEligible: p.is_combo_eligible,
-            comboPackageId: pkg.id,
-            comboPackageTitle: pkg.title,
-          };
-        });
         savePendingCheckout(comboItems, 'buy_now');
         openAuthPrompt(comboItems);
+        setIsCartOpen(false);
         return;
       }
+      setCheckoutItems(comboItems);
+      setIsCartOpen(false);
       setIsCheckoutOpen(true);
     } else {
       setIsCartOpen(true);
@@ -1447,6 +1472,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const bulkChangeSelectedFormats = (targetFormat: 'Word' | 'PDF') => {
+    setCartMutationNonce((n) => n + 1);
     setCartItems((prev) => {
       let changedCount = 0;
       let skippedCount = 0;
@@ -1523,6 +1549,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateCartItemFormat = (cartItemId: string, newFormatCode: UiFormatCode) => {
+    const existingItem = cartItems.find((it) => it.cartItemId === cartItemId);
+    if (existingItem && existingItem.formatCode !== newFormatCode) {
+      const statusCheck = checkOwnershipStatus(existingItem.slug, newFormatCode);
+      if (statusCheck.canPurchase) {
+        setCartMutationNonce((n) => n + 1);
+      }
+    }
     setCartItems((prev) => {
       const item = prev.find((it) => it.cartItemId === cartItemId);
       if (!item) return prev;
@@ -1604,6 +1637,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateCartItemQty = (cartItemId: string, delta: number) => {
+    const existingTarget = cartItems.find((it) => it.cartItemId === cartItemId);
+    if (existingTarget && !(existingTarget.formatCode !== 'Flashcard' && delta > 0)) {
+      setCartMutationNonce((n) => n + 1);
+    }
     setCartItems((prev) => {
       const target = prev.find((it) => it.cartItemId === cartItemId);
       if (target && target.formatCode !== 'Flashcard' && delta > 0) {
@@ -1619,18 +1656,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const removeCartItem = (cartItemId: string) => {
+    setCartMutationNonce((n) => n + 1);
     setCartItems((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
   };
 
-  const clearSelectedCartItems = () => {
-    const checkoutIds = new Set(checkoutItems.map((it) => it.cartItemId));
+  const clearSelectedCartItems = (explicitItems?: CartItem[]) => {
+    const sourceItems = explicitItems && explicitItems.length > 0 ? explicitItems : checkoutItems;
+    const checkoutIds = new Set(sourceItems.map((it) => it.cartItemId));
     setCartItems((prev) =>
-      prev.filter((item) => !item.selected && !checkoutIds.has(item.cartItemId))
+      prev.filter((item) =>
+        checkoutIds.size > 0 ? !checkoutIds.has(item.cartItemId) : !item.selected
+      )
     );
     setCheckoutItems([]);
   };
 
   const clearCart = async () => {
+    setCartMutationNonce((n) => n + 1);
     setCartItems([]);
     if (typeof window !== 'undefined') {
       try {
@@ -1669,28 +1711,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const comboEvaluation = useMemo(() => {
     if (hasFormatConflict || selectedCartItems.length === 0) {
-      return {
-        matchedCombo: null,
-        comboProductIds: [],
-        extraItems: [],
-        originalSubtotal: selectedCartItems.reduce(
-          (acc, it) => acc + (it.originalPrice || it.unitPrice + (it.upgradeOffset || 0)) * it.quantity,
-          0
-        ),
-        comboDiscountAmount: 0,
-        ownedOffsetAmount: selectedCartItems.reduce((acc, it) => acc + (it.upgradeOffset || 0), 0),
-        finalPayableAmount: selectedCartItems.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0),
-        hasExtraItems: false,
-      };
+      return createFallbackCartEvaluation(selectedCartItems, products, userLibrary);
     }
     return evaluateBestComboForCart({
       selectedCartItems,
       activeFormat,
       allComboPackages: comboPackages,
+      comboRules,
       allProducts: products,
       userLibrary,
     });
-  }, [selectedCartItems, hasFormatConflict, activeFormat, comboPackages, products, userLibrary]);
+  }, [selectedCartItems, hasFormatConflict, activeFormat, comboPackages, comboRules, products, userLibrary]);
 
   const prevMatchedComboRef = useRef<{ id: string | null; title: string | null; count: number }>({
     id: null,
@@ -1717,39 +1748,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [comboEvaluation.matchedCombo?.packageId]);
 
-  const { subtotalAmount, discountPercent, discountAmount, totalAmount } = useMemo(() => {
-    if (comboEvaluation.matchedCombo) {
-      return {
-        subtotalAmount: comboEvaluation.originalSubtotal,
-        discountPercent: comboEvaluation.matchedCombo.discountPercent,
-        discountAmount: comboEvaluation.comboDiscountAmount,
-        totalAmount: comboEvaluation.finalPayableAmount,
-      };
-    }
-
-    const subtotal = selectedCartItems.reduce(
-      (sum, item) => sum + item.unitPrice * item.quantity,
-      0
-    );
-    const eligibleCount = selectedCartItems
-      .filter((item) => item.isComboEligible)
-      .reduce((sum, item) => sum + item.quantity, 0);
-
-    let bestDiscount = 0;
-    for (const rule of comboRules) {
-      if (eligibleCount >= rule.min_quantity && rule.discount_percent > bestDiscount) {
-        bestDiscount = rule.discount_percent;
-      }
-    }
-
-    const discAmt = Math.round((subtotal * bestDiscount) / 100);
-    return {
-      subtotalAmount: comboEvaluation.originalSubtotal || subtotal,
-      discountPercent: bestDiscount,
-      discountAmount: discAmt,
-      totalAmount: Math.max(0, subtotal - discAmt),
-    };
-  }, [comboEvaluation, selectedCartItems, comboRules]);
+  const subtotalAmount = comboEvaluation.originalSubtotal;
+  const discountPercent = comboEvaluation.discountPercent;
+  const discountAmount = comboEvaluation.cartComboSavingsAmount;
+  const totalAmount = comboEvaluation.finalPayableAmount;
 
   return (
     <StoreContext.Provider
@@ -1788,6 +1790,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         removeCartItem,
         clearSelectedCartItems,
         clearCart,
+        cartMutationNonce,
         checkoutItems,
         setCheckoutItems,
         isCartOpen,

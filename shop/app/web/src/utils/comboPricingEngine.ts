@@ -2,6 +2,7 @@ import {
   CartItem,
   ComboFormatPricing,
   ComboPackageItem,
+  ComboRule,
   Product,
   UiFormatCode,
   UI_FORMATS,
@@ -62,15 +63,300 @@ export interface ExtraCartItemCalculation {
   payableAmount: number;
 }
 
+export interface CartItemPricingBreakdown {
+  cartItemId: string;
+  productId: string;
+  slug: string;
+  title: string;
+  formatCode: UiFormatCode;
+  quantity: number;
+  originalUnitPrice: number;
+  originalLinePrice: number;
+  upgradeOffsetAmount: number;
+  preComboLinePrice: number;
+  comboDiscountAmount: number;
+  totalDiscountAmount: number;
+  discountPercent: number;
+  finalLinePrice: number;
+  finalUnitPrice: number;
+  isInMatchedCombo: boolean;
+  appliedComboTitle: string | null;
+  discountSource: 'combo_package' | 'combo_rule' | 'upgrade' | 'none';
+  isUpgrade: boolean;
+}
+
 export interface ComboCartEvaluation {
   matchedCombo: MatchedComboInfo | null;
+  matchedComboRule: ComboRule | null;
   comboProductIds: string[];
   extraItems: ExtraCartItemCalculation[];
+  itemBreakdowns: Record<string, CartItemPricingBreakdown>;
   originalSubtotal: number; // Tổng giá gốc của toàn bộ sản phẩm đang chọn trong giỏ
   comboDiscountAmount: number; // Tiền tiết kiệm từ gói Combo
+  cartComboSavingsAmount: number; // Tổng tiền tiết kiệm combo trên các sản phẩm trong giỏ
   ownedOffsetAmount: number; // Tiền khấu trừ tài liệu đã sở hữu
+  discountPercent: number; // Phần trăm giảm giá hiệu lực
   finalPayableAmount: number; // Tổng số tiền thực thanh toán
   hasExtraItems: boolean;
+}
+
+function matchesProductKey(prod: Product, key: string): boolean {
+  const clean = String(key || '').toLowerCase().trim();
+  if (!clean) return false;
+  return (
+    String(prod.id || '').toLowerCase().trim() === clean ||
+    String(prod.slug || '').toLowerCase().trim() === clean
+  );
+}
+
+/**
+ * Phân bổ số tiền nguyên (VND) theo tỷ lệ trọng số bằng phương pháp Hamilton (Largest Remainder)
+ * Đảm bảo sum(allocated) === Math.max(0, Math.round(totalPayable)) với sai số 0đ.
+ */
+export function allocateProportionalAmounts(weights: number[], totalPayable: number): number[] {
+  if (weights.length === 0) return [];
+  const target = Math.max(0, Math.round(totalPayable));
+  const safeWeights = weights.map((w) => Math.max(0, Number(w) || 0));
+  const totalWeight = safeWeights.reduce((sum, w) => sum + w, 0);
+
+  if (totalWeight <= 0) {
+    const n = safeWeights.length;
+    const base = Math.floor(target / n);
+    const rem = target - base * n;
+    return safeWeights.map((_, idx) => base + (idx < rem ? 1 : 0));
+  }
+
+  const exactShares = safeWeights.map((w) => (target * w) / totalWeight);
+  const floored = exactShares.map((s) => Math.floor(s));
+  const remainder = target - floored.reduce((sum, v) => sum + v, 0);
+
+  if (remainder > 0) {
+    const ranked = exactShares
+      .map((s, idx) => ({ idx, frac: s - floored[idx] }))
+      .sort((a, b) => {
+        if (Math.abs(b.frac - a.frac) > 1e-12) return b.frac - a.frac;
+        return a.idx - b.idx;
+      });
+    for (let i = 0; i < remainder; i++) {
+      floored[ranked[i].idx] += 1;
+    }
+  }
+
+  return floored;
+}
+
+interface ItemBasePricing {
+  item: CartItem;
+  qty: number;
+  originalUnitPrice: number;
+  originalLinePrice: number;
+  upgradeUnitOffset: number;
+  upgradeOffsetAmount: number;
+  preComboLinePrice: number;
+  isUpgrade: boolean;
+  isComboEligible: boolean;
+}
+
+function buildItemBasePricings(
+  items: CartItem[],
+  allProducts: Product[],
+  userLibrary: UserLibraryItem[]
+): ItemBasePricing[] {
+  const resolveKeys = (prodIdOrSlug: string) => {
+    const clean = String(prodIdOrSlug || '').toLowerCase().trim();
+    const prod = allProducts.find((p) => matchesProductKey(p, clean));
+    return {
+      id: prod ? String(prod.id).toLowerCase().trim() : clean,
+      slug: prod ? String(prod.slug).toLowerCase().trim() : clean,
+    };
+  };
+
+  const getPaidPdfAmount = (prodIdOrSlug: string, fallbackPrice: number): number => {
+    const { id, slug } = resolveKeys(prodIdOrSlug);
+    const matchedLib = userLibrary.find(
+      (lib) =>
+        lib.is_active &&
+        lib.format_code === 'PDF' &&
+        (String(lib.product_slug || '').toLowerCase().trim() === slug ||
+          String(lib.product_slug || '').toLowerCase().trim() === id ||
+          String(lib.id || '').toLowerCase().trim() === id)
+    );
+    if (matchedLib && typeof matchedLib.paid_amount === 'number' && matchedLib.paid_amount > 0) {
+      return matchedLib.paid_amount;
+    }
+    return fallbackPrice;
+  };
+
+  const ownsPdfForWordUpgrade = (prodIdOrSlug: string): boolean => {
+    const { id, slug } = resolveKeys(prodIdOrSlug);
+    return userLibrary.some(
+      (lib) =>
+        lib.is_active &&
+        lib.format_code === 'PDF' &&
+        (String(lib.product_slug || '').toLowerCase().trim() === slug ||
+          String(lib.product_slug || '').toLowerCase().trim() === id ||
+          String(lib.id || '').toLowerCase().trim() === id)
+    );
+  };
+
+  return items.map((it) => {
+    const qty = Math.max(1, Number(it.quantity) || 1);
+    const dbProd = allProducts.find(
+      (p) => matchesProductKey(p, it.productId) || matchesProductKey(p, it.slug)
+    );
+    const fallbackOrig =
+      Number(it.originalPrice) > 0
+        ? Number(it.originalPrice)
+        : Math.max(0, Number(it.unitPrice || 0) + (it.isUpgrade ? Number(it.upgradeOffset || 0) : 0));
+    const catalogPrice =
+      dbProd && it.formatCode !== 'Flashcard' ? getProductRetailPrice(dbProd, it.formatCode) : 0;
+    const originalUnitPrice = catalogPrice > 0 ? catalogPrice : fallbackOrig;
+    const originalLinePrice = originalUnitPrice * qty;
+
+    let upgradeUnitOffset = 0;
+    if (it.formatCode === 'Word' && ownsPdfForWordUpgrade(it.slug || it.productId)) {
+      const pdfRetailPrice = dbProd ? getProductRetailPrice(dbProd, 'PDF') : 0;
+      const fallbackPdf = pdfRetailPrice > 0 ? pdfRetailPrice : Number(it.upgradeOffset || 0);
+      const paidPdf = getPaidPdfAmount(it.slug || it.productId, fallbackPdf);
+      upgradeUnitOffset = Math.min(Math.max(0, paidPdf), originalUnitPrice);
+    } else if (it.isUpgrade) {
+      upgradeUnitOffset = Math.min(Math.max(0, Number(it.upgradeOffset || 0)), originalUnitPrice);
+    }
+
+    const isUpgrade = upgradeUnitOffset > 0 || Boolean(it.isUpgrade);
+    const upgradeOffsetAmount = upgradeUnitOffset * qty;
+    const preComboLinePrice = Math.max(0, originalUnitPrice - upgradeUnitOffset) * qty;
+    const isComboEligible = dbProd ? Boolean(dbProd.is_combo_eligible) : Boolean(it.isComboEligible);
+
+    return {
+      item: it,
+      qty,
+      originalUnitPrice,
+      originalLinePrice,
+      upgradeUnitOffset,
+      upgradeOffsetAmount,
+      preComboLinePrice,
+      isUpgrade,
+      isComboEligible,
+    };
+  });
+}
+
+function buildBreakdownEntry(params: {
+  base: ItemBasePricing;
+  finalLinePrice: number;
+  isInMatchedCombo: boolean;
+  appliedComboTitle: string | null;
+  discountSource: 'combo_package' | 'combo_rule' | 'upgrade' | 'none';
+}): CartItemPricingBreakdown {
+  const { base, finalLinePrice, isInMatchedCombo, appliedComboTitle, discountSource } = params;
+  const { item, qty, originalUnitPrice, originalLinePrice, upgradeOffsetAmount, preComboLinePrice, isUpgrade } = base;
+  const safeFinal = Math.max(0, Math.round(finalLinePrice));
+  const comboDiscountAmount = Math.max(0, preComboLinePrice - safeFinal);
+  const totalDiscountAmount = Math.max(0, originalLinePrice - safeFinal);
+  const discountPercent =
+    originalLinePrice > 0 && totalDiscountAmount > 0
+      ? Math.round((totalDiscountAmount / originalLinePrice) * 100)
+      : 0;
+  const finalUnitPrice = qty > 0 ? Math.round(safeFinal / qty) : safeFinal;
+
+  return {
+    cartItemId: item.cartItemId,
+    productId: item.productId,
+    slug: item.slug,
+    title: item.title,
+    formatCode: item.formatCode,
+    quantity: qty,
+    originalUnitPrice,
+    originalLinePrice,
+    upgradeOffsetAmount,
+    preComboLinePrice,
+    comboDiscountAmount,
+    totalDiscountAmount,
+    discountPercent,
+    finalLinePrice: safeFinal,
+    finalUnitPrice,
+    isInMatchedCombo,
+    appliedComboTitle,
+    discountSource,
+    isUpgrade,
+  };
+}
+
+/**
+ * Tạo đánh giá dự phòng đầy đủ itemBreakdowns khi giỏ hàng trống hoặc xung đột định dạng
+ */
+export function createFallbackCartEvaluation(
+  items: CartItem[],
+  allProducts: Product[],
+  userLibrary: UserLibraryItem[]
+): ComboCartEvaluation {
+  if (!items || items.length === 0) {
+    return {
+      matchedCombo: null,
+      matchedComboRule: null,
+      comboProductIds: [],
+      extraItems: [],
+      itemBreakdowns: {},
+      originalSubtotal: 0,
+      comboDiscountAmount: 0,
+      cartComboSavingsAmount: 0,
+      ownedOffsetAmount: 0,
+      discountPercent: 0,
+      finalPayableAmount: 0,
+      hasExtraItems: false,
+    };
+  }
+
+  const bases = buildItemBasePricings(items, allProducts, userLibrary);
+  const itemBreakdowns: Record<string, CartItemPricingBreakdown> = {};
+  const extraItems: ExtraCartItemCalculation[] = [];
+
+  let originalSubtotal = 0;
+  let ownedOffsetAmount = 0;
+  let finalPayableAmount = 0;
+
+  for (const base of bases) {
+    originalSubtotal += base.originalLinePrice;
+    ownedOffsetAmount += base.upgradeOffsetAmount;
+    finalPayableAmount += base.preComboLinePrice;
+
+    itemBreakdowns[base.item.cartItemId] = buildBreakdownEntry({
+      base,
+      finalLinePrice: base.preComboLinePrice,
+      isInMatchedCombo: false,
+      appliedComboTitle: null,
+      discountSource: base.isUpgrade ? 'upgrade' : 'none',
+    });
+
+    extraItems.push({
+      cartItemId: base.item.cartItemId,
+      productId: base.item.productId,
+      slug: base.item.slug,
+      title: base.item.title,
+      formatCode: base.item.formatCode,
+      unitPrice: base.originalUnitPrice,
+      quantity: base.qty,
+      isUpgrade: base.isUpgrade,
+      upgradeOffset: base.upgradeUnitOffset,
+      payableAmount: base.preComboLinePrice,
+    });
+  }
+
+  return {
+    matchedCombo: null,
+    matchedComboRule: null,
+    comboProductIds: [],
+    extraItems,
+    itemBreakdowns,
+    originalSubtotal,
+    comboDiscountAmount: 0,
+    cartComboSavingsAmount: 0,
+    ownedOffsetAmount,
+    discountPercent: 0,
+    finalPayableAmount,
+    hasExtraItems: false,
+  };
 }
 
 /**
@@ -94,46 +380,38 @@ export function evaluateBestComboForCart(params: {
   selectedCartItems: CartItem[];
   activeFormat: UiFormatCode;
   allComboPackages: ComboPackageItem[];
+  comboRules?: ComboRule[];
   allProducts: Product[];
   userLibrary: UserLibraryItem[];
 }): ComboCartEvaluation {
-  const { selectedCartItems, activeFormat, allComboPackages, allProducts, userLibrary } = params;
-
-  // Tính tổng giá gốc ban đầu của các item đang chọn trong giỏ
-  const originalSubtotal = selectedCartItems.reduce((acc, it) => {
-    const orig = it.originalPrice || it.unitPrice + (it.upgradeOffset || 0);
-    return acc + orig * it.quantity;
-  }, 0);
+  const {
+    selectedCartItems,
+    activeFormat,
+    allComboPackages,
+    comboRules = [],
+    allProducts,
+    userLibrary,
+  } = params;
 
   if (selectedCartItems.length === 0) {
-    return {
-      matchedCombo: null,
-      comboProductIds: [],
-      extraItems: [],
-      originalSubtotal: 0,
-      comboDiscountAmount: 0,
-      ownedOffsetAmount: 0,
-      finalPayableAmount: 0,
-      hasExtraItems: false,
-    };
+    return createFallbackCartEvaluation([], allProducts, userLibrary);
   }
+
+  const bases = buildItemBasePricings(selectedCartItems, allProducts, userLibrary);
+  const originalSubtotal = bases.reduce((acc, b) => acc + b.originalLinePrice, 0);
 
   // Tập sản phẩm trong giỏ (chuẩn hóa về slug và id)
   const cartProductKeys = new Set(
     selectedCartItems.flatMap((it) => [
       String(it.productId || '').toLowerCase().trim(),
       String(it.slug || '').toLowerCase().trim(),
-    ])
+    ]).filter(Boolean)
   );
 
   // Ánh xạ linh hoạt giữa Product ID (UUID) và Product Slug
   const resolveProductKeys = (prodIdOrSlug: string) => {
     const clean = String(prodIdOrSlug || '').toLowerCase().trim();
-    const prod = allProducts.find(
-      (p) =>
-        String(p.id || '').toLowerCase().trim() === clean ||
-        String(p.slug || '').toLowerCase().trim() === clean
-    );
+    const prod = allProducts.find((p) => matchesProductKey(p, clean));
     return {
       id: prod ? String(prod.id).toLowerCase().trim() : clean,
       slug: prod ? String(prod.slug).toLowerCase().trim() : clean,
@@ -186,6 +464,18 @@ export function evaluateBestComboForCart(params: {
     return fallbackPrice;
   };
 
+  const buildComboKeySet = (pkgProductIds: string[]) =>
+    new Set(
+      pkgProductIds.flatMap((id) => {
+        const prod = allProducts.find((p) => matchesProductKey(p, id));
+        return [
+          String(id || '').toLowerCase().trim(),
+          prod ? String(prod.id).toLowerCase().trim() : '',
+          prod ? String(prod.slug).toLowerCase().trim() : '',
+        ].filter(Boolean);
+      })
+    );
+
   // Quét các gói combo ứng viên khớp với định dạng activeFormat
   interface CandidateCombo {
     pkg: ComboPackageItem;
@@ -199,6 +489,7 @@ export function evaluateBestComboForCart(params: {
     ownedOffsetAmount: number;
     ownedProductTitles: string[];
     comboPayable: number;
+    comboKeySet: Set<string>;
     extraItems: ExtraCartItemCalculation[];
     totalPayable: number;
   }
@@ -211,6 +502,10 @@ export function evaluateBestComboForCart(params: {
     const pricings = ensurePackageFormatPricings(pkg);
     const formatPricing = pricings.find((fp) => fp.format_code === activeFormat && fp.is_enabled);
 
+    const pkgProds = allProducts.filter((p) =>
+      pkg.product_ids.some((pid) => matchesProductKey(p, pid))
+    );
+
     let comboPrice = 0;
     if (formatPricing && typeof formatPricing.combo_price === 'number' && formatPricing.combo_price > 0) {
       comboPrice = formatPricing.combo_price;
@@ -221,9 +516,6 @@ export function evaluateBestComboForCart(params: {
         // Dự phòng tính từ discount_badge nếu chưa có format_pricings
         const match = (pkg.discount_badge || '').match(/(\d+)\s*%/);
         const discountPct = match ? parseInt(match[1], 10) : 0;
-        const pkgProds = allProducts.filter(
-          (p) => pkg.product_ids.includes(p.id) || pkg.product_ids.includes(p.slug)
-        );
         const sumOrig = pkgProds.reduce((sum, p) => sum + getProductRetailPrice(p, activeFormat), 0);
         comboPrice = discountPct > 0 ? Math.round((sumOrig * (100 - discountPct)) / 100) : sumOrig;
       }
@@ -243,13 +535,13 @@ export function evaluateBestComboForCart(params: {
     let ownedOffsetAmount = 0;
 
     for (const prodKey of pkgProductIds) {
-      const cleanKey = String(prodKey).toLowerCase().trim();
-      const inCart = cartProductKeys.has(cleanKey);
-      const dbProd = allProducts.find(
-        (p) =>
-          String(p.id).toLowerCase().trim() === cleanKey ||
-          String(p.slug).toLowerCase().trim() === cleanKey
-      );
+      const cleanKey = String(prodKey || '').toLowerCase().trim();
+      const dbProd = allProducts.find((p) => matchesProductKey(p, cleanKey));
+      const resolved = resolveProductKeys(prodKey);
+      const inCart =
+        cartProductKeys.has(cleanKey) ||
+        cartProductKeys.has(resolved.id) ||
+        cartProductKeys.has(resolved.slug);
       const retailPrice = dbProd ? getProductRetailPrice(dbProd, activeFormat) : 0;
       const pdfRetailPrice = dbProd ? getProductRetailPrice(dbProd, 'PDF') : 0;
       const title = dbProd?.title || prodKey;
@@ -280,9 +572,6 @@ export function evaluateBestComboForCart(params: {
     if (!allAccountedFor || cartProductIds.length === 0) continue;
 
     // Tính tổng giá gốc của toàn bộ sản phẩm trong combo
-    const pkgProds = allProducts.filter(
-      (p) => pkg.product_ids.includes(p.id) || pkg.product_ids.includes(p.slug)
-    );
     const totalOriginalPrice = pkgProds.reduce(
       (sum, p) => sum + getProductRetailPrice(p, activeFormat),
       0
@@ -291,13 +580,13 @@ export function evaluateBestComboForCart(params: {
     const discountPercent =
       totalOriginalPrice > 0 ? Math.round((comboDiscountAmount / totalOriginalPrice) * 100) : 0;
 
-    // Tính tổng giá bán lẻ của các tài liệu trong gói mà khách chưa sở hữu
+    // Tính tổng giá bán lẻ của các tài liệu trong gói mà khách chưa sở hữu (chỉ loại trừ sở hữu cùng định dạng, khớp orderController.ts:744-755)
     const missingProds = pkgProds.filter((p) => {
-      const cleanId = String(p.id).toLowerCase().trim();
-      const cleanSlug = String(p.slug).toLowerCase().trim();
-      return !ownedProductIds.some((oid) => {
+      const cleanId = String(p.id || '').toLowerCase().trim();
+      const cleanSlug = String(p.slug || '').toLowerCase().trim();
+      return !pkgProductIds.some((oid) => {
         const { id, slug } = resolveProductKeys(oid);
-        return id === cleanId || slug === cleanSlug;
+        return isOwnedSameFormat(oid) && (slug === cleanSlug || id === cleanId);
       });
     });
     const missingRetailSum = missingProds.reduce(
@@ -319,45 +608,30 @@ export function evaluateBestComboForCart(params: {
     }
 
     // Tính toán các sản phẩm còn dư nằm ngoài combo (tính giá lẻ bình thường hoặc giá nâng cấp lẻ)
-    const comboKeySet = new Set(
-      pkgProductIds.flatMap((id) => {
-        const prod = allProducts.find((p) => p.id === id || p.slug === id);
-        return [
-          String(id).toLowerCase().trim(),
-          prod ? String(prod.id).toLowerCase().trim() : '',
-          prod ? String(prod.slug).toLowerCase().trim() : '',
-        ].filter(Boolean);
-      })
-    );
-
+    const comboKeySet = buildComboKeySet(pkgProductIds);
     const extraItems: ExtraCartItemCalculation[] = [];
     let extraItemsPayable = 0;
 
-    for (const it of selectedCartItems) {
+    for (const base of bases) {
+      const it = base.item;
       const itSlug = String(it.slug || it.productId || '').toLowerCase().trim();
       const itId = String(it.productId || '').toLowerCase().trim();
       const isPartOfCombo = comboKeySet.has(itSlug) || comboKeySet.has(itId);
 
       if (!isPartOfCombo) {
-        const isUpgrade = Boolean(it.isUpgrade);
-        const upgradeOffset = isUpgrade ? Number(it.upgradeOffset || 0) : 0;
-        const linePayable = isUpgrade
-          ? Math.max(0, it.unitPrice - upgradeOffset) * it.quantity
-          : it.unitPrice * it.quantity;
-
         extraItems.push({
           cartItemId: it.cartItemId,
           productId: it.productId,
           slug: it.slug,
           title: it.title,
           formatCode: it.formatCode,
-          unitPrice: it.unitPrice,
-          quantity: it.quantity,
-          isUpgrade,
-          upgradeOffset,
-          payableAmount: linePayable,
+          unitPrice: base.originalUnitPrice,
+          quantity: base.qty,
+          isUpgrade: base.isUpgrade,
+          upgradeOffset: base.upgradeUnitOffset,
+          payableAmount: base.preComboLinePrice,
         });
-        extraItemsPayable += linePayable;
+        extraItemsPayable += base.preComboLinePrice;
       }
     }
 
@@ -375,45 +649,123 @@ export function evaluateBestComboForCart(params: {
       ownedOffsetAmount,
       ownedProductTitles,
       comboPayable,
+      comboKeySet,
       extraItems,
       totalPayable,
     });
   }
 
-  // Nếu không khớp gói combo nào: tính theo giá lẻ / nâng cấp lẻ thông thường
+  // Nếu không khớp gói combo nào: áp dụng comboRules (chiết khấu % theo số lượng) hoặc tính theo giá lẻ / nâng cấp lẻ
   if (candidateCombos.length === 0) {
-    let regularTotal = 0;
-    let regularOffset = 0;
-    const extraItems: ExtraCartItemCalculation[] = selectedCartItems.map((it) => {
-      const isUpgrade = Boolean(it.isUpgrade);
-      const upgradeOffset = isUpgrade ? Number(it.upgradeOffset || 0) : 0;
-      const linePayable = isUpgrade
-        ? Math.max(0, it.unitPrice - upgradeOffset) * it.quantity
-        : it.unitPrice * it.quantity;
-      regularTotal += linePayable;
-      regularOffset += upgradeOffset;
+    const runningTotal = bases.reduce((sum, b) => sum + b.preComboLinePrice, 0);
+    const totalOwnedOffset = bases.reduce((sum, b) => sum + b.upgradeOffsetAmount, 0);
+    const totalEligibleBooks = bases.reduce(
+      (sum, b) => sum + (b.isComboEligible ? b.qty : 0),
+      0
+    );
+
+    let bestRule: ComboRule | null = null;
+    for (const rule of comboRules) {
+      if (rule.is_active === false) continue;
+      if (
+        totalEligibleBooks >= rule.min_quantity &&
+        rule.discount_percent > (bestRule ? bestRule.discount_percent : 0)
+      ) {
+        bestRule = rule;
+      }
+    }
+
+    if (bestRule && bestRule.discount_percent > 0) {
+      const legacyDiscountAmt = Math.round((runningTotal * bestRule.discount_percent) / 100);
+      const finalPayableAmount = Math.max(0, runningTotal - legacyDiscountAmt);
+      const allocatedAmounts = allocateProportionalAmounts(
+        bases.map((b) => b.preComboLinePrice),
+        finalPayableAmount
+      );
+
+      const itemBreakdowns: Record<string, CartItemPricingBreakdown> = {};
+      const extraItems: ExtraCartItemCalculation[] = [];
+
+      bases.forEach((base, idx) => {
+        const allocated = allocatedAmounts[idx];
+        itemBreakdowns[base.item.cartItemId] = buildBreakdownEntry({
+          base,
+          finalLinePrice: allocated,
+          isInMatchedCombo: false,
+          appliedComboTitle: bestRule!.name || `Ưu đãi Combo (-${bestRule!.discount_percent}%)`,
+          discountSource: 'combo_rule',
+        });
+
+        extraItems.push({
+          cartItemId: base.item.cartItemId,
+          productId: base.item.productId,
+          slug: base.item.slug,
+          title: base.item.title,
+          formatCode: base.item.formatCode,
+          unitPrice: base.originalUnitPrice,
+          quantity: base.qty,
+          isUpgrade: base.isUpgrade,
+          upgradeOffset: base.upgradeUnitOffset,
+          payableAmount: allocated,
+        });
+      });
+
+      const cartComboSavingsAmount = Object.values(itemBreakdowns).reduce(
+        (sum, b) => sum + b.comboDiscountAmount,
+        0
+      );
+
       return {
-        cartItemId: it.cartItemId,
-        productId: it.productId,
-        slug: it.slug,
-        title: it.title,
-        formatCode: it.formatCode,
-        unitPrice: it.unitPrice,
-        quantity: it.quantity,
-        isUpgrade,
-        upgradeOffset,
-        payableAmount: linePayable,
+        matchedCombo: null,
+        matchedComboRule: bestRule,
+        comboProductIds: [],
+        extraItems,
+        itemBreakdowns,
+        originalSubtotal,
+        comboDiscountAmount: legacyDiscountAmt,
+        cartComboSavingsAmount,
+        ownedOffsetAmount: totalOwnedOffset,
+        discountPercent: bestRule.discount_percent,
+        finalPayableAmount,
+        hasExtraItems: false,
+      };
+    }
+
+    const itemBreakdowns: Record<string, CartItemPricingBreakdown> = {};
+    const extraItems: ExtraCartItemCalculation[] = bases.map((base) => {
+      itemBreakdowns[base.item.cartItemId] = buildBreakdownEntry({
+        base,
+        finalLinePrice: base.preComboLinePrice,
+        isInMatchedCombo: false,
+        appliedComboTitle: null,
+        discountSource: base.isUpgrade ? 'upgrade' : 'none',
+      });
+      return {
+        cartItemId: base.item.cartItemId,
+        productId: base.item.productId,
+        slug: base.item.slug,
+        title: base.item.title,
+        formatCode: base.item.formatCode,
+        unitPrice: base.originalUnitPrice,
+        quantity: base.qty,
+        isUpgrade: base.isUpgrade,
+        upgradeOffset: base.upgradeUnitOffset,
+        payableAmount: base.preComboLinePrice,
       };
     });
 
     return {
       matchedCombo: null,
+      matchedComboRule: null,
       comboProductIds: [],
       extraItems,
+      itemBreakdowns,
       originalSubtotal,
       comboDiscountAmount: 0,
-      ownedOffsetAmount: regularOffset,
-      finalPayableAmount: regularTotal,
+      cartComboSavingsAmount: 0,
+      ownedOffsetAmount: totalOwnedOffset,
+      discountPercent: 0,
+      finalPayableAmount: Math.max(0, runningTotal),
       hasExtraItems: false,
     };
   }
@@ -434,9 +786,55 @@ export function evaluateBestComboForCart(params: {
 
   const best = candidateCombos[0];
 
+  // Phân bổ comboPayable cho từng sản phẩm thuộc gói Combo trong giỏ bằng Hamilton largest-remainder
+  const comboBases: ItemBasePricing[] = [];
+  const isComboFlags = bases.map((base) => {
+    const itSlug = String(base.item.slug || base.item.productId || '').toLowerCase().trim();
+    const itId = String(base.item.productId || '').toLowerCase().trim();
+    const inCombo = best.comboKeySet.has(itSlug) || best.comboKeySet.has(itId);
+    if (inCombo) {
+      comboBases.push(base);
+    }
+    return inCombo;
+  });
+
+  const allocatedComboAmounts = allocateProportionalAmounts(
+    comboBases.map((b) => b.preComboLinePrice),
+    best.comboPayable
+  );
+
+  const itemBreakdowns: Record<string, CartItemPricingBreakdown> = {};
+  let comboAllocIdx = 0;
+
+  bases.forEach((base, idx) => {
+    if (isComboFlags[idx]) {
+      const allocated = allocatedComboAmounts[comboAllocIdx++];
+      itemBreakdowns[base.item.cartItemId] = buildBreakdownEntry({
+        base,
+        finalLinePrice: allocated,
+        isInMatchedCombo: true,
+        appliedComboTitle: best.pkg.title,
+        discountSource: 'combo_package',
+      });
+    } else {
+      itemBreakdowns[base.item.cartItemId] = buildBreakdownEntry({
+        base,
+        finalLinePrice: base.preComboLinePrice,
+        isInMatchedCombo: false,
+        appliedComboTitle: null,
+        discountSource: base.isUpgrade ? 'upgrade' : 'none',
+      });
+    }
+  });
+
+  const cartComboSavingsAmount = Object.values(itemBreakdowns).reduce(
+    (sum, b) => sum + b.comboDiscountAmount,
+    0
+  );
+
   // Tổng tiền khấu trừ bao gồm: khấu trừ tài liệu combo + khấu trừ nâng cấp của sách lẻ ngoài combo
   const extraUpgradeOffset = best.extraItems.reduce(
-    (sum, it) => sum + (it.isUpgrade ? it.upgradeOffset : 0),
+    (sum, it) => sum + (it.isUpgrade ? it.upgradeOffset * it.quantity : 0),
     0
   );
   const totalOwnedOffset = best.ownedOffsetAmount + extraUpgradeOffset;
@@ -457,12 +855,16 @@ export function evaluateBestComboForCart(params: {
       ownedProductTitles: best.ownedProductTitles,
       comboPayable: best.comboPayable,
     },
+    matchedComboRule: null,
     comboProductIds: best.matchedProductIds,
     extraItems: best.extraItems,
+    itemBreakdowns,
     originalSubtotal,
     comboDiscountAmount: best.comboDiscountAmount,
+    cartComboSavingsAmount,
     ownedOffsetAmount: totalOwnedOffset,
-    finalPayableAmount: best.totalPayable,
+    discountPercent: best.discountPercent,
+    finalPayableAmount: Math.max(0, best.totalPayable),
     hasExtraItems: best.extraItems.length > 0,
   };
 }
