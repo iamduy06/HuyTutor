@@ -17,7 +17,6 @@ export const CartDrawer: React.FC = () => {
     comboEvaluation,
     subtotalAmount,
     discountPercent,
-    discountAmount,
     totalAmount,
     toggleCartItemSelect,
     selectOnlyFormat,
@@ -46,6 +45,11 @@ export const CartDrawer: React.FC = () => {
   });
 
   const hasInactiveItems = cartItems.some((item) => item.isInactive);
+
+  const cartUpgradeOffset = Object.values(comboEvaluation.itemBreakdowns || {}).reduce(
+    (sum, b) => sum + b.upgradeOffsetAmount,
+    0
+  );
 
   const isCheckoutDisabled =
     selectedCartItems.length === 0 ||
@@ -159,10 +163,21 @@ export const CartDrawer: React.FC = () => {
           ) : (
             cartItems.map((item) => {
               const alreadyOwned = isItemInLibrary && isItemInLibrary(item.slug, item.formatCode);
+              const breakdown = item.selected
+                ? comboEvaluation.itemBreakdowns?.[item.cartItemId]
+                : undefined;
+              const fallbackOrig =
+                (item.originalPrice || item.unitPrice + (item.upgradeOffset || 0)) * item.quantity;
+              const origPrice = breakdown ? breakdown.originalLinePrice : fallbackOrig;
+              const finalPrice = breakdown
+                ? breakdown.finalLinePrice
+                : item.unitPrice * item.quantity;
+              const savedTotal = Math.max(0, origPrice - finalPrice);
+
               return (
                 <div
                   key={item.cartItemId}
-                  className={`p-3.5 rounded-md border transition ${
+                  className={`p-3.5 rounded-sm border transition ${
                     item.isInactive
                       ? 'border-red-500 bg-red-50/50'
                       : item.selected
@@ -184,7 +199,7 @@ export const CartDrawer: React.FC = () => {
                         </span>
                         {item.isUpgrade && (
                           <span className="inline-block bg-emerald-700 text-white text-[10px] font-bold px-2 py-0.5 rounded-sm">
-                            NÂNG CẤP TỪ PDF ➔ WORD
+                            NÂNG CẤP TỪ PDF - WORD
                           </span>
                         )}
                       </div>
@@ -193,24 +208,36 @@ export const CartDrawer: React.FC = () => {
                         {item.title}
                       </h3>
 
-                      {/* Huy hiệu thuộc Gói Combo hoặc Tính giá lẻ */}
-                      {comboEvaluation.matchedCombo && (
-                        <div className="mt-1">
-                          {comboEvaluation.comboProductIds.some(
-                            (id) =>
-                              id.toLowerCase() === item.productId.toLowerCase() ||
-                              id.toLowerCase() === item.slug.toLowerCase()
-                          ) ? (
-                            <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-xs">
-                              Thuộc gói: {comboEvaluation.matchedCombo.title}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-xs">
-                              Tính giá lẻ
+                      {/* Huy hiệu thuộc Gói Combo / Combo Rule / Tính giá lẻ */}
+                      {breakdown?.isInMatchedCombo && comboEvaluation.matchedCombo ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                            Thuộc gói: {comboEvaluation.matchedCombo.title}
+                          </span>
+                          {breakdown.discountPercent > 0 && (
+                            <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                              -{breakdown.discountPercent}%
                             </span>
                           )}
                         </div>
-                      )}
+                      ) : breakdown?.discountSource === 'combo_rule' ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                            {breakdown.appliedComboTitle || 'Ưu đãi Combo'}
+                          </span>
+                          {breakdown.discountPercent > 0 && (
+                            <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                              -{breakdown.discountPercent}%
+                            </span>
+                          )}
+                        </div>
+                      ) : comboEvaluation.matchedCombo && item.selected ? (
+                        <div className="mt-1">
+                          <span className="text-[10px] font-bold text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-sm">
+                            Tính giá lẻ
+                          </span>
+                        </div>
+                      ) : null}
 
                       {item.isInactive && (
                         <div className="mt-2 p-2 bg-red-100 border border-red-300 rounded text-[11px] text-red-700 font-bold flex items-center gap-1.5 leading-snug">
@@ -248,10 +275,24 @@ export const CartDrawer: React.FC = () => {
                         </div>
                       ) : null}
 
-                      <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-gray-100">
-                        <span className="text-xs font-extrabold text-[#e60049]">
-                          {formatVnd(item.unitPrice * item.quantity)}
-                        </span>
+                      <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-gray-100 gap-2">
+                        <div className="flex flex-col">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-xs font-extrabold text-[#e60049]">
+                              {formatVnd(finalPrice)}
+                            </span>
+                            {savedTotal > 0 && (
+                              <span className="text-[11px] text-gray-400 line-through font-medium">
+                                {formatVnd(origPrice)}
+                              </span>
+                            )}
+                          </div>
+                          {savedTotal > 0 && (
+                            <span className="text-[10px] font-bold text-emerald-700">
+                              Đã giảm: -{formatVnd(savedTotal)}
+                            </span>
+                          )}
+                        </div>
 
                         {(() => {
                           const productObj = products.find(
@@ -403,17 +444,32 @@ export const CartDrawer: React.FC = () => {
             <span className="font-bold text-gray-800">{formatVnd(subtotalAmount)}</span>
           </div>
 
-          {comboEvaluation.matchedCombo ? (
+          {comboEvaluation.cartComboSavingsAmount > 0 && (
             <div className="flex justify-between text-xs text-[#e60049] font-bold">
-              <span>Ưu đãi gói combo ({comboEvaluation.matchedCombo.title}):</span>
-              <span>-{formatVnd(comboEvaluation.comboDiscountAmount)}</span>
+              <span>
+                {comboEvaluation.matchedCombo
+                  ? `Ưu đãi gói combo (${comboEvaluation.matchedCombo.title}):`
+                  : `Ưu đãi Combo tự động (-${discountPercent}%):`}
+              </span>
+              <span>-{formatVnd(comboEvaluation.cartComboSavingsAmount)}</span>
             </div>
-          ) : discountPercent > 0 ? (
-            <div className="flex justify-between text-xs text-[#e60049] font-bold">
-              <span>Ưu đãi Combo tự động (-{discountPercent}%):</span>
-              <span>-{formatVnd(discountAmount)}</span>
+          )}
+
+          {cartUpgradeOffset > 0 && (
+            <div className="flex justify-between text-xs text-emerald-700 font-bold">
+              <span>Khấu trừ nâng cấp từ PDF:</span>
+              <span>-{formatVnd(cartUpgradeOffset)}</span>
             </div>
-          ) : null}
+          )}
+
+          {comboEvaluation.matchedCombo &&
+            comboEvaluation.matchedCombo.ownedProductTitles.length > 0 &&
+            comboEvaluation.matchedCombo.ownedOffsetAmount > cartUpgradeOffset && (
+              <div className="text-[10px] text-gray-500 leading-snug">
+                Đã tự động áp dụng khấu trừ tài liệu đã sở hữu (
+                {comboEvaluation.matchedCombo.ownedProductTitles.join(', ')}) vào giá gói combo.
+              </div>
+            )}
 
           <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-1 border-t border-gray-200">
             <span>Tổng thanh toán:</span>

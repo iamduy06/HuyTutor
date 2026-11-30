@@ -1,6 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { CartItem, formatVnd } from '../types';
+import {
+  CartItem,
+  ComboPackageItem,
+  ComboPackagesBlockConfig,
+  formatVnd,
+  UiFormatCode,
+} from '../types';
+import {
+  createFallbackCartEvaluation,
+  evaluateBestComboForCart,
+} from '../utils/comboPricingEngine';
 
 function getSsoUrl(): string {
   const envUrl = import.meta.env.SSO_URL;
@@ -21,12 +32,39 @@ export const CheckoutAuthPromptModal: React.FC<CheckoutAuthPromptModalProps> = (
   onClose: propOnClose,
   items: propItems,
 }) => {
+  const { userLibrary } = useAuth();
   const store = useStore();
 
   const isOpen = propIsOpen !== undefined ? propIsOpen : store.isAuthPromptOpen;
   const onClose = propOnClose || store.closeAuthPrompt;
   const rawItems = propItems !== undefined ? propItems : store.pendingCheckoutItems;
   const items = Array.isArray(rawItems) ? rawItems : [];
+
+  const comboPackages = useMemo(() => {
+    const blocks = store.siteConfigs?.combo_page_blocks || [];
+    const pkgBlock = blocks.find((b: any) => b.type === 'combo_packages');
+    const cfg = pkgBlock?.config as ComboPackagesBlockConfig | undefined;
+    return (cfg?.packages || []) as ComboPackageItem[];
+  }, [store.siteConfigs?.combo_page_blocks]);
+
+  const authPromptEvaluation = useMemo(() => {
+    if (items.length === 0) {
+      return createFallbackCartEvaluation([], store.products, userLibrary);
+    }
+    const distinctFormats = Array.from(new Set(items.map((it) => it.formatCode)));
+    if (distinctFormats.length > 1) {
+      return createFallbackCartEvaluation(items, store.products, userLibrary);
+    }
+    const activeFmt: UiFormatCode = distinctFormats[0] || 'Word';
+    return evaluateBestComboForCart({
+      selectedCartItems: items,
+      activeFormat: activeFmt,
+      allComboPackages: comboPackages,
+      comboRules: store.comboRules,
+      allProducts: store.products,
+      userLibrary,
+    });
+  }, [items, comboPackages, store.comboRules, store.products, userLibrary]);
 
   // Close on Escape key
   useEffect(() => {
@@ -42,10 +80,11 @@ export const CheckoutAuthPromptModal: React.FC<CheckoutAuthPromptModalProps> = (
 
   if (!isOpen) return null;
 
-  const totalAmount = items.reduce(
-    (sum, it) => sum + (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1),
+  const authCartUpgradeOffset = Object.values(authPromptEvaluation.itemBreakdowns).reduce(
+    (sum, b) => sum + b.upgradeOffsetAmount,
     0
   );
+  const totalAmount = authPromptEvaluation.finalPayableAmount;
 
   const handleLoginRedirect = () => {
     if (typeof window === 'undefined') return;
@@ -102,44 +141,124 @@ export const CheckoutAuthPromptModal: React.FC<CheckoutAuthPromptModalProps> = (
                 Đơn hàng đang chờ của bạn:
               </div>
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {items.map((item, idx) => (
-                  <div
-                    key={item.cartItemId || idx}
-                    className="space-y-1 pb-2 border-b border-gray-100 last:border-b-0 last:pb-0"
-                  >
-                    <div className="flex justify-between items-start gap-2">
-                      <span className="text-gray-500 font-medium shrink-0">• Tài liệu:</span>
-                      <span className="font-bold text-gray-900 text-right leading-tight">{item.title}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-gray-500 font-medium">• Định dạng:</span>
-                      <span className="font-semibold text-gray-800">
-                        {item.formatCode === 'Word'
-                          ? 'Tài liệu Word'
-                          : item.formatCode === 'PDF'
-                          ? 'Tài liệu PDF'
-                          : item.formatCode === 'Flashcard'
-                          ? 'Tài khoản Flashcard'
-                          : item.formatCode}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-gray-500 font-medium">• Số lượng:</span>
-                      <span className="font-semibold text-gray-800">{item.quantity} bản</span>
-                    </div>
-                    {items.length > 1 && (
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-gray-500 font-medium">• Thành tiền:</span>
-                        <span className="font-bold text-[#e60049]">
-                          {formatVnd((Number(item.unitPrice) || 0) * (Number(item.quantity) || 1))}
+                {items.map((item, idx) => {
+                  const breakdown = authPromptEvaluation.itemBreakdowns[item.cartItemId];
+                  const fallbackOrig =
+                    (item.originalPrice || item.unitPrice + (item.upgradeOffset || 0)) *
+                    (Number(item.quantity) || 1);
+                  const origPrice = breakdown ? breakdown.originalLinePrice : fallbackOrig;
+                  const finalPrice = breakdown
+                    ? breakdown.finalLinePrice
+                    : (Number(item.unitPrice) || 0) * (Number(item.quantity) || 1);
+                  const savedTotal = Math.max(0, origPrice - finalPrice);
+
+                  return (
+                    <div
+                      key={item.cartItemId || idx}
+                      className="space-y-1 pb-2 border-b border-gray-100 last:border-b-0 last:pb-0"
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="text-gray-500 font-medium shrink-0">• Tài liệu:</span>
+                        <span className="font-bold text-gray-900 text-right leading-tight">
+                          {item.title}
                         </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {(breakdown?.isInMatchedCombo && authPromptEvaluation.matchedCombo) ||
+                      breakdown?.discountSource === 'combo_rule' ||
+                      authPromptEvaluation.matchedCombo ? (
+                        <div className="flex justify-end items-center gap-1.5 flex-wrap">
+                          {breakdown?.isInMatchedCombo && authPromptEvaluation.matchedCombo ? (
+                            <>
+                              <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                                Thuộc gói: {authPromptEvaluation.matchedCombo.title}
+                              </span>
+                              {breakdown.discountPercent > 0 && (
+                                <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                                  -{breakdown.discountPercent}%
+                                </span>
+                              )}
+                            </>
+                          ) : breakdown?.discountSource === 'combo_rule' ? (
+                            <>
+                              <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                                {breakdown.appliedComboTitle || 'Ưu đãi Combo'}
+                              </span>
+                              {breakdown.discountPercent > 0 && (
+                                <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                                  -{breakdown.discountPercent}%
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[10px] font-bold text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-sm">
+                              Tính giá lẻ
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="text-gray-500 font-medium">• Định dạng:</span>
+                        <span className="font-semibold text-gray-800">{item.formatCode}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="text-gray-500 font-medium">• Số lượng:</span>
+                        <span className="font-semibold text-gray-800">{item.quantity} bản</span>
+                      </div>
+                      {(items.length > 1 || savedTotal > 0) && (
+                        <div className="flex justify-between items-start text-[11px]">
+                          <span className="text-gray-500 font-medium">• Thành tiền:</span>
+                          <div className="text-right">
+                            <div className="flex items-baseline justify-end gap-1.5">
+                              {savedTotal > 0 && (
+                                <span className="text-gray-400 line-through font-medium">
+                                  {formatVnd(origPrice)}
+                                </span>
+                              )}
+                              <span className="font-bold text-[#e60049]">
+                                {formatVnd(finalPrice)}
+                              </span>
+                            </div>
+                            {savedTotal > 0 && (
+                              <div className="text-[10px] font-bold text-emerald-700">
+                                Đã giảm: -{formatVnd(savedTotal)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+              {(authPromptEvaluation.cartComboSavingsAmount > 0 || authCartUpgradeOffset > 0) && (
+                <div className="space-y-1 pt-2 border-t border-gray-200 text-[11px]">
+                  <div className="flex justify-between text-gray-600">
+                    <span>• Tạm tính:</span>
+                    <span className="font-semibold">
+                      {formatVnd(authPromptEvaluation.originalSubtotal)}
+                    </span>
+                  </div>
+                  {authPromptEvaluation.cartComboSavingsAmount > 0 && (
+                    <div className="flex justify-between text-[#e60049] font-bold">
+                      <span>
+                        •{' '}
+                        {authPromptEvaluation.matchedCombo
+                          ? `Ưu đãi gói combo (${authPromptEvaluation.matchedCombo.title}):`
+                          : `Ưu đãi Combo (-${authPromptEvaluation.discountPercent}%):`}
+                      </span>
+                      <span>-{formatVnd(authPromptEvaluation.cartComboSavingsAmount)}</span>
+                    </div>
+                  )}
+                  {authCartUpgradeOffset > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-bold">
+                      <span>• Khấu trừ nâng cấp từ PDF:</span>
+                      <span>-{formatVnd(authCartUpgradeOffset)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex justify-between items-center pt-2 border-t border-gray-200 font-bold text-xs sm:text-sm">
-                <span className="text-gray-700">• Tổng tiền:</span>
+                <span className="text-gray-700">• Tổng thanh toán:</span>
                 <span className="text-[#e60049] font-extrabold text-sm sm:text-base">
                   {formatVnd(totalAmount)}
                 </span>

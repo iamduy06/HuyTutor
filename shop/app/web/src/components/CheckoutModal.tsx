@@ -5,6 +5,14 @@ import { useStore } from '../context/StoreContext';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import { trackBeginCheckout, trackPurchase } from '../utils/analytics';
 import {
+  createFallbackCartEvaluation,
+  evaluateBestComboForCart,
+} from '../utils/comboPricingEngine';
+import { buildCheckoutSignature } from '../utils/checkoutSession';
+import {
+  CartItem,
+  ComboPackageItem,
+  ComboPackagesBlockConfig,
   CUSTOMER_GROUP_OPTIONS,
   CustomerGroupType,
   formatVnd,
@@ -14,26 +22,21 @@ import {
 } from '../types';
 
 export const CheckoutModal: React.FC = () => {
-  const { user, isItemInLibrary } = useAuth();
+  const { user, isItemInLibrary, userLibrary } = useAuth();
   const {
     isCheckoutOpen,
     setIsCheckoutOpen,
     selectedCartItems,
     selectedFormats,
-    hasFormatConflict,
-    hasMultipleProductsConflict,
-    comboEvaluation,
-    subtotalAmount,
-    discountPercent,
-    discountAmount,
-    totalAmount,
     clientRegion,
-    setRegionOverride,
     clearSelectedCartItems,
     deselectAllCartItems,
     checkoutItems,
     setCheckoutItems,
     siteConfigs,
+    comboRules,
+    products,
+    cartMutationNonce,
     showToast,
     openAuthPrompt,
     savePendingCheckout,
@@ -122,34 +125,26 @@ export const CheckoutModal: React.FC = () => {
 
   const [createdOrder, setCreatedOrder] = useState<OrderRecord | null>(null);
   const [paymentInfo, setPaymentInfo] = useState<PaymentInstruction | null>(null);
+  const [pendingOrderSignature, setPendingOrderSignature] = useState<string | null>(null);
+  const [pendingOrderCartNonce, setPendingOrderCartNonce] = useState<number | null>(null);
+  const [pendingOrderItems, setPendingOrderItems] = useState<CartItem[]>([]);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
 
-  // Tự động kiểm tra trạng thái đơn hàng định kỳ khi đang ở màn hình thanh toán
-  useEffect(() => {
-    if (!createdOrder || createdOrder.payment_status === 'paid') return;
-
-    const interval = setInterval(async () => {
-      try {
-        const res = await apiClient.getOrderStatus(createdOrder.order_code, createdOrder.view_token);
-        if (res.order.payment_status === 'paid') {
-          setCreatedOrder(res.order);
-          clearSelectedCartItems();
-          showToast(`Thanh toán đơn hàng ${createdOrder.order_code} thành công!`);
-        }
-      } catch {
-        // silent polling
-      }
-    }, 4000);
-
-    return () => clearInterval(interval);
-  }, [createdOrder, clearSelectedCartItems, showToast]);
+  const resetOrderState = () => {
+    setCreatedOrder(null);
+    setPaymentInfo(null);
+    setPendingOrderSignature(null);
+    setPendingOrderCartNonce(null);
+    setPendingOrderItems([]);
+    setFormError(null);
+    setVerifyingPayment(false);
+  };
 
   const effectiveCheckoutItems = useMemo(() => {
     if (checkoutItems.length > 0) return checkoutItems;
     return selectedCartItems;
   }, [checkoutItems, selectedCartItems]);
 
-  // Tính toán số tiền thực tế đồng bộ với số lượng Flashcard tài khoản
   const activeFormat: UiFormatCode = useMemo(() => {
     if (effectiveCheckoutItems.length > 0) {
       return effectiveCheckoutItems[0].formatCode;
@@ -157,36 +152,174 @@ export const CheckoutModal: React.FC = () => {
     return selectedFormats[0] || 'Word';
   }, [effectiveCheckoutItems, selectedFormats]);
 
-  const displaySubtotal = useMemo(() => {
-    if (activeFormat === 'Flashcard' && effectiveCheckoutItems.length > 0) {
-      return effectiveCheckoutItems.reduce(
-        (acc, it) => acc + it.unitPrice * Math.max(1, flashcardQuantity),
-        0
-      );
-    }
-    if (effectiveCheckoutItems.length > 0) {
-      return effectiveCheckoutItems.reduce(
-        (acc, it) => acc + it.unitPrice * (it.quantity || 1),
-        0
-      );
-    }
-    return subtotalAmount;
-  }, [activeFormat, effectiveCheckoutItems, flashcardQuantity, subtotalAmount]);
+  const currentCheckoutSignature = useMemo(
+    () => buildCheckoutSignature(effectiveCheckoutItems, user?.id),
+    [effectiveCheckoutItems, user?.id]
+  );
 
-  const displayTotal = useMemo(() => {
-    if (effectiveCheckoutItems.length > 0) {
-      const discount = Math.round((displaySubtotal * discountPercent) / 100);
-      return Math.max(0, displaySubtotal - discount);
+  // Synchronous render guard so stale unpaid orders never flicker for even 1 frame
+  const isOrderValidForCurrentSession = useMemo(() => {
+    if (!createdOrder) return true;
+    if (!user) return false;
+    if (createdOrder.user_id && createdOrder.user_id !== user.id) return false;
+    if (createdOrder.payment_status === 'paid') return true;
+    if (!isCheckoutOpen) return true;
+    return (
+      Boolean(currentCheckoutSignature) &&
+      pendingOrderSignature === currentCheckoutSignature &&
+      pendingOrderCartNonce === cartMutationNonce
+    );
+  }, [
+    createdOrder,
+    user,
+    isCheckoutOpen,
+    currentCheckoutSignature,
+    pendingOrderSignature,
+    pendingOrderCartNonce,
+    cartMutationNonce,
+  ]);
+
+  const activeOrder = isOrderValidForCurrentSession ? createdOrder : null;
+  const activePaymentInfo = isOrderValidForCurrentSession ? paymentInfo : null;
+
+  // Reset unpaid/paid order state on logout, user switch, closed paid order, or invalidated session
+  useEffect(() => {
+    if (!user) {
+      if (createdOrder || paymentInfo || pendingOrderSignature) {
+        resetOrderState();
+      }
+      return;
     }
-    return totalAmount;
-  }, [effectiveCheckoutItems, displaySubtotal, discountPercent, totalAmount]);
+
+    if (!isCheckoutOpen && createdOrder?.payment_status === 'paid') {
+      resetOrderState();
+      return;
+    }
+
+    if (isCheckoutOpen && createdOrder && !isOrderValidForCurrentSession) {
+      resetOrderState();
+      setNeedInvoice(false);
+      setConsentOrderProcessing(false);
+      setFlashcardQuantity(Math.max(1, Number(effectiveCheckoutItems[0]?.quantity) || 1));
+    }
+  }, [
+    user?.id,
+    isCheckoutOpen,
+    createdOrder,
+    paymentInfo,
+    pendingOrderSignature,
+    isOrderValidForCurrentSession,
+    effectiveCheckoutItems,
+  ]);
+
+  // Sync flashcardQuantity from current checkout selection when opening form
+  useEffect(() => {
+    if (isCheckoutOpen && !activeOrder && effectiveCheckoutItems.length > 0) {
+      setFlashcardQuantity(Math.max(1, Number(effectiveCheckoutItems[0]?.quantity) || 1));
+    }
+  }, [isCheckoutOpen, activeOrder, currentCheckoutSignature]);
+
+  const clearSelectedCartItemsRef = useRef(clearSelectedCartItems);
+  clearSelectedCartItemsRef.current = clearSelectedCartItems;
+
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  const pendingOrderItemsRef = useRef(pendingOrderItems);
+  pendingOrderItemsRef.current = pendingOrderItems;
+
+  const activeOrderCode = activeOrder?.order_code;
+  const activeOrderViewToken = activeOrder?.view_token;
+  const activeOrderPaymentStatus = activeOrder?.payment_status;
+
+  // Tự động kiểm tra trạng thái đơn hàng định kỳ khi modal đang mở ở màn hình thanh toán
+  useEffect(() => {
+    if (!isCheckoutOpen || !activeOrderCode || activeOrderPaymentStatus === 'paid') return;
+
+    let isCancelled = false;
+
+    const pollStatus = async () => {
+      try {
+        const res = await apiClient.getOrderStatus(activeOrderCode, activeOrderViewToken);
+        if (isCancelled) return;
+        if (res.order.order_code === activeOrderCode && res.order.payment_status === 'paid') {
+          setCreatedOrder(res.order);
+          clearSelectedCartItemsRef.current(pendingOrderItemsRef.current);
+          showToastRef.current(`Thanh toán đơn hàng ${activeOrderCode} thành công!`);
+        }
+      } catch {
+        // silent polling
+      }
+    };
+
+    pollStatus();
+    const interval = setInterval(pollStatus, 4000);
+
+    return () => {
+      isCancelled = true;
+      clearInterval(interval);
+    };
+  }, [isCheckoutOpen, activeOrderCode, activeOrderViewToken, activeOrderPaymentStatus]);
+
+  const comboPackages = useMemo(() => {
+    const blocks = siteConfigs?.combo_page_blocks || [];
+    const pkgBlock = blocks.find((b: any) => b.type === 'combo_packages');
+    const cfg = pkgBlock?.config as ComboPackagesBlockConfig | undefined;
+    return (cfg?.packages || []) as ComboPackageItem[];
+  }, [siteConfigs?.combo_page_blocks]);
+
+  const effectiveCheckoutItemsWithQty = useMemo(() => {
+    if (activeFormat === 'Flashcard') {
+      const qty = Math.max(1, flashcardQuantity);
+      return effectiveCheckoutItems.map((it) => ({ ...it, quantity: qty }));
+    }
+    return effectiveCheckoutItems;
+  }, [effectiveCheckoutItems, activeFormat, flashcardQuantity]);
+
+  const hasCheckoutFormatConflict = useMemo(
+    () => new Set(effectiveCheckoutItemsWithQty.map((it) => it.formatCode)).size > 1,
+    [effectiveCheckoutItemsWithQty]
+  );
+
+  const checkoutEvaluation = useMemo(() => {
+    if (hasCheckoutFormatConflict || effectiveCheckoutItemsWithQty.length === 0) {
+      return createFallbackCartEvaluation(effectiveCheckoutItemsWithQty, products, userLibrary);
+    }
+    return evaluateBestComboForCart({
+      selectedCartItems: effectiveCheckoutItemsWithQty,
+      activeFormat,
+      allComboPackages: comboPackages,
+      comboRules,
+      allProducts: products,
+      userLibrary,
+    });
+  }, [
+    hasCheckoutFormatConflict,
+    effectiveCheckoutItemsWithQty,
+    activeFormat,
+    comboPackages,
+    comboRules,
+    products,
+    userLibrary,
+  ]);
+
+  const displaySubtotal = checkoutEvaluation.originalSubtotal;
+  const displayTotal = checkoutEvaluation.finalPayableAmount;
+  const checkoutUpgradeOffset = useMemo(
+    () =>
+      Object.values(checkoutEvaluation.itemBreakdowns).reduce(
+        (sum, b) => sum + b.upgradeOffsetAmount,
+        0
+      ),
+    [checkoutEvaluation.itemBreakdowns]
+  );
 
   const hasTrackedBeginCheckoutRef = useRef<boolean>(false);
   const hasTrackedPurchaseRef = useRef<string | null>(null);
 
   // Theo dõi sự kiện bắt đầu thanh toán (begin_checkout)
   useEffect(() => {
-    if (isCheckoutOpen && effectiveCheckoutItems.length > 0) {
+    if (isCheckoutOpen && !activeOrder && effectiveCheckoutItems.length > 0) {
       if (!hasTrackedBeginCheckoutRef.current) {
         hasTrackedBeginCheckoutRef.current = true;
         trackBeginCheckout(effectiveCheckoutItems, displayTotal);
@@ -194,7 +327,7 @@ export const CheckoutModal: React.FC = () => {
     } else if (!isCheckoutOpen) {
       hasTrackedBeginCheckoutRef.current = false;
     }
-  }, [isCheckoutOpen, effectiveCheckoutItems, displayTotal]);
+  }, [isCheckoutOpen, activeOrder, effectiveCheckoutItems, displayTotal]);
 
   // Theo dõi sự kiện đặt mua thành công (purchase)
   useEffect(() => {
@@ -212,17 +345,20 @@ export const CheckoutModal: React.FC = () => {
     deselectAllCartItems();
     setIsCheckoutOpen(false);
     setFormError(null);
+    setVerifyingPayment(false);
     if (createdOrder?.payment_status === 'paid') {
-      setCreatedOrder(null);
-      setPaymentInfo(null);
+      resetOrderState();
     }
   };
+
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
 
   useEffect(() => {
     if (!isCheckoutOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        handleClose();
+        handleCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -336,17 +472,20 @@ export const CheckoutModal: React.FC = () => {
         paymentMethod: isVietnamUser ? 'sepay' : selectedGateway,
         consentOrderProcessing: true,
         consentMarketingEmails: Boolean(consentMarketingEmails),
-        items: effectiveCheckoutItems.map((it) => ({
+        items: effectiveCheckoutItemsWithQty.map((it) => ({
           productId: it.slug,
           productTitle: it.title,
           formatCode: it.formatCode,
           unitPrice: it.unitPrice,
-          quantity: activeFormat === 'Flashcard' ? Math.max(1, flashcardQuantity) : it.quantity,
+          quantity: it.quantity,
         })),
       });
 
       setCreatedOrder(response.order);
       setPaymentInfo(response.paymentInstruction);
+      setPendingOrderSignature(currentCheckoutSignature);
+      setPendingOrderCartNonce(cartMutationNonce);
+      setPendingOrderItems(effectiveCheckoutItemsWithQty);
       showToast(`Đã tạo đơn hàng ${response.order.order_code}.`);
     } catch (err: any) {
       setFormError(getClientErrorMessage(err, 'Không thể tạo đơn hàng. Vui lòng thử lại sau.'));
@@ -356,17 +495,20 @@ export const CheckoutModal: React.FC = () => {
   };
 
   const handleManualCheckStatus = async () => {
-    if (!createdOrder) return;
+    if (!activeOrder) return;
+    const targetOrderCode = activeOrder.order_code;
+    const targetViewToken = activeOrder.view_token;
     setVerifyingPayment(true);
     setFormError(null);
     try {
-      const res = await apiClient.getOrderStatus(createdOrder.order_code, createdOrder.view_token);
+      const res = await apiClient.getOrderStatus(targetOrderCode, targetViewToken);
+      if (res.order.order_code !== targetOrderCode) return;
       if (res.order.payment_status === 'paid') {
         setCreatedOrder(res.order);
-        clearSelectedCartItems();
-        showToast(`Đơn hàng ${createdOrder.order_code} đã được thanh toán thành công!`);
+        clearSelectedCartItemsRef.current(pendingOrderItemsRef.current);
+        showToastRef.current(`Đơn hàng ${targetOrderCode} đã được thanh toán thành công!`);
       } else {
-        showToast('Hệ thống đang kiểm tra giao dịch từ ngân hàng, vui lòng đợi trong giây lát...');
+        showToastRef.current('Hệ thống đang kiểm tra giao dịch từ ngân hàng, vui lòng đợi trong giây lát...');
       }
     } catch {
       setFormError('Chưa nhận được giao dịch hoặc đang xử lý. Vui lòng kiểm tra lại sau ít phút.');
@@ -407,7 +549,7 @@ export const CheckoutModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-6 max-h-[82vh] overflow-y-auto">
-          {!createdOrder ? (
+          {!activeOrder ? (
             <form onSubmit={handleCreateOrder} className="space-y-4">
               {/* Lựa chọn phương thức thanh toán (Tự động tracking Việt Nam vs Nước ngoài) */}
               {isVietnamUser ? (
@@ -649,51 +791,89 @@ export const CheckoutModal: React.FC = () => {
               )}
 
               {/* Tóm tắt sản phẩm & tiền thanh toán */}
-              <div className="bg-gray-50 border border-gray-200 rounded-md p-3.5 space-y-2 text-xs">
+              <div className="bg-gray-50 border border-gray-200 rounded-sm p-3.5 space-y-2 text-xs">
                 <div className="font-bold text-gray-800 border-b border-gray-200 pb-1.5">
-                  Danh sách tài liệu ({effectiveCheckoutItems.length} tài liệu - Định dạng {activeFormat}):
+                  Danh sách tài liệu ({effectiveCheckoutItemsWithQty.length} tài liệu - Định dạng {activeFormat}):
                 </div>
-                {effectiveCheckoutItems.map((it) => {
-                  const effectiveQty =
-                    activeFormat === 'Flashcard' ? Math.max(1, flashcardQuantity) : it.quantity;
-                  const isComboItem =
-                    comboEvaluation.matchedCombo &&
-                    comboEvaluation.comboProductIds.some(
-                      (id) =>
-                        id.toLowerCase() === it.productId.toLowerCase() ||
-                        id.toLowerCase() === it.slug.toLowerCase()
-                    );
+                {effectiveCheckoutItemsWithQty.map((it) => {
+                  const breakdown = checkoutEvaluation.itemBreakdowns[it.cartItemId];
+                  const effectiveQty = it.quantity;
+                  const fallbackOrig =
+                    (it.originalPrice || it.unitPrice + (it.upgradeOffset || 0)) * effectiveQty;
+                  const origPrice = breakdown ? breakdown.originalLinePrice : fallbackOrig;
+                  const finalPrice = breakdown
+                    ? breakdown.finalLinePrice
+                    : it.unitPrice * effectiveQty;
+                  const savedTotal = Math.max(0, origPrice - finalPrice);
+
                   return (
-                    <div key={it.cartItemId} className="space-y-1 text-gray-700">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <span>
+                    <div
+                      key={it.cartItemId}
+                      className="space-y-1 text-gray-700 pb-1.5 border-b border-gray-100 last:border-b-0 last:pb-0"
+                    >
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="min-w-0">
+                          <span className="font-medium text-gray-900">
                             {it.title} ({it.formatCode} x{effectiveQty})
                           </span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            {comboEvaluation.matchedCombo && (
-                              isComboItem ? (
-                                <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-xs">
-                                  Thuộc gói: {comboEvaluation.matchedCombo.title}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {breakdown?.isInMatchedCombo && checkoutEvaluation.matchedCombo ? (
+                              <>
+                                <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                                  Thuộc gói: {checkoutEvaluation.matchedCombo.title}
                                 </span>
-                              ) : (
-                                <span className="text-[10px] font-bold text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-xs">
-                                  Tính giá lẻ
+                                {breakdown.discountPercent > 0 && (
+                                  <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                                    -{breakdown.discountPercent}%
+                                  </span>
+                                )}
+                              </>
+                            ) : breakdown?.discountSource === 'combo_rule' ? (
+                              <>
+                                <span className="text-[10px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-1.5 py-0.5 rounded-sm">
+                                  {breakdown.appliedComboTitle || 'Ưu đãi Combo'}
                                 </span>
-                              )
-                            )}
+                                {breakdown.discountPercent > 0 && (
+                                  <span className="text-[10px] font-extrabold text-white bg-[#e60049] px-1.5 py-0.5 rounded-sm">
+                                    -{breakdown.discountPercent}%
+                                  </span>
+                                )}
+                              </>
+                            ) : checkoutEvaluation.matchedCombo ? (
+                              <span className="text-[10px] font-bold text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-sm">
+                                Tính giá lẻ
+                              </span>
+                            ) : null}
                             {it.isUpgrade && (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-xs">
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-sm">
                                 Nâng cấp
                               </span>
                             )}
                           </div>
                         </div>
-                        <span className="font-bold shrink-0">{formatVnd(it.unitPrice * effectiveQty)}</span>
+                        <div className="text-right shrink-0">
+                          {savedTotal > 0 ? (
+                            <>
+                              <div className="flex items-baseline justify-end gap-1.5">
+                                <span className="text-[11px] text-gray-400 line-through font-medium">
+                                  {formatVnd(origPrice)}
+                                </span>
+                                <span className="font-extrabold text-[#e60049]">
+                                  {formatVnd(finalPrice)}
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-bold text-emerald-700">
+                                Đã giảm: -{formatVnd(savedTotal)}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="font-bold text-gray-900">{formatVnd(finalPrice)}</span>
+                          )}
+                        </div>
                       </div>
                       {it.isUpgrade && (
                         <div className="text-[10px] text-gray-500 pl-1">
-                          Giá niêm yết: {formatVnd(it.originalPrice || it.unitPrice + (it.upgradeOffset || 0))} - Khấu trừ bản PDF: -{formatVnd(it.upgradeOffset || 0)}
+                          Giá niêm yết: {formatVnd(breakdown ? breakdown.originalUnitPrice : it.originalPrice || it.unitPrice + (it.upgradeOffset || 0))} - Khấu trừ bản PDF: -{formatVnd(breakdown ? breakdown.upgradeOffsetAmount : it.upgradeOffset || 0)}
                         </div>
                       )}
                     </div>
@@ -703,38 +883,36 @@ export const CheckoutModal: React.FC = () => {
                 {/* Dòng 1: Tổng giá gốc */}
                 <div className="border-t border-gray-200 pt-2 flex justify-between text-gray-600">
                   <span>Tổng giá gốc:</span>
-                  <span>{formatVnd(comboEvaluation.originalSubtotal || displaySubtotal)}</span>
+                  <span>{formatVnd(displaySubtotal)}</span>
                 </div>
 
-                {/* Dòng 2: Ưu đãi gói Combo */}
-                {comboEvaluation.matchedCombo ? (
+                {/* Dòng 2: Ưu đãi gói Combo / Combo tự động */}
+                {checkoutEvaluation.cartComboSavingsAmount > 0 && (
                   <div className="flex justify-between text-[#e60049] font-bold">
-                    <span>Ưu đãi gói combo ({comboEvaluation.matchedCombo.title}):</span>
-                    <span>-{formatVnd(comboEvaluation.comboDiscountAmount)}</span>
-                  </div>
-                ) : discountPercent > 0 ? (
-                  <div className="flex justify-between text-[#e60049] font-bold">
-                    <span>Ưu đãi Combo (-{discountPercent}%):</span>
-                    <span>-{formatVnd(displaySubtotal - displayTotal)}</span>
-                  </div>
-                ) : null}
-
-                {/* Dòng 3: Khấu trừ tài liệu đã sở hữu */}
-                {comboEvaluation.ownedOffsetAmount > 0 && (
-                  <div className="space-y-0.5 border-t border-gray-100 pt-1">
-                    <div className="flex justify-between text-emerald-700 font-bold">
-                      <span>
-                        Khấu trừ tài liệu đã sở hữu ({comboEvaluation.matchedCombo ? comboEvaluation.matchedCombo.ownedProductIds.length : 1} tài liệu):
-                      </span>
-                      <span>-{formatVnd(comboEvaluation.ownedOffsetAmount)}</span>
-                    </div>
-                    {comboEvaluation.matchedCombo && comboEvaluation.matchedCombo.ownedProductTitles.length > 0 && (
-                      <div className="text-[10px] text-gray-500 pl-1 leading-snug">
-                        Bạn đã sở hữu {comboEvaluation.matchedCombo.ownedProductTitles.join(', ')}. Hệ thống tự động trừ {formatVnd(comboEvaluation.matchedCombo.ownedOffsetAmount)} đã mua khỏi giá gói combo.
-                      </div>
-                    )}
+                    <span>
+                      {checkoutEvaluation.matchedCombo
+                        ? `Ưu đãi gói combo (${checkoutEvaluation.matchedCombo.title}):`
+                        : `Ưu đãi Combo (-${checkoutEvaluation.discountPercent}%):`}
+                    </span>
+                    <span>-{formatVnd(checkoutEvaluation.cartComboSavingsAmount)}</span>
                   </div>
                 )}
+
+                {/* Dòng 3: Khấu trừ nâng cấp / tài liệu đã sở hữu */}
+                {checkoutUpgradeOffset > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Khấu trừ nâng cấp từ PDF:</span>
+                    <span>-{formatVnd(checkoutUpgradeOffset)}</span>
+                  </div>
+                )}
+
+                {checkoutEvaluation.matchedCombo &&
+                  checkoutEvaluation.matchedCombo.ownedProductTitles.length > 0 &&
+                  checkoutEvaluation.matchedCombo.ownedOffsetAmount > checkoutUpgradeOffset && (
+                    <div className="text-[10px] text-gray-500 pl-1 leading-snug border-t border-gray-100 pt-1">
+                      Bạn đã sở hữu {checkoutEvaluation.matchedCombo.ownedProductTitles.join(', ')}. Hệ thống tự động áp dụng mức giá ưu đãi sau khấu trừ cho phần tài liệu còn thiếu của gói combo.
+                    </div>
+                  )}
 
                 {/* Dòng 4: Tổng thanh toán */}
                 <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-1.5 border-t border-gray-200">
@@ -782,36 +960,36 @@ export const CheckoutModal: React.FC = () => {
           ) : (
             /* Màn hình Hướng dẫn Chuyển khoản VietQR / PayPal */
             <div className="space-y-5">
-              <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-[#fff5f7] border border-pink-200 rounded-sm p-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-extrabold text-gray-900">
-                    Mã đơn hàng: <span className="text-[#e60049]">{createdOrder.order_code}</span>
+                    Mã đơn hàng: <span className="text-[#e60049]">{activeOrder.order_code}</span>
                   </div>
                   <div className="text-[11px] text-gray-600 mt-0.5">
-                    Gmail nhận tài liệu: <strong>{createdOrder.customer_email}</strong> • Định dạng:{' '}
-                    <strong>{createdOrder.selected_format}</strong>
+                    Gmail nhận tài liệu: <strong>{activeOrder.customer_email}</strong> • Định dạng:{' '}
+                    <strong>{activeOrder.selected_format}</strong>
                   </div>
                 </div>
                 <span
                   className={`px-2.5 py-1 text-[11px] font-bold rounded-sm ${
-                    createdOrder.payment_status === 'paid'
+                    activeOrder.payment_status === 'paid'
                       ? 'bg-emerald-600 text-white'
                       : 'bg-amber-500 text-white'
                   }`}
                 >
-                  {createdOrder.payment_status === 'paid'
+                  {activeOrder.payment_status === 'paid'
                     ? 'ĐÃ THANH TOÁN THÀNH CÔNG'
                     : 'ĐANG CHỜ THANH TOÁN'}
                 </span>
               </div>
 
-              {createdOrder.payment_status !== 'paid' && paymentInfo && (
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center border border-gray-200 rounded-md p-4">
-                  {paymentInfo.method === 'sepay' && paymentInfo.sepay ? (
+              {activeOrder.payment_status !== 'paid' && activePaymentInfo && (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center border border-gray-200 rounded-sm p-4">
+                  {activePaymentInfo.method === 'sepay' && activePaymentInfo.sepay ? (
                     <>
                       <div className="md:col-span-5 flex flex-col items-center">
                         <img
-                          src={paymentInfo.sepay.qrImageUrl}
+                          src={activePaymentInfo.sepay.qrImageUrl}
                           alt="Mã VietQR Chuyển khoản"
                           className="w-48 h-48 object-contain border border-gray-200 rounded-sm p-1 bg-white"
                         />
@@ -824,21 +1002,21 @@ export const CheckoutModal: React.FC = () => {
                           Thông tin chuyển khoản Ngân hàng
                         </div>
                         <p>
-                          Ngân hàng: <strong>{paymentInfo.sepay.bankName}</strong>
+                          Ngân hàng: <strong>{activePaymentInfo.sepay.bankName}</strong>
                         </p>
                         <p>
-                          Số tài khoản: <strong>{paymentInfo.sepay.accountNumber}</strong>
+                          Số tài khoản: <strong>{activePaymentInfo.sepay.accountNumber}</strong>
                         </p>
                         <p>
-                          Chủ tài khoản: <strong>{paymentInfo.sepay.accountHolder}</strong>
+                          Chủ tài khoản: <strong>{activePaymentInfo.sepay.accountHolder}</strong>
                         </p>
                         <p>
-                          Số tiền: <strong className="text-[#e60049]">{formatVnd(paymentInfo.amountVnd)}</strong>
+                          Số tiền: <strong className="text-[#e60049]">{formatVnd(activePaymentInfo.amountVnd)}</strong>
                         </p>
                         <p>
                           Nội dung chuyển khoản bắt buộc:{' '}
                           <strong className="bg-yellow-100 text-[#e60049] px-2 py-0.5 rounded-sm">
-                            {paymentInfo.sepay.transferContent}
+                            {activePaymentInfo.sepay.transferContent}
                           </strong>
                         </p>
                         <p className="text-[11px] text-gray-500 pt-1">
@@ -852,43 +1030,52 @@ export const CheckoutModal: React.FC = () => {
                         Cổng thanh toán Quốc tế PayPal
                       </div>
                       <p>
-                        Số tiền thanh toán: <strong>${paymentInfo.amountUsd} USD</strong> (Tương đương{' '}
-                        {formatVnd(paymentInfo.amountVnd)})
+                        Số tiền thanh toán: <strong>${activePaymentInfo.amountUsd} USD</strong> (Tương đương{' '}
+                        {formatVnd(activePaymentInfo.amountVnd)})
                       </p>
                       <p>
-                        Mã tham chiếu đơn hàng: <strong>{createdOrder.order_code}</strong>
+                        Mã tham chiếu đơn hàng: <strong>{activeOrder.order_code}</strong>
                       </p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Nút kiểm tra trạng thái dành cho khách hàng */}
-              {createdOrder.payment_status !== 'paid' && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-gray-50 border border-gray-200 rounded-md">
+              {/* Nút kiểm tra trạng thái & Tạo đơn mới dành cho khách hàng */}
+              {activeOrder.payment_status !== 'paid' && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-gray-50 border border-gray-200 rounded-sm">
                   <div className="text-[11px] text-gray-600">
                     Sau khi hoàn tất chuyển khoản, hệ thống sẽ tự động xác nhận trong vòng 1-2 phút.
                   </div>
-                  <button
-                    type="button"
-                    disabled={verifyingPayment}
-                    onClick={handleManualCheckStatus}
-                    className="shrink-0 bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-4 py-2 rounded-sm transition"
-                  >
-                    {verifyingPayment ? 'Đang kiểm tra...' : 'Tôi đã chuyển khoản'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={resetOrderState}
+                      className="bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 font-bold text-xs px-3.5 py-2 rounded-sm transition cursor-pointer"
+                    >
+                      ← Đổi thông tin / Tạo đơn mới
+                    </button>
+                    <button
+                      type="button"
+                      disabled={verifyingPayment}
+                      onClick={handleManualCheckStatus}
+                      className="bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-4 py-2 rounded-sm transition cursor-pointer"
+                    >
+                      {verifyingPayment ? 'Đang kiểm tra...' : 'Tôi đã chuyển khoản'}
+                    </button>
+                  </div>
                 </div>
               )}
 
               {/* Màn hình thông báo thanh toán thành công */}
-              {createdOrder.payment_status === 'paid' && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-md p-5 text-center space-y-3">
+              {activeOrder.payment_status === 'paid' && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-sm p-5 text-center space-y-3">
                   <div className="text-sm font-extrabold text-emerald-800 uppercase">
                     Thanh toán thành công!
                   </div>
                   <p className="text-xs text-emerald-700">
                     Cảm ơn bạn đã tin tưởng và ủng hộ Huy Tutor. Tài liệu đã được cấp quyền truy cập tới hòm thư:{' '}
-                    <strong>{createdOrder.customer_email}</strong>.
+                    <strong>{activeOrder.customer_email}</strong>.
                   </p>
                   <p className="text-[11px] text-gray-500">
                     Quý khách vui lòng kiểm tra hộp thư đến (hoặc thư mục Spam/Quảng cáo) để truy cập tài liệu.
@@ -897,7 +1084,7 @@ export const CheckoutModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleClose}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2 rounded-sm transition"
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2 rounded-sm transition cursor-pointer"
                     >
                       Hoàn tất &amp; Tiếp tục xem tài liệu
                     </button>
