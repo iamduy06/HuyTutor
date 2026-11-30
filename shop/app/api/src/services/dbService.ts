@@ -15,6 +15,9 @@ import {
 } from '../config/seedData';
 import { UiFormatCode } from '../constants/formatMapping';
 import { computeCartHash } from '../utils/hash';
+import { normalizeMenusForPersistence, sortMenusForRead } from './menuOrderService';
+
+export { normalizeMenusForPersistence, sortMenusForRead };
 
 export interface SeedMenuItem {
   id: string;
@@ -22,6 +25,7 @@ export interface SeedMenuItem {
   url: string;
   order_index: number;
   is_highlight?: boolean;
+  is_active?: boolean;
 }
 
 export interface SeedMenu {
@@ -609,26 +613,7 @@ export const dbService = {
         }
         const { data, error } = await query;
         if (!error && data) {
-          return data.map((m: any) => ({
-            id: String(m.id),
-            title: m.title || '',
-            slug: m.slug || '',
-            parent_id: m.parent_id ? String(m.parent_id) : null,
-            sort_order: typeof m.sort_order === 'number' ? m.sort_order : 0,
-            is_active: m.is_active !== false,
-            children: Array.isArray(m.children)
-              ? m.children
-                  .filter((sub: any) => includeInactive || sub.is_active !== false)
-                  .map((sub: any, idx: number) => ({
-                    id: String(sub.id || `sub_${idx + 1}`),
-                    label: sub.label || sub.title || '',
-                    url: sub.url || sub.slug || '',
-                    order_index: typeof sub.order_index === 'number' ? sub.order_index : idx + 1,
-                    is_highlight: Boolean(sub.is_highlight),
-                    is_active: sub.is_active !== false,
-                  }))
-              : [],
-          })) as SeedMenu[];
+          return sortMenusForRead(data, includeInactive) as SeedMenu[];
         }
         if (error) {
           console.error('[dbService] Supabase getMenus query error:', error);
@@ -638,8 +623,7 @@ export const dbService = {
       }
     }
     const db = loadLocalDb();
-    const list = includeInactive ? (db.menus || []) : (db.menus || []).filter((m) => m.is_active);
-    return (list || []).sort((a, b) => a.sort_order - b.sort_order);
+    return sortMenusForRead(db.menus || [], includeInactive) as SeedMenu[];
   },
 
   async updateMenus(menus: SeedMenu[]): Promise<SeedMenu[]> {
@@ -647,23 +631,15 @@ export const dbService = {
       typeof val === 'string' &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
 
-    const rowsToInsert = menus.map((m, idx) => ({
+    const normalizedMenus = normalizeMenusForPersistence(menus);
+    const rowsToInsert = normalizedMenus.map((m) => ({
       id: isUuid(m.id) ? m.id : randomUUID(),
-      title: (m.title || '').trim(),
-      slug: (m.slug || '').trim(),
+      title: m.title,
+      slug: m.slug,
       parent_id: isUuid(m.parent_id || '') ? m.parent_id : null,
-      sort_order: typeof m.sort_order === 'number' ? m.sort_order : idx + 1,
-      is_active: m.is_active !== false,
-      children: Array.isArray(m.children)
-        ? m.children.map((sub, sIdx) => ({
-            id: sub.id || `sub_${sIdx + 1}`,
-            label: (sub.label || '').trim(),
-            url: (sub.url || '').trim(),
-            order_index: typeof sub.order_index === 'number' ? sub.order_index : sIdx + 1,
-            is_highlight: Boolean(sub.is_highlight),
-            is_active: (sub as any).is_active !== false,
-          }))
-        : [],
+      sort_order: m.sort_order,
+      is_active: m.is_active,
+      children: Array.isArray(m.children) ? m.children : [],
     }));
 
     if (isSupabaseConfigured && supabaseAdmin) {

@@ -479,9 +479,29 @@ export const adminController = {
 
   async updateMenus(req: Request, res: Response): Promise<void> {
     try {
-      const { menus } = req.body;
+      const { menus } = req.body || {};
       if (!Array.isArray(menus)) {
         res.status(400).json({ ok: false, error: 'Dữ liệu menus phải là mảng.' });
+        return;
+      }
+      const hasInvalidEntry = menus.some(
+        (item) =>
+          !item ||
+          typeof item !== 'object' ||
+          Array.isArray(item) ||
+          (item.children !== undefined &&
+            item.children !== null &&
+            !Array.isArray(item.children)) ||
+          (Array.isArray(item.children) &&
+            item.children.some(
+              (sub: any) => !sub || typeof sub !== 'object' || Array.isArray(sub)
+            ))
+      );
+      if (hasInvalidEntry) {
+        res.status(400).json({
+          ok: false,
+          error: 'Mỗi mục menu và menu con (nếu có) phải là đối tượng hợp lệ.',
+        });
         return;
       }
       const updated = await dbService.updateMenus(menus);
