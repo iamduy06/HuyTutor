@@ -18,24 +18,12 @@ import { AdminPage } from './pages/AdminPage';
 import { CategoryPage } from './pages/CategoryPage';
 import { ComboPage } from './pages/ComboPage';
 import { FlashcardPage } from './pages/FlashcardPage';
-import { HeaderFooterDemoPage } from './pages/HeaderFooterDemoPage';
 import { HomePage } from './pages/HomePage';
 import { MyLibraryPage } from './pages/MyLibraryPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { SingleSegmentRedirectHandler } from './components/SingleSegmentRedirectHandler';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import {
-  DonatePage,
-  FaqPage,
-  HcRewardsPage,
-  SoanTaiLieuPage,
-  TermsPage,
-  PrivacyPolicyPage,
-  PaymentDeliveryPolicyPage,
-  RefundPolicyPage,
-  CopyrightPolicyPage,
-  CustomDynamicPageView,
-} from './pages/UtilityPages';
+import { CustomDynamicPageView, NotFoundPage } from './pages/UtilityPages';
 
 export const App: React.FC = () => {
   return (
@@ -85,30 +73,9 @@ export const App: React.FC = () => {
                   element={<CategoryPage />}
                 />
 
-                {/* 3. Các trang Tiện ích, Combo, Hỗ trợ & Chính sách */}
+                {/* 3. Các trang Hub Sản phẩm & Trang Tùy biến Động theo khối */}
                 <Route path="/flashcard" element={<FlashcardPage />} />
                 <Route path="/combo-thpt" element={<ComboPage />} />
-                <Route path="/soan-tai-lieu" element={<SoanTaiLieuPage />} />
-                <Route path="/faq" element={<FaqPage />} />
-                <Route path="/cau-hoi-thuong-gap" element={<FaqPage />} />
-                <Route path="/terms-of-service" element={<TermsPage />} />
-                <Route path="/dieu-khoan-su-dung" element={<TermsPage />} />
-                <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-                <Route path="/chinh-sach-bao-mat" element={<PrivacyPolicyPage />} />
-                <Route path="/payment-delivery-policy" element={<PaymentDeliveryPolicyPage />} />
-                <Route path="/chinh-sach-thanh-toan-giao-hang" element={<PaymentDeliveryPolicyPage />} />
-                <Route path="/thanh-toan-va-giao-hang" element={<PaymentDeliveryPolicyPage />} />
-                <Route path="/refund-policy" element={<RefundPolicyPage />} />
-                <Route path="/chinh-sach-hoan-tien" element={<RefundPolicyPage />} />
-                <Route path="/copyright-policy" element={<CopyrightPolicyPage />} />
-                <Route path="/chinh-sach-ban-quyen" element={<CopyrightPolicyPage />} />
-                <Route path="/ban-quyen-va-so-huu" element={<CopyrightPolicyPage />} />
-                <Route path="/hc-rewards" element={<HcRewardsPage />} />
-                <Route path="/donate" element={<DonatePage />} />
-                <Route path="/ung-ho-tac-gia" element={<DonatePage />} />
-                <Route path="/header-footer" element={<HeaderFooterDemoPage />} />
-
-                {/* 3.1. Tuyến đường trang tuỳ biến theo khối */}
                 <Route path="/p/:slug" element={<CustomDynamicPageView />} />
 
                 {/* 4. Trang Tủ sách cá nhân, Đặt lại mật khẩu & Quản trị Admin */}
@@ -141,6 +108,9 @@ export const App: React.FC = () => {
                   path="/:singleSegment"
                   element={<SingleSegmentRedirectHandler />}
                 />
+
+                {/* 7. Catch-all 404 cho các đường dẫn 3+ segment không tồn tại */}
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </div>
             <Footer />

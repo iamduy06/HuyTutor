@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SmartLink } from './SmartLink';
 
 const COOKIE_CONSENT_KEY = 'ht_cookie_consent_v1';
 
@@ -87,12 +88,12 @@ export const CookieConsentBanner: React.FC = () => {
         <div className="flex-1 text-left leading-relaxed">
           <span>
             Huy Tutor sử dụng cookie thiết yếu để duy trì phiên đăng nhập và giỏ hàng của bạn. Các tính năng phân tích chỉ được kích hoạt khi bạn cho phép theo Nghị định 13/2023/NĐ-CP.{' '}
-            <a
-              href="#"
+            <SmartLink
+              to="/privacy-policy"
               className="text-gray-900 font-bold underline hover:text-[#e60049] transition"
             >
               Chính sách bảo mật
-            </a>
+            </SmartLink>
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">

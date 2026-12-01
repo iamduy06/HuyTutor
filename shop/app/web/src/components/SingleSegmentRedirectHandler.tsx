@@ -1,43 +1,50 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
+import { apiClient } from '../api/client';
+import { CustomPageItem } from '../types';
 import { fixMalformedSlugUrl, buildProductUrl } from '../utils/urlHelper';
-import { HomePage } from '../pages/HomePage';
-import { CustomPageRenderer } from '../pages/UtilityPages';
+import {
+  CustomPageRenderer,
+  NotFoundPage,
+  matchUtilityPageBySlug,
+  normalizeSlugLookup,
+} from '../pages/UtilityPages';
 
 /**
- * Component xử lý tự động sửa lỗi và điều hướng an toàn cho các đường dẫn 1 cấp (Single Segment):
- * 1. Nhận diện và render trực tiếp các trang tùy biến/chính sách tại Root (/:slug)
- * 2. Tự động nhận diện và sửa lỗi dính liền slug cấp 1 và cấp 2 (ví dụ: high-schoolde-nang-cao-b2-c2 -> /high-school/de-nang-cao-b2-c2)
- * 3. Tự động nhận diện trường hợp người dùng gõ trực tiếp product slug mà không có categorySlug -> điều hướng về /<categorySlug>/<productSlug>
- * 4. Tự động nhận diện category slug chưa được khai báo route tĩnh -> điều hướng về /category/<categorySlug>
+ * Component xử lý điều hướng động cho các đường dẫn 1 cấp (Single Segment /:slug):
+ * 1. Đợi isLoading === false trước khi kết luận 404 (tránh flash nhầm khi dữ liệu chưa tải xong)
+ * 2. Tra cứu động trang tùy biến/chính sách theo slug hoặc aliases trong DB (utilityPages)
+ * 3. Tự động sửa lỗi dính liền slug cấp 1 và cấp 2
+ * 4. Tự động điều hướng nếu khớp product slug hoặc category slug
+ * 5. Fallback tra cứu trực tiếp GET /api/pages/:slug (tương tự CustomDynamicPageView)
+ * 6. Không khớp bất kỳ bản ghi nào -> hiển thị 404 Not Found (tuyệt đối không rơi về HomePage hay nội dung hardcode)
  */
 export const SingleSegmentRedirectHandler: React.FC = () => {
   const { singleSegment = '' } = useParams<{ singleSegment: string }>();
   const navigate = useNavigate();
-  const { products, categories, siteConfigs } = useStore();
+  const { products, categories, utilityPages, isLoading } = useStore();
+  const [fetchedPage, setFetchedPage] = useState<CustomPageItem | null>(null);
+  const [isFetchingSlug, setIsFetchingSlug] = useState<boolean>(false);
+  const [fetchCompletedSlug, setFetchCompletedSlug] = useState<string>('');
 
-  const cleanSlug = (singleSegment || '').toLowerCase().trim();
+  const cleanSlug = normalizeSlugLookup(singleSegment);
 
-  // Kiểm tra nếu singleSegment khớp với một Custom Page động tại Root
-  const matchedCustomPage = useMemo(() => {
-    if (!cleanSlug || !siteConfigs?.custom_pages_config?.pages) return null;
-    return siteConfigs.custom_pages_config.pages.find(
-      (p) => p.is_active && p.slug.toLowerCase().trim() === cleanSlug
-    );
-  }, [cleanSlug, siteConfigs?.custom_pages_config]);
+  // 1. Tra cứu động trang tùy biến/chính sách theo slug hoặc aliases
+  const matchedCustomPage = useMemo(
+    () => matchUtilityPageBySlug(utilityPages, cleanSlug),
+    [utilityPages, cleanSlug]
+  );
 
-  useEffect(() => {
-    if (!singleSegment || matchedCustomPage) return;
+  // 2. Xác định xem đường dẫn có khớp quy tắc redirect sản phẩm/danh mục không
+  const redirectTarget = useMemo(() => {
+    if (isLoading || !singleSegment || matchedCustomPage) return null;
 
-    // 1. Trường hợp đường link bị dính liền slug cấp 1 và cấp 2 (ví dụ: high-schoolde-nang-cao-b2-c2)
     const fixedUrl = fixMalformedSlugUrl(singleSegment);
     if (fixedUrl && fixedUrl !== `/${singleSegment}`) {
-      navigate(fixedUrl, { replace: true });
-      return;
+      return fixedUrl;
     }
 
-    // 2. Trường hợp người dùng gõ trực tiếp slug sản phẩm cấp 2 mà không có categorySlug (ví dụ: /de-nang-cao-b2-c2 hoặc /dot-pha-b2-c2)
     if (products && products.length > 0) {
       const matchedProd = products.find(
         (p) =>
@@ -47,26 +54,69 @@ export const SingleSegmentRedirectHandler: React.FC = () => {
           (cleanSlug === 'chotha' && p.slug === '30-de-chot-ha')
       );
       if (matchedProd) {
-        navigate(buildProductUrl(matchedProd.category_slug, matchedProd.slug), { replace: true });
-        return;
+        return buildProductUrl(matchedProd.category_slug, matchedProd.slug);
       }
     }
 
-    // 3. Trường hợp danh mục chưa được khai báo route tĩnh
     if (categories && categories.length > 0) {
       const matchedCat = categories.find((c) => c.slug.toLowerCase() === cleanSlug);
       if (matchedCat) {
-        navigate(`/category/${matchedCat.slug}`, { replace: true });
-        return;
+        return `/category/${matchedCat.slug}`;
       }
     }
-  }, [singleSegment, cleanSlug, navigate, products, categories, matchedCustomPage]);
 
-  // Nếu khớp một trang tùy biến/chính sách động tại root, hiển thị ngay trang đó!
+    return null;
+  }, [isLoading, singleSegment, cleanSlug, products, categories, matchedCustomPage]);
+
+  useEffect(() => {
+    if (redirectTarget) {
+      navigate(redirectTarget, { replace: true });
+    }
+  }, [redirectTarget, navigate]);
+
+  useEffect(() => {
+    setFetchedPage(null);
+    if (!cleanSlug || isLoading || matchedCustomPage || redirectTarget) return;
+
+    let cancelled = false;
+    setIsFetchingSlug(true);
+    apiClient
+      .getPublicPageBySlug(cleanSlug)
+      .then((res) => {
+        if (!cancelled && res?.ok && res.page && res.page.is_active !== false) {
+          setFetchedPage(res.page);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedPage(null);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsFetchingSlug(false);
+          setFetchCompletedSlug(cleanSlug);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cleanSlug, isLoading, matchedCustomPage, redirectTarget]);
+
   if (matchedCustomPage) {
     return <CustomPageRenderer page={matchedCustomPage} />;
   }
 
-  // Nếu không nhận diện được lỗi, hiển thị Trang chủ an toàn
-  return <HomePage />;
+  if (fetchedPage && matchUtilityPageBySlug([fetchedPage], cleanSlug)) {
+    return <CustomPageRenderer page={fetchedPage} />;
+  }
+
+  if (isLoading || redirectTarget || isFetchingSlug || (cleanSlug && fetchCompletedSlug !== cleanSlug)) {
+    return (
+      <main className="max-w-[860px] mx-auto px-4 py-16 text-center text-xs text-gray-500">
+        Đang tải nội dung trang...
+      </main>
+    );
+  }
+
+  return <NotFoundPage slug={cleanSlug} />;
 };

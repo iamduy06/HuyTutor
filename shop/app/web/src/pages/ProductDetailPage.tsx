@@ -7,6 +7,7 @@ import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { Product, UiFormatCode } from '../types';
 import { trackViewItem } from '../utils/analytics';
+import { NotFoundPage } from './UtilityPages';
 
 const FRONTEND_SLUG_ALIAS_MAP: Record<string, string> = {
   chotha: '30-de-chot-ha',
@@ -34,7 +35,7 @@ export const ProductDetailPage: React.FC = () => {
   }>();
   const navigate = useNavigate();
 
-  const { products, openFormatModal } = useStore();
+  const { products, isLoading: storeLoading, openFormatModal } = useStore();
 
   // Tự động chuẩn hóa nếu người dùng truy cập qua tiền tố cũ (tai-lieu, san-pham, catalog)
   useEffect(() => {
@@ -45,6 +46,7 @@ export const ProductDetailPage: React.FC = () => {
   const [remoteProduct, setRemoteProduct] = useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
   const [selectedFormat, setSelectedFormat] = useState<UiFormatCode>('Word');
+  const [fetchDone, setFetchDone] = useState<boolean>(false);
 
   const resolvedSlug = FRONTEND_SLUG_ALIAS_MAP[productSlug] || productSlug;
 
@@ -63,11 +65,19 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (!productSlug) return;
+    setRemoteProduct(null);
+    if (!productSlug) {
+      setFetchDone(true);
+      return;
+    }
+
+    let cancelled = false;
+    setFetchDone(false);
 
     apiClient
       .getProductDetail(productSlug)
       .then((res) => {
+        if (cancelled) return;
         setRemoteProduct(res.product);
         setRelatedProducts(res.relatedProducts);
         const firstActive =
@@ -77,6 +87,7 @@ export const ProductDetailPage: React.FC = () => {
         }
       })
       .catch(() => {
+        if (cancelled) return;
         const localMatch = products.find(
           (p) => p.slug === resolvedSlug || p.slug === productSlug
         );
@@ -94,7 +105,16 @@ export const ProductDetailPage: React.FC = () => {
               .slice(0, 3)
           );
         }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setFetchDone(true);
+        }
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [productSlug, resolvedSlug, products]);
 
   const activeBlocks = useMemo(() => {
@@ -114,11 +134,14 @@ export const ProductDetailPage: React.FC = () => {
   }, [product?.id]);
 
   if (!product) {
-    return (
-      <main className="max-w-[820px] mx-auto px-4 py-14 text-center">
-        <p className="text-xs text-gray-500">Đang tải thông tin tài liệu...</p>
-      </main>
-    );
+    if (!fetchDone || storeLoading) {
+      return (
+        <main className="max-w-[820px] mx-auto px-4 py-14 text-center">
+          <p className="text-xs text-gray-500">Đang tải thông tin tài liệu...</p>
+        </main>
+      );
+    }
+    return <NotFoundPage slug={`${categorySlug}/${productSlug}`} />;
   }
 
   return (
