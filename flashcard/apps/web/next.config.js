@@ -20,7 +20,6 @@ const nextConfig = {
   env: {
     SSO_URL: process.env.SSO_URL,
     APP_URL: process.env.APP_URL,
-    SHOP_URL: process.env.SHOP_URL,
     SUPPORT_URL: process.env.SUPPORT_URL,
   },
   async rewrites() {
