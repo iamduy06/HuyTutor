@@ -1,5 +1,9 @@
 import { Request, Response } from 'express';
 import { dbService, SeedProduct } from '../services/dbService';
+import {
+  LEGACY_UTILITY_CONFIG_KEYS,
+  MIGRATION_MARKER_KEY,
+} from '../services/customPageMigrationService';
 import { exchangeRateService } from '../services/exchangeRateService';
 
 /**
@@ -23,6 +27,10 @@ function sanitizeProductForPublic(product: SeedProduct): any {
 function sanitizeSiteConfigsForPublic(configs: any): any {
   if (!configs) return configs;
   const sanitized = { ...configs };
+  delete sanitized[MIGRATION_MARKER_KEY];
+  for (const legacyKey of LEGACY_UTILITY_CONFIG_KEYS) {
+    delete sanitized[legacyKey];
+  }
   if (sanitized.telegram_notifications) {
     sanitized.telegram_notifications = {
       ...sanitized.telegram_notifications,
@@ -41,13 +49,16 @@ export const catalogController = {
    */
   async getInitData(req: Request, res: Response): Promise<void> {
     try {
-      const [menus, categories, comboRules, rawProducts, siteConfigs] = await Promise.all([
-        dbService.getMenus(false),
-        dbService.getCategories(),
-        dbService.getComboRules(),
-        dbService.getProducts({ includeInactive: false }),
-        dbService.getSiteConfigs(),
-      ]);
+      await dbService.ensureCustomPagesMigrated();
+      const [menus, categories, comboRules, rawProducts, siteConfigs, customPages] =
+        await Promise.all([
+          dbService.getMenus(false),
+          dbService.getCategories(),
+          dbService.getComboRules(),
+          dbService.getProducts({ includeInactive: false }),
+          dbService.getSiteConfigs(),
+          dbService.getCustomPages({ includeInactive: false }),
+        ]);
 
       const products = rawProducts.map(sanitizeProductForPublic);
 
@@ -57,6 +68,7 @@ export const catalogController = {
         categories,
         comboRules,
         products,
+        customPages,
         siteConfigs: sanitizeSiteConfigsForPublic(siteConfigs),
         clientRegion: {
           country: req.clientCountry || 'VN',
@@ -69,9 +81,59 @@ export const catalogController = {
         mediaDomain: process.env.R2_DOMAIN ? process.env.R2_DOMAIN : '',
       });
     } catch (err: any) {
+      console.error('[catalogController.getInitData] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải dữ liệu khởi tạo từ Backend.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
+      });
+    }
+  },
+
+  /**
+   * GET /api/pages
+   * Trả về danh sách các trang tiện ích & tùy biến đang kích hoạt (public)
+   */
+  async getPages(_req: Request, res: Response): Promise<void> {
+    try {
+      const pages = await dbService.getCustomPages({ includeInactive: false });
+      res.json({
+        ok: true,
+        pages,
+      });
+    } catch (err: any) {
+      console.error('[catalogController.getPages] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
+      });
+    }
+  },
+
+  /**
+   * GET /api/pages/:slug
+   * Tra cứu động trang tiện ích/tùy biến theo slug hoặc aliases (chỉ trang active)
+   */
+  async getPageBySlug(req: Request, res: Response): Promise<void> {
+    try {
+      const slug = String(req.params.slug || '');
+      const page = await dbService.getCustomPageBySlug(slug, { includeInactive: false });
+      if (!page) {
+        res.status(404).json({
+          ok: false,
+          error: 'Không tìm thấy trang.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        page,
+      });
+    } catch (err: any) {
+      console.error('[catalogController.getPageBySlug] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

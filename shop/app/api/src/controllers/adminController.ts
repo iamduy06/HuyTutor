@@ -1,12 +1,14 @@
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { dbService } from '../services/dbService';
+import { dbService, CustomPageValidationError } from '../services/dbService';
+import { extractR2UrlsFromBlocks } from '../services/customPageMigrationService';
 import { toPublicUserProfile } from '../services/authService';
 import {
   createR2PresignedUploadUrl,
   deleteR2Object,
   deleteR2Objects,
+  extractR2ObjectKey,
   listR2Objects,
   parseUploadDateFromR2Key,
   sanitizeR2Folder,
@@ -40,17 +42,46 @@ interface MatcherTarget {
   patterns: string[];
 }
 
+function normalizeR2ComparableKey(rawKey: string, r2Domain: string): string {
+  const trimmed = String(rawKey || '').trim();
+  if (!trimmed) return '';
+  const cleanDomain = r2Domain ? r2Domain.trim().replace(/\/+$/, '') : '';
+
+  if (trimmed.includes('://') || trimmed.startsWith('//')) {
+    const extracted = extractR2ObjectKey(trimmed);
+    if (extracted) {
+      return extracted.split(/[?#]/)[0].replace(/^\/+/, '');
+    }
+    try {
+      const normalizedUrl = trimmed.startsWith('//') ? 'https:' + trimmed : trimmed;
+      const parsed = new URL(normalizedUrl);
+      if (cleanDomain) {
+        const domainHost = cleanDomain.replace(/^[^/]*\/\//, '').split('/')[0].split(':')[0];
+        if (domainHost && parsed.hostname === domainHost) {
+          return decodeURIComponent(parsed.pathname).split(/[?#]/)[0].replace(/^\/+/, '');
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return trimmed.split(/[?#]/)[0].replace(/^\/+/, '');
+}
+
 function buildMatcherTargets(keys: string[], r2Domain: string): MatcherTarget[] {
-  const cleanDomain = r2Domain ? r2Domain.replace(/\/$/, '') : '';
+  const cleanDomain = r2Domain ? r2Domain.trim().replace(/\/+$/, '') : '';
   return keys.map((rawKey) => {
-    const key = rawKey.trim().replace(/^\/+/, '');
+    const key = normalizeR2ComparableKey(rawKey, cleanDomain);
     const filename = path.basename(key);
     const patterns = new Set<string>();
 
-    patterns.add(key);
-    patterns.add(encodeURI(key));
+    if (key) {
+      patterns.add(key);
+      patterns.add(encodeURI(key));
+    }
 
-    if (cleanDomain) {
+    if (cleanDomain && key) {
       patterns.add(`${cleanDomain}/${key}`);
       patterns.add(`${cleanDomain}/${encodeURI(key)}`);
     }
@@ -114,6 +145,161 @@ function deepScanValue(
       deepScanValue(val, targets, location, pathPrefix ? `${pathPrefix}.${k}` : k, usages);
     }
   }
+}
+
+export async function findMediaUsagesInSystem(keys: string[]): Promise<MediaUsage[]> {
+  if (!Array.isArray(keys) || keys.length === 0) return [];
+
+  const r2Domain = process.env.R2_DOMAIN || '';
+  const targets = buildMatcherTargets(keys, r2Domain);
+  const usages: MediaUsage[] = [];
+
+  // Quét trước các mock usages được thiết lập cho testing
+  if (mockUsagesForTesting.length > 0) {
+    for (const mockU of mockUsagesForTesting) {
+      const matchedTarget = targets.find((t) => {
+        const cleanTarget = normalizeR2ComparableKey(t.key, r2Domain);
+        const cleanMockKey = normalizeR2ComparableKey(mockU.key, r2Domain);
+        return (
+          t.patterns.some((p) => mockU.key.includes(p) || p.includes(mockU.key)) ||
+          (Boolean(cleanTarget) &&
+            (cleanTarget === cleanMockKey ||
+              cleanMockKey.endsWith(cleanTarget) ||
+              cleanTarget.endsWith(cleanMockKey)))
+        );
+      });
+      if (matchedTarget) {
+        usages.push(mockU);
+      }
+    }
+  }
+
+  // 1. Quét trên Supabase PostgreSQL (nếu cấu hình)
+  if (isSupabaseConfigured && supabaseAdmin) {
+    try {
+      const [prodRes, catRes, menuRes, configRes] = await Promise.all([
+        supabaseAdmin
+          .from('products')
+          .select('id, slug, title, thumbnail_url, sample_pdf_url, preview_images, detail_blocks'),
+        supabaseAdmin
+          .from('categories')
+          .select('id, slug, name, blocks'),
+        supabaseAdmin
+          .from('menus')
+          .select('id, name, items'),
+        supabaseAdmin
+          .from('site_configs')
+          .select('key, value'),
+      ]);
+
+      if (Array.isArray(prodRes.data)) {
+        for (const prod of prodRes.data) {
+          const loc = `Sản phẩm: "${prod.title || prod.slug}" (${prod.slug})`;
+          deepScanValue(prod.thumbnail_url, targets, loc, 'Ảnh bìa (thumbnail_url)', usages);
+          deepScanValue(prod.sample_pdf_url, targets, loc, 'PDF đọc thử (sample_pdf_url)', usages);
+          deepScanValue(prod.preview_images, targets, loc, 'Danh sách ảnh đọc thử (preview_images)', usages);
+          deepScanValue(prod.detail_blocks, targets, loc, 'Bố cục chi tiết (detail_blocks)', usages);
+        }
+      }
+
+      if (Array.isArray(catRes.data)) {
+        for (const cat of catRes.data) {
+          const loc = `Danh mục: "${cat.name || cat.slug}" (${cat.slug})`;
+          deepScanValue(cat.blocks, targets, loc, 'Khối giao diện (blocks)', usages);
+        }
+      }
+
+      if (Array.isArray(menuRes.data)) {
+        for (const menu of menuRes.data) {
+          const loc = `Menu: "${menu.name || menu.id}"`;
+          deepScanValue(menu.items, targets, loc, 'Liên kết menu (items)', usages);
+        }
+      }
+
+      if (Array.isArray(configRes.data)) {
+        for (const cfg of configRes.data) {
+          const loc = `Cấu hình hệ thống (site_configs): "${cfg.key}"`;
+          deepScanValue(cfg.value, targets, loc, 'value', usages);
+        }
+      }
+
+      // Quét bảng public.custom_pages (blocks)
+      try {
+        const { data: cpData, error: cpErr } = await supabaseAdmin
+          .from('custom_pages')
+          .select('id, slug, title, blocks');
+        if (!cpErr && Array.isArray(cpData)) {
+          for (const cp of cpData) {
+            const loc = `Trang tùy biến (custom_pages): "${cp.title || cp.slug}" (/${cp.slug})`;
+            deepScanValue(cp.blocks, targets, loc, 'Khối giao diện (blocks)', usages);
+          }
+        }
+      } catch {
+        // Bảng custom_pages chưa được tạo trên DB
+      }
+    } catch (sbErr) {
+      console.warn('[adminController.findMediaUsagesInSystem] Supabase scan warning:', sbErr);
+    }
+  }
+
+  // 2. Quét đồng thời trên Local JSON fallback
+  try {
+    let localDb: any = null;
+    const localDbPath = path.resolve(__dirname, '..', '..', 'data', 'local_db.json');
+    if (fs.existsSync(localDbPath)) {
+      localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf-8'));
+    }
+    if (localDb) {
+      if (Array.isArray(localDb.products)) {
+        for (const prod of localDb.products) {
+          const loc = `[Local] Sản phẩm: "${prod.title || prod.slug}" (${prod.slug})`;
+          deepScanValue(prod.thumbnail_url, targets, loc, 'thumbnail_url', usages);
+          deepScanValue(prod.sample_pdf_url, targets, loc, 'sample_pdf_url', usages);
+          deepScanValue(prod.preview_images, targets, loc, 'preview_images', usages);
+          deepScanValue(prod.detail_blocks, targets, loc, 'detail_blocks', usages);
+        }
+      }
+
+      if (Array.isArray(localDb.categories)) {
+        for (const cat of localDb.categories) {
+          const loc = `[Local] Danh mục: "${cat.name || cat.slug}" (${cat.slug})`;
+          deepScanValue(cat.blocks, targets, loc, 'blocks', usages);
+        }
+      }
+
+      if (Array.isArray(localDb.menus)) {
+        for (const menu of localDb.menus) {
+          const loc = `[Local] Menu: "${menu.name || menu.title || menu.id}"`;
+          deepScanValue(menu.items || menu.children, targets, loc, 'items', usages);
+        }
+      }
+
+      if (localDb.site_configs && typeof localDb.site_configs === 'object') {
+        for (const [key, val] of Object.entries(localDb.site_configs)) {
+          const loc = `[Local] Cấu hình hệ thống (site_configs): "${key}"`;
+          deepScanValue(val, targets, loc, 'value', usages);
+        }
+      }
+
+      if (Array.isArray(localDb.custom_pages)) {
+        for (const cp of localDb.custom_pages) {
+          const loc = `[Local] Trang tùy biến (custom_pages): "${cp.title || cp.slug}" (/${cp.slug})`;
+          deepScanValue(cp.blocks, targets, loc, 'blocks', usages);
+        }
+      }
+    }
+  } catch (localErr) {
+    console.warn('[adminController.findMediaUsagesInSystem] Local DB scan warning:', localErr);
+  }
+
+  // Loại bỏ các mục trùng lặp theo key, location và details
+  const seen = new Set<string>();
+  return usages.filter((u) => {
+    const id = `${u.key}:::${u.location}:::${u.details}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 export const adminController = {
@@ -831,133 +1017,7 @@ export const adminController = {
         return;
       }
 
-      const r2Domain = process.env.R2_DOMAIN || '';
-      const targets = buildMatcherTargets(keys, r2Domain);
-      const usages: MediaUsage[] = [];
-
-      // Quét trước các mock usages được thiết lập cho testing
-      if (mockUsagesForTesting.length > 0) {
-        for (const mockU of mockUsagesForTesting) {
-          const matchedTarget = targets.find((t) => {
-            const cleanTarget = t.key.trim().replace(/^\/+/, '');
-            const cleanMockKey = mockU.key.trim().replace(/^\/+/, '');
-            return (
-              t.patterns.some((p) => mockU.key.includes(p) || p.includes(mockU.key)) ||
-              cleanTarget === cleanMockKey ||
-              cleanMockKey.endsWith(cleanTarget) ||
-              cleanTarget.endsWith(cleanMockKey)
-            );
-          });
-          if (matchedTarget) {
-            usages.push(mockU);
-          }
-        }
-      }
-
-      // 1. Quét trên Supabase PostgreSQL (nếu cấu hình)
-      if (isSupabaseConfigured && supabaseAdmin) {
-        try {
-          const [prodRes, catRes, menuRes, configRes] = await Promise.all([
-            supabaseAdmin
-              .from('products')
-              .select('id, slug, title, thumbnail_url, sample_pdf_url, preview_images, detail_blocks'),
-            supabaseAdmin
-              .from('categories')
-              .select('id, slug, name, blocks'),
-            supabaseAdmin
-              .from('menus')
-              .select('id, name, items'),
-            supabaseAdmin
-              .from('site_configs')
-              .select('key, value'),
-          ]);
-
-          if (Array.isArray(prodRes.data)) {
-            for (const prod of prodRes.data) {
-              const loc = `Sản phẩm: "${prod.title || prod.slug}" (${prod.slug})`;
-              deepScanValue(prod.thumbnail_url, targets, loc, 'Ảnh bìa (thumbnail_url)', usages);
-              deepScanValue(prod.sample_pdf_url, targets, loc, 'PDF đọc thử (sample_pdf_url)', usages);
-              deepScanValue(prod.preview_images, targets, loc, 'Danh sách ảnh đọc thử (preview_images)', usages);
-              deepScanValue(prod.detail_blocks, targets, loc, 'Bố cục chi tiết (detail_blocks)', usages);
-            }
-          }
-
-          if (Array.isArray(catRes.data)) {
-            for (const cat of catRes.data) {
-              const loc = `Danh mục: "${cat.name || cat.slug}" (${cat.slug})`;
-              deepScanValue(cat.blocks, targets, loc, 'Khối giao diện (blocks)', usages);
-            }
-          }
-
-          if (Array.isArray(menuRes.data)) {
-            for (const menu of menuRes.data) {
-              const loc = `Menu: "${menu.name || menu.id}"`;
-              deepScanValue(menu.items, targets, loc, 'Liên kết menu (items)', usages);
-            }
-          }
-
-          if (Array.isArray(configRes.data)) {
-            for (const cfg of configRes.data) {
-              const loc = `Cấu hình hệ thống (site_configs): "${cfg.key}"`;
-              deepScanValue(cfg.value, targets, loc, 'value', usages);
-            }
-          }
-        } catch (sbErr) {
-          console.warn('[adminController.checkMediaUsage] Supabase scan warning:', sbErr);
-        }
-      }
-
-      // 2. Quét đồng thời trên Local JSON fallback
-      try {
-        let localDb: any = null;
-        const localDbPath = path.resolve(__dirname, '..', '..', 'data', 'local_db.json');
-        if (fs.existsSync(localDbPath)) {
-          localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf-8'));
-        }
-        if (localDb) {
-          if (Array.isArray(localDb.products)) {
-            for (const prod of localDb.products) {
-              const loc = `[Local] Sản phẩm: "${prod.title || prod.slug}" (${prod.slug})`;
-              deepScanValue(prod.thumbnail_url, targets, loc, 'thumbnail_url', usages);
-              deepScanValue(prod.sample_pdf_url, targets, loc, 'sample_pdf_url', usages);
-              deepScanValue(prod.preview_images, targets, loc, 'preview_images', usages);
-              deepScanValue(prod.detail_blocks, targets, loc, 'detail_blocks', usages);
-            }
-          }
-
-          if (Array.isArray(localDb.categories)) {
-            for (const cat of localDb.categories) {
-              const loc = `[Local] Danh mục: "${cat.name || cat.slug}" (${cat.slug})`;
-              deepScanValue(cat.blocks, targets, loc, 'blocks', usages);
-            }
-          }
-
-          if (Array.isArray(localDb.menus)) {
-            for (const menu of localDb.menus) {
-              const loc = `[Local] Menu: "${menu.name || menu.title || menu.id}"`;
-              deepScanValue(menu.items || menu.children, targets, loc, 'items', usages);
-            }
-          }
-
-          if (localDb.site_configs && typeof localDb.site_configs === 'object') {
-            for (const [key, val] of Object.entries(localDb.site_configs)) {
-              const loc = `[Local] Cấu hình hệ thống (site_configs): "${key}"`;
-              deepScanValue(val, targets, loc, 'value', usages);
-            }
-          }
-        }
-      } catch (localErr) {
-        console.warn('[adminController.checkMediaUsage] Local DB scan warning:', localErr);
-      }
-
-      // Loại bỏ các mục trùng lặp theo key, location và details
-      const seen = new Set<string>();
-      const deduplicatedUsages = usages.filter((u) => {
-        const id = `${u.key}:::${u.location}:::${u.details}`;
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      });
+      const deduplicatedUsages = await findMediaUsagesInSystem(keys);
 
       res.json({
         ok: true,
@@ -1644,6 +1704,156 @@ export const adminController = {
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi kiểm thử thông báo Telegram.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  // ====================================================================
+  // QUẢN TRỊ TRANG TIỆN ÍCH & TÙY BIẾN THỐNG NHẤT (CUSTOM PAGES CRUD)
+  // ====================================================================
+
+  /**
+   * GET /api/admin/pages
+   * Lấy toàn bộ trang tiện ích & tùy biến (bao gồm trang đang ẩn)
+   */
+  async getCustomPages(_req: Request, res: Response): Promise<void> {
+    try {
+      const pages = await dbService.getCustomPages({ includeInactive: true });
+      res.json({
+        ok: true,
+        pages,
+      });
+    } catch (err: any) {
+      console.error('[adminController.getCustomPages] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi tải danh sách trang tiện ích.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/pages
+   * Tạo mới một trang tùy biến theo khối
+   */
+  async createCustomPage(req: Request, res: Response): Promise<void> {
+    try {
+      const page = await dbService.createCustomPage(req.body || {});
+      res.status(201).json({
+        ok: true,
+        page,
+        message: `Đã tạo trang "${page.title}" (/${page.slug}) thành công!`,
+      });
+    } catch (err: any) {
+      if (err instanceof CustomPageValidationError) {
+        res.status(err.statusCode).json({
+          ok: false,
+          error: err.message,
+        });
+        return;
+      }
+      console.error('[adminController.createCustomPage] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi tạo trang tùy biến mới.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * PUT /api/admin/pages/:id
+   * Cập nhật thông tin, slug, aliases, trạng thái và danh sách blocks của trang
+   */
+  async updateCustomPage(req: Request, res: Response): Promise<void> {
+    try {
+      const id = String(req.params.id || '');
+      const page = await dbService.updateCustomPage(id, req.body || {});
+      res.json({
+        ok: true,
+        page,
+        message: `Đã lưu trang "${page.title}" (/${page.slug}) thành công!`,
+      });
+    } catch (err: any) {
+      if (err instanceof CustomPageValidationError) {
+        res.status(err.statusCode).json({
+          ok: false,
+          error: err.message,
+        });
+        return;
+      }
+      console.error('[adminController.updateCustomPage] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi cập nhật trang tùy biến.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * DELETE /api/admin/pages/:id
+   * Xóa trang khỏi CSDL và dọn dẹp an toàn các file R2 mồ côi không còn tham chiếu ở trang/sản phẩm khác
+   */
+  async deleteCustomPage(req: Request, res: Response): Promise<void> {
+    try {
+      const id = String(req.params.id || '');
+      const deletedPage = await dbService.deleteCustomPage(id);
+      if (!deletedPage) {
+        res.status(404).json({
+          ok: false,
+          error: 'Không tìm thấy trang cần xóa.',
+        });
+        return;
+      }
+
+      const r2Domain = process.env.R2_DOMAIN || '';
+      const candidateUrls = extractR2UrlsFromBlocks(deletedPage.blocks, r2Domain);
+      const candidateKeys = Array.from(
+        new Set(
+          candidateUrls
+            .map((u) => normalizeR2ComparableKey(u, r2Domain))
+            .filter(Boolean)
+        )
+      );
+      const deletedR2Urls: string[] = [];
+
+      if (candidateKeys.length > 0) {
+        const remainingUsages = await findMediaUsagesInSystem(candidateKeys);
+        for (const targetKey of candidateKeys) {
+          const stillUsed = remainingUsages.some(
+            (u) => normalizeR2ComparableKey(u.key, r2Domain) === targetKey
+          );
+          if (!stillUsed) {
+            try {
+              const delRes = await deleteR2Object(targetKey);
+              if (delRes.deleted) {
+                deletedR2Urls.push(targetKey);
+              }
+            } catch {
+              // Bỏ qua lỗi xóa file lẻ trên R2
+            }
+          }
+        }
+      }
+
+      res.json({
+        ok: true,
+        deletedId: deletedPage.id,
+        deletedR2Urls,
+        message: `Đã xóa trang "${deletedPage.title}" thành công.${
+          deletedR2Urls.length > 0
+            ? ` Đã dọn ${deletedR2Urls.length} tệp R2 không còn sử dụng.`
+            : ''
+        }`,
+      });
+    } catch (err: any) {
+      console.error('[adminController.deleteCustomPage] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi xóa trang tùy biến.',
         details: err?.stack || String(err),
       });
     }

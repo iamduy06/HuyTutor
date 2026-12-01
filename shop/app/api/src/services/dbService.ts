@@ -16,8 +16,32 @@ import {
 import { UiFormatCode } from '../constants/formatMapping';
 import { computeCartHash } from '../utils/hash';
 import { normalizeMenusForPersistence, sortMenusForRead } from './menuOrderService';
+import {
+  CustomPageBlock,
+  CustomPageRecord,
+  LEGACY_UTILITY_CONFIG_KEYS,
+  MIGRATION_MARKER_KEY,
+  RESERVED_PAGE_SLUGS,
+  convertLegacyConfigMapToPages,
+  ensureUuid,
+  isValidPageSlug,
+  normalizeBlocks,
+  normalizePageAliases,
+  normalizePageSlug,
+  runIdempotentCustomPageMigration,
+} from './customPageMigrationService';
 
 export { normalizeMenusForPersistence, sortMenusForRead };
+export type { CustomPageBlock, CustomPageRecord };
+
+export class CustomPageValidationError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'CustomPageValidationError';
+    this.statusCode = statusCode;
+  }
+}
 
 export interface SeedMenuItem {
   id: string;
@@ -225,12 +249,40 @@ export interface DbState {
   user_library: SeedUserLibraryItem[];
   site_configs: SiteConfigs;
   user_carts?: SeedUserCart[];
+  custom_pages?: CustomPageRecord[];
 }
 
 const DATA_DIR = path.join(__dirname, '../../data');
 const LOCAL_DB_PATH = path.join(DATA_DIR, 'local_db.json');
 
 let supabaseAuthMissingUntil = 0;
+let customPagesTableMissingUntil = 0;
+
+function shouldTryCustomPagesTable(): boolean {
+  return Boolean(
+    isSupabaseConfigured && supabaseAdmin && Date.now() >= customPagesTableMissingUntil
+  );
+}
+
+function isMissingRelationError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist')
+  );
+}
+
+function handleCustomPagesTableError(error: any): boolean {
+  if (isMissingRelationError(error)) {
+    customPagesTableMissingUntil = Date.now() + 60 * 1000;
+    return true;
+  }
+  return false;
+}
 
 function shouldTrySupabaseAuth(): boolean {
   return Boolean(
@@ -485,6 +537,7 @@ function buildNormalizedSeedState(): DbState {
     user_library: [],
     site_configs: INITIAL_SITE_CONFIGS,
     user_carts: [],
+    custom_pages: [],
   };
 }
 
@@ -539,6 +592,10 @@ function ensureAuthArraysInState(parsed: DbState): boolean {
     parsed.user_carts = [];
     mutated = true;
   }
+  if (!Array.isArray(parsed.custom_pages)) {
+    parsed.custom_pages = [];
+    mutated = true;
+  }
   return mutated;
 }
 
@@ -576,6 +633,61 @@ function saveLocalDb(state: DbState): void {
   } catch (err) {
     console.error('[dbService] Error writing local_db.json:', err);
   }
+}
+
+function mapCustomPageRow(row: any, fallbackOrder = 0): CustomPageRecord {
+  const nowIso = new Date().toISOString();
+  const slug = normalizePageSlug(row?.slug || '');
+  return {
+    id: ensureUuid(row?.id),
+    slug,
+    aliases: normalizePageAliases(row?.aliases, slug),
+    title: typeof row?.title === 'string' && row.title.trim() ? row.title.trim() : slug,
+    meta_description: typeof row?.meta_description === 'string' ? row.meta_description : '',
+    is_active: row?.is_active !== false,
+    blocks: normalizeBlocks(row?.blocks),
+    sort_order: typeof row?.sort_order === 'number' ? row.sort_order : fallbackOrder,
+    legacy_key: typeof row?.legacy_key === 'string' ? row.legacy_key : null,
+    created_at: typeof row?.created_at === 'string' && row.created_at ? row.created_at : nowIso,
+    updated_at: typeof row?.updated_at === 'string' && row.updated_at ? row.updated_at : nowIso,
+  };
+}
+
+function sortCustomPages(pages: CustomPageRecord[]): CustomPageRecord[] {
+  return [...pages].sort((a, b) => {
+    const orderDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+}
+
+function syncLocalCustomPages(pages: CustomPageRecord[]): void {
+  const db = loadLocalDb();
+  db.custom_pages = sortCustomPages(pages);
+  saveLocalDb(db);
+}
+
+async function readSupabaseFallbackCustomPages(): Promise<CustomPageRecord[]> {
+  if (!isSupabaseConfigured || !supabaseAdmin) return [];
+  const { data } = await supabaseAdmin
+    .from('site_configs')
+    .select('value')
+    .eq('key', 'custom_pages_config')
+    .maybeSingle();
+  const rawPages = Array.isArray(data?.value?.pages) ? data.value.pages : [];
+  return sortCustomPages(rawPages.map((p: any, idx: number) => mapCustomPageRow(p, idx)));
+}
+
+async function writeSupabaseFallbackCustomPages(pages: CustomPageRecord[]): Promise<void> {
+  if (!isSupabaseConfigured || !supabaseAdmin) return;
+  await supabaseAdmin.from('site_configs').upsert(
+    {
+      key: 'custom_pages_config',
+      value: { pages: sortCustomPages(pages) },
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
 }
 
 export interface CascadeDeleteProductReport {
@@ -678,6 +790,8 @@ export const dbService = {
   },
 
   async getSiteConfigs(): Promise<SiteConfigs> {
+    await this.ensureCustomPagesMigrated();
+
     if (isSupabaseConfigured && supabaseAdmin) {
       try {
         const { data, error } = await supabaseAdmin.from('site_configs').select('*');
@@ -685,6 +799,15 @@ export const dbService = {
           const configMap: Record<string, any> = {};
           for (const row of data) {
             configMap[row.key] = row.value;
+          }
+          const isFallbackMode =
+            configMap[MIGRATION_MARKER_KEY]?.storage === 'site_configs_fallback' ||
+            !shouldTryCustomPagesTable();
+          delete configMap[MIGRATION_MARKER_KEY];
+          if (!isFallbackMode) {
+            for (const legacyKey of LEGACY_UTILITY_CONFIG_KEYS) {
+              delete configMap[legacyKey];
+            }
           }
           let homepageBlocks = Array.isArray(configMap['homepage_blocks'])
             ? configMap['homepage_blocks']
@@ -787,7 +910,14 @@ export const dbService = {
       return { footer_social_links: [], footer_policy_links: [] };
     }
     const db = loadLocalDb();
-    return db.site_configs || { footer_social_links: [], footer_policy_links: [] };
+    const localConfigs: Record<string, any> = {
+      ...(db.site_configs || { footer_social_links: [], footer_policy_links: [] }),
+    };
+    delete localConfigs[MIGRATION_MARKER_KEY];
+    for (const legacyKey of LEGACY_UTILITY_CONFIG_KEYS) {
+      delete localConfigs[legacyKey];
+    }
+    return localConfigs as SiteConfigs;
   },
 
   async updateSiteConfig(key: string, value: any): Promise<any> {
@@ -2697,5 +2827,703 @@ export const dbService = {
     }
 
     return totalDeleted;
+  },
+
+  // ====================================================================
+  // QUẢN LÝ TRANG TIỆN ÍCH & TÙY BIẾN THỐNG NHẤT THEO KHỐI (CUSTOM PAGES)
+  // ====================================================================
+  async ensureCustomPagesMigrated(): Promise<{ migrated: boolean; migratedSlugs: string[] }> {
+    return runIdempotentCustomPageMigration({
+      hasMigratedMarker: async () => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          try {
+            const { data, error } = await supabaseAdmin
+              .from('site_configs')
+              .select('key, value')
+              .eq('key', MIGRATION_MARKER_KEY)
+              .maybeSingle();
+            if (!error) {
+              if (!data) return false;
+              if (data.value?.storage === 'site_configs_fallback') {
+                if (!shouldTryCustomPagesTable()) return true;
+                const { error: probeErr } = await supabaseAdmin
+                  .from('custom_pages')
+                  .select('id')
+                  .limit(1);
+                if (probeErr) {
+                  handleCustomPagesTableError(probeErr);
+                  return true;
+                }
+                return false;
+              }
+              return true;
+            }
+            console.warn('[dbService.ensureCustomPagesMigrated] Supabase marker query error:', error);
+            return false;
+          } catch (err) {
+            console.warn('[dbService.ensureCustomPagesMigrated] Supabase marker error:', err);
+            return false;
+          }
+        }
+        const db = loadLocalDb();
+        return Boolean((db.site_configs as any)?.[MIGRATION_MARKER_KEY]);
+      },
+      canCleanupLegacyConfigs: async () => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          if (!shouldTryCustomPagesTable()) return false;
+          try {
+            const { error } = await supabaseAdmin
+              .from('custom_pages')
+              .select('id')
+              .limit(1);
+            if (error) {
+              handleCustomPagesTableError(error);
+              return false;
+            }
+            return true;
+          } catch {
+            return false;
+          }
+        }
+        return true;
+      },
+      flushFallbackPagesIfTableEmpty: async () => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          if (!shouldTryCustomPagesTable()) return;
+          const { data: existingRows, error: checkErr } = await supabaseAdmin
+            .from('custom_pages')
+            .select('id')
+            .limit(1);
+          if (checkErr) {
+            handleCustomPagesTableError(checkErr);
+            return;
+          }
+          if (Array.isArray(existingRows) && existingRows.length > 0) {
+            return;
+          }
+          const { data: fbRow, error: fbErr } = await supabaseAdmin
+            .from('site_configs')
+            .select('value')
+            .eq('key', 'custom_pages_config')
+            .maybeSingle();
+          if (
+            fbErr ||
+            !fbRow?.value ||
+            !Array.isArray(fbRow.value.pages) ||
+            fbRow.value.pages.length === 0
+          ) {
+            return;
+          }
+          const pages = convertLegacyConfigMapToPages({
+            custom_pages_config: fbRow.value,
+          });
+          if (pages.length === 0) return;
+          const rows = pages.map((p) => ({
+            id: p.id,
+            slug: p.slug,
+            aliases: p.aliases || [],
+            title: p.title,
+            meta_description: p.meta_description || '',
+            is_active: p.is_active !== false,
+            blocks: p.blocks || [],
+            sort_order: p.sort_order ?? 0,
+            legacy_key: p.legacy_key || 'custom_pages_config',
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+          }));
+          const { error: upsertErr } = await supabaseAdmin
+            .from('custom_pages')
+            .upsert(rows, { onConflict: 'slug', ignoreDuplicates: true });
+          if (upsertErr) {
+            if (!handleCustomPagesTableError(upsertErr)) {
+              throw upsertErr;
+            }
+            return;
+          }
+          syncLocalCustomPages(pages);
+          return;
+        }
+
+        const db = loadLocalDb();
+        const hasPages = Array.isArray(db.custom_pages) && db.custom_pages.length > 0;
+        const fbCfg = (db.site_configs as any)?.custom_pages_config;
+        if (!hasPages && fbCfg && Array.isArray(fbCfg.pages) && fbCfg.pages.length > 0) {
+          const pages = convertLegacyConfigMapToPages({ custom_pages_config: fbCfg });
+          if (pages.length > 0) {
+            db.custom_pages = sortCustomPages(pages);
+            saveLocalDb(db);
+          }
+        }
+      },
+      deleteLegacyConfigs: async (keys: string[]) => {
+        if (!Array.isArray(keys) || keys.length === 0) return;
+        if (isSupabaseConfigured && supabaseAdmin) {
+          try {
+            const { data: foundRows, error: selErr } = await supabaseAdmin
+              .from('site_configs')
+              .select('key')
+              .in('key', keys);
+            if (!selErr && Array.isArray(foundRows) && foundRows.length > 0) {
+              const presentKeys = foundRows.map((r: any) => r.key).filter(Boolean);
+              if (presentKeys.length > 0) {
+                const { error: delErr } = await supabaseAdmin
+                  .from('site_configs')
+                  .delete()
+                  .in('key', presentKeys);
+                if (delErr) {
+                  console.warn('[dbService.ensureCustomPagesMigrated] Supabase cleanup warning:', delErr);
+                }
+              }
+            }
+          } catch (err) {
+            console.warn('[dbService.ensureCustomPagesMigrated] Supabase cleanup error:', err);
+          }
+        }
+        const db = loadLocalDb();
+        if (db.site_configs && typeof db.site_configs === 'object') {
+          let mutated = false;
+          for (const k of keys) {
+            if (k in (db.site_configs as Record<string, any>)) {
+              delete (db.site_configs as Record<string, any>)[k];
+              mutated = true;
+            }
+          }
+          if (mutated) {
+            saveLocalDb(db);
+          }
+        }
+      },
+      readLegacyConfigMap: async () => {
+        const configMap: Record<string, any> = {};
+        if (isSupabaseConfigured && supabaseAdmin) {
+          try {
+            const { data: markerRow } = await supabaseAdmin
+              .from('site_configs')
+              .select('value')
+              .eq('key', MIGRATION_MARKER_KEY)
+              .maybeSingle();
+            const fromFallback = markerRow?.value?.storage === 'site_configs_fallback';
+            const keysToRead = fromFallback
+              ? ['custom_pages_config']
+              : LEGACY_UTILITY_CONFIG_KEYS;
+            const { data, error } = await supabaseAdmin
+              .from('site_configs')
+              .select('key, value')
+              .in('key', keysToRead);
+            if (!error && Array.isArray(data)) {
+              for (const row of data) {
+                configMap[row.key] = row.value;
+              }
+              return configMap;
+            }
+          } catch (err) {
+            console.warn('[dbService.ensureCustomPagesMigrated] Supabase read warning:', err);
+          }
+        }
+        const db = loadLocalDb();
+        const localConfigs = (db.site_configs || {}) as Record<string, any>;
+        const fromLocalFallback =
+          localConfigs[MIGRATION_MARKER_KEY]?.storage === 'site_configs_fallback';
+        const localKeys = fromLocalFallback
+          ? ['custom_pages_config']
+          : LEGACY_UTILITY_CONFIG_KEYS;
+        for (const k of localKeys) {
+          if (localConfigs[k] !== undefined && localConfigs[k] !== null) {
+            configMap[k] = localConfigs[k];
+          }
+        }
+        return configMap;
+      },
+      listExistingSlugs: async () => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          if (shouldTryCustomPagesTable()) {
+            const { data, error } = await supabaseAdmin.from('custom_pages').select('slug');
+            if (!error && Array.isArray(data)) {
+              return data.map((r: any) => String(r.slug || ''));
+            }
+            if (error && !handleCustomPagesTableError(error)) {
+              console.warn('[dbService.ensureCustomPagesMigrated] list slugs error:', error);
+            }
+          }
+          const fallbackPages = await readSupabaseFallbackCustomPages();
+          return fallbackPages.map((p) => p.slug);
+        }
+        const db = loadLocalDb();
+        return (db.custom_pages || []).map((p) => p.slug);
+      },
+      getTargetStorage: async () => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          if (shouldTryCustomPagesTable()) {
+            const { error } = await supabaseAdmin
+              .from('custom_pages')
+              .select('id')
+              .limit(1);
+            if (!error) return 'custom_pages_table';
+            handleCustomPagesTableError(error);
+          }
+          return 'site_configs_fallback';
+        }
+        return 'local_db';
+      },
+      insertMigratedPages: async (pages: CustomPageRecord[]) => {
+        let targetStorage: 'custom_pages_table' | 'site_configs_fallback' | 'local_db' =
+          'local_db';
+        if (pages.length === 0) {
+          if (isSupabaseConfigured && supabaseAdmin) {
+            if (shouldTryCustomPagesTable()) {
+              const { error } = await supabaseAdmin
+                .from('custom_pages')
+                .select('id')
+                .limit(1);
+              if (!error) return 'custom_pages_table';
+              handleCustomPagesTableError(error);
+            }
+            return 'site_configs_fallback';
+          }
+          return 'local_db';
+        }
+        if (isSupabaseConfigured && supabaseAdmin) {
+          let insertedIntoTable = false;
+          if (shouldTryCustomPagesTable()) {
+            const rows = pages.map((p) => ({
+              id: p.id,
+              slug: p.slug,
+              aliases: p.aliases || [],
+              title: p.title,
+              meta_description: p.meta_description || '',
+              is_active: p.is_active !== false,
+              blocks: p.blocks || [],
+              sort_order: p.sort_order ?? 0,
+              legacy_key: p.legacy_key || null,
+              created_at: p.created_at,
+              updated_at: p.updated_at,
+            }));
+            const { error } = await supabaseAdmin
+              .from('custom_pages')
+              .upsert(rows, { onConflict: 'slug', ignoreDuplicates: true });
+            if (!error) {
+              insertedIntoTable = true;
+            } else if (!handleCustomPagesTableError(error)) {
+              throw error;
+            }
+          }
+          if (insertedIntoTable) {
+            targetStorage = 'custom_pages_table';
+          } else {
+            targetStorage = 'site_configs_fallback';
+            const existing = await readSupabaseFallbackCustomPages();
+            const existingSlugs = new Set(existing.map((p) => p.slug));
+            const merged = [...existing, ...pages.filter((p) => !existingSlugs.has(p.slug))];
+            await writeSupabaseFallbackCustomPages(merged);
+          }
+        }
+        const db = loadLocalDb();
+        const existingLocal = Array.isArray(db.custom_pages) ? db.custom_pages : [];
+        const localSlugs = new Set(existingLocal.map((p) => p.slug));
+        const mergedLocal = [
+          ...existingLocal,
+          ...pages.filter((p) => !localSlugs.has(p.slug)),
+        ];
+        db.custom_pages = sortCustomPages(mergedLocal);
+        saveLocalDb(db);
+        return targetStorage;
+      },
+      setMigratedMarker: async (info) => {
+        if (isSupabaseConfigured && supabaseAdmin) {
+          await supabaseAdmin.from('site_configs').upsert(
+            {
+              key: MIGRATION_MARKER_KEY,
+              value: info,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'key' }
+          );
+        }
+        const db = loadLocalDb();
+        if (!db.site_configs) {
+          db.site_configs = { ...INITIAL_SITE_CONFIGS };
+        }
+        (db.site_configs as any)[MIGRATION_MARKER_KEY] = info;
+        saveLocalDb(db);
+      },
+    });
+  },
+
+  async getCustomPages(options?: { includeInactive?: boolean }): Promise<CustomPageRecord[]> {
+    await this.ensureCustomPagesMigrated();
+
+    let allPages: CustomPageRecord[] = [];
+    if (isSupabaseConfigured && supabaseAdmin) {
+      let loadedFromTable = false;
+      if (shouldTryCustomPagesTable()) {
+        const { data, error } = await supabaseAdmin
+          .from('custom_pages')
+          .select('*')
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true });
+        if (!error && Array.isArray(data)) {
+          allPages = data.map((row, idx) => mapCustomPageRow(row, idx));
+          loadedFromTable = true;
+        } else if (error && !handleCustomPagesTableError(error)) {
+          throw error;
+        }
+      }
+      if (!loadedFromTable) {
+        allPages = await readSupabaseFallbackCustomPages();
+      }
+    } else {
+      const db = loadLocalDb();
+      allPages = (db.custom_pages || []).map((p, idx) => mapCustomPageRow(p, idx));
+    }
+
+    const sorted = sortCustomPages(allPages);
+    if (options?.includeInactive) {
+      return sorted;
+    }
+    return sorted.filter((p) => p.is_active !== false);
+  },
+
+  async getCustomPageBySlug(
+    slug: string,
+    options?: { includeInactive?: boolean }
+  ): Promise<CustomPageRecord | null> {
+    const cleanSlug = normalizePageSlug(slug);
+    if (!cleanSlug) return null;
+    const pages = await this.getCustomPages(options);
+    return (
+      pages.find(
+        (p) =>
+          p.slug === cleanSlug ||
+          (Array.isArray(p.aliases) &&
+            p.aliases.some((a) => normalizePageSlug(a) === cleanSlug))
+      ) || null
+    );
+  },
+
+  async getCustomPageById(id: string): Promise<CustomPageRecord | null> {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return null;
+    const pages = await this.getCustomPages({ includeInactive: true });
+    return pages.find((p) => p.id === cleanId) || null;
+  },
+
+  async validateCustomPageInput(
+    payload: {
+      title?: unknown;
+      slug?: unknown;
+      aliases?: unknown;
+      blocks?: unknown;
+    },
+    options?: { excludeId?: string; isUpdate?: boolean }
+  ): Promise<{
+    title?: string;
+    slug?: string;
+    aliases?: string[];
+    blocks?: CustomPageBlock[];
+  }> {
+    const result: {
+      title?: string;
+      slug?: string;
+      aliases?: string[];
+      blocks?: CustomPageBlock[];
+    } = {};
+
+    if (!options?.isUpdate || payload.title !== undefined) {
+      const cleanTitle = typeof payload.title === 'string' ? payload.title.trim() : '';
+      if (!cleanTitle) {
+        throw new CustomPageValidationError('Tiêu đề trang không được để trống.', 400);
+      }
+      result.title = cleanTitle;
+    }
+
+    if (payload.blocks !== undefined) {
+      if (!Array.isArray(payload.blocks)) {
+        throw new CustomPageValidationError('Danh sách khối (blocks) phải là một mảng hợp lệ.', 400);
+      }
+      result.blocks = normalizeBlocks(payload.blocks);
+    }
+
+    const existingPages = await this.getCustomPages({ includeInactive: true });
+    const categories = await this.getCategories({ includeInactive: true });
+    const reservedSet = new Set<string>(RESERVED_PAGE_SLUGS);
+    for (const c of categories) {
+      const cSlug = normalizePageSlug(c.slug);
+      if (cSlug) reservedSet.add(cSlug);
+    }
+
+    if (!options?.isUpdate || payload.slug !== undefined) {
+      const rawSlug =
+        typeof payload.slug === 'string'
+          ? payload.slug
+              .trim()
+              .toLowerCase()
+              .replace(/^\/+|\/+$/g, '')
+          : '';
+      if (!isValidPageSlug(rawSlug)) {
+        throw new CustomPageValidationError(
+          'Slug không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-).',
+          400
+        );
+      }
+      if (reservedSet.has(rawSlug)) {
+        throw new CustomPageValidationError(
+          `Slug "/${rawSlug}" là đường dẫn hệ thống hoặc danh mục cố định, không thể sử dụng.`,
+          400
+        );
+      }
+      const conflictPage = existingPages.find(
+        (p) =>
+          p.id !== options?.excludeId &&
+          (p.slug === rawSlug || (p.aliases || []).includes(rawSlug))
+      );
+      if (conflictPage) {
+        throw new CustomPageValidationError(
+          `Slug "/${rawSlug}" đã được sử dụng bởi trang "${conflictPage.title}".`,
+          409
+        );
+      }
+      result.slug = rawSlug;
+    }
+
+    if (payload.aliases !== undefined) {
+      const rawList = Array.isArray(payload.aliases)
+        ? payload.aliases
+        : typeof payload.aliases === 'string'
+          ? payload.aliases.split(',')
+          : null;
+      if (rawList === null) {
+        throw new CustomPageValidationError('Danh sách aliases phải là mảng chuỗi hợp lệ.', 400);
+      }
+      const primarySlug =
+        result.slug ||
+        existingPages.find((p) => p.id === options?.excludeId)?.slug ||
+        '';
+      const cleanedAliases: string[] = [];
+      const seenAliases = new Set<string>();
+      for (const rawItem of rawList) {
+        if (rawItem === null || rawItem === undefined) continue;
+        if (typeof rawItem !== 'string') {
+          throw new CustomPageValidationError(
+            'Mỗi slug phụ trong danh sách aliases phải là chuỗi ký tự hợp lệ.',
+            400
+          );
+        }
+        if (!rawItem.trim()) continue;
+        const cleanItem = rawItem
+          .trim()
+          .toLowerCase()
+          .replace(/^\/+|\/+$/g, '');
+        if (!isValidPageSlug(cleanItem)) {
+          throw new CustomPageValidationError(
+            `Slug phụ "${cleanItem}" không hợp lệ. Chỉ cho phép a-z, 0-9 và dấu gạch ngang (-).`,
+            400
+          );
+        }
+        if (reservedSet.has(cleanItem)) {
+          throw new CustomPageValidationError(
+            `Slug phụ "/${cleanItem}" trùng với đường dẫn hệ thống cố định.`,
+            400
+          );
+        }
+        if (cleanItem === primarySlug || seenAliases.has(cleanItem)) continue;
+        const conflictPage = existingPages.find(
+          (p) =>
+            p.id !== options?.excludeId &&
+            (p.slug === cleanItem || (p.aliases || []).includes(cleanItem))
+        );
+        if (conflictPage) {
+          throw new CustomPageValidationError(
+            `Slug phụ "/${cleanItem}" đã được sử dụng bởi trang "${conflictPage.title}".`,
+            409
+          );
+        }
+        seenAliases.add(cleanItem);
+        cleanedAliases.push(cleanItem);
+      }
+      result.aliases = cleanedAliases;
+    }
+
+    return result;
+  },
+
+  async createCustomPage(payload: Partial<CustomPageRecord>): Promise<CustomPageRecord> {
+    const validated = await this.validateCustomPageInput(payload, { isUpdate: false });
+    const existingPages = await this.getCustomPages({ includeInactive: true });
+    const nowIso = new Date().toISOString();
+
+    const newPage: CustomPageRecord = {
+      id: randomUUID(),
+      slug: validated.slug!,
+      aliases: validated.aliases || [],
+      title: validated.title!,
+      meta_description:
+        typeof payload.meta_description === 'string' ? payload.meta_description : '',
+      is_active: payload.is_active !== false,
+      blocks: validated.blocks || [],
+      sort_order:
+        typeof payload.sort_order === 'number' && Number.isFinite(payload.sort_order)
+          ? Math.round(payload.sort_order)
+          : existingPages.length + 1,
+      legacy_key: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    if (isSupabaseConfigured && supabaseAdmin) {
+      let createdInTable = false;
+      if (shouldTryCustomPagesTable()) {
+        const { data, error } = await supabaseAdmin
+          .from('custom_pages')
+          .insert({
+            id: newPage.id,
+            slug: newPage.slug,
+            aliases: newPage.aliases,
+            title: newPage.title,
+            meta_description: newPage.meta_description,
+            is_active: newPage.is_active,
+            blocks: newPage.blocks,
+            sort_order: newPage.sort_order,
+            legacy_key: null,
+          })
+          .select('*')
+          .single();
+        if (!error && data) {
+          const mapped = mapCustomPageRow(data, newPage.sort_order);
+          syncLocalCustomPages([...existingPages, mapped]);
+          createdInTable = true;
+          return mapped;
+        }
+        if (error && !handleCustomPagesTableError(error)) {
+          if (error.code === '23505') {
+            throw new CustomPageValidationError(
+              `Slug "/${newPage.slug}" đã tồn tại trong cơ sở dữ liệu.`,
+              409
+            );
+          }
+          throw error;
+        }
+      }
+      if (!createdInTable) {
+        const updated = [...existingPages, newPage];
+        await writeSupabaseFallbackCustomPages(updated);
+      }
+    }
+
+    syncLocalCustomPages([...existingPages, newPage]);
+    return newPage;
+  },
+
+  async updateCustomPage(
+    id: string,
+    payload: Partial<CustomPageRecord>
+  ): Promise<CustomPageRecord> {
+    const cleanId = String(id || '').trim();
+    const existingPages = await this.getCustomPages({ includeInactive: true });
+    const target = existingPages.find((p) => p.id === cleanId);
+    if (!target) {
+      throw new CustomPageValidationError('Không tìm thấy trang cần cập nhật.', 404);
+    }
+
+    const validated = await this.validateCustomPageInput(payload, {
+      excludeId: target.id,
+      isUpdate: true,
+    });
+
+    const updatedPage: CustomPageRecord = {
+      ...target,
+      title: validated.title !== undefined ? validated.title : target.title,
+      slug: validated.slug !== undefined ? validated.slug : target.slug,
+      aliases: validated.aliases !== undefined ? validated.aliases : target.aliases,
+      meta_description:
+        payload.meta_description !== undefined
+          ? String(payload.meta_description || '')
+          : target.meta_description,
+      is_active:
+        payload.is_active !== undefined ? Boolean(payload.is_active) : target.is_active,
+      blocks: validated.blocks !== undefined ? validated.blocks : target.blocks,
+      sort_order:
+        typeof payload.sort_order === 'number' && Number.isFinite(payload.sort_order)
+          ? Math.round(payload.sort_order)
+          : target.sort_order,
+      updated_at: new Date().toISOString(),
+    };
+
+    const nextPages = existingPages.map((p) => (p.id === target.id ? updatedPage : p));
+
+    if (isSupabaseConfigured && supabaseAdmin) {
+      let updatedInTable = false;
+      if (shouldTryCustomPagesTable()) {
+        const { data, error } = await supabaseAdmin
+          .from('custom_pages')
+          .update({
+            title: updatedPage.title,
+            slug: updatedPage.slug,
+            aliases: updatedPage.aliases,
+            meta_description: updatedPage.meta_description,
+            is_active: updatedPage.is_active,
+            blocks: updatedPage.blocks,
+            sort_order: updatedPage.sort_order,
+            updated_at: updatedPage.updated_at,
+          })
+          .eq('id', target.id)
+          .select('*')
+          .single();
+        if (!error && data) {
+          const mapped = mapCustomPageRow(data, updatedPage.sort_order);
+          syncLocalCustomPages(
+            existingPages.map((p) => (p.id === target.id ? mapped : p))
+          );
+          updatedInTable = true;
+          return mapped;
+        }
+        if (error && !handleCustomPagesTableError(error)) {
+          if (error.code === '23505') {
+            throw new CustomPageValidationError(
+              `Slug "/${updatedPage.slug}" đã tồn tại trong cơ sở dữ liệu.`,
+              409
+            );
+          }
+          throw error;
+        }
+      }
+      if (!updatedInTable) {
+        await writeSupabaseFallbackCustomPages(nextPages);
+      }
+    }
+
+    syncLocalCustomPages(nextPages);
+    return updatedPage;
+  },
+
+  async deleteCustomPage(id: string): Promise<CustomPageRecord | null> {
+    const cleanId = String(id || '').trim();
+    const existingPages = await this.getCustomPages({ includeInactive: true });
+    const target = existingPages.find((p) => p.id === cleanId);
+    if (!target) {
+      return null;
+    }
+
+    const remaining = existingPages.filter((p) => p.id !== target.id);
+
+    if (isSupabaseConfigured && supabaseAdmin) {
+      let deletedFromTable = false;
+      if (shouldTryCustomPagesTable()) {
+        const { error } = await supabaseAdmin
+          .from('custom_pages')
+          .delete()
+          .eq('id', target.id);
+        if (!error) {
+          deletedFromTable = true;
+        } else if (!handleCustomPagesTableError(error)) {
+          throw error;
+        }
+      }
+      if (!deletedFromTable) {
+        await writeSupabaseFallbackCustomPages(remaining);
+      }
+    }
+
+    syncLocalCustomPages(remaining);
+    return target;
   },
 };

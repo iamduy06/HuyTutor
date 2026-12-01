@@ -502,6 +502,34 @@ export async function cleanDatabaseReferences(keys: string[]): Promise<CleanupRe
         // Table not present in current schema, ignore safely
       }
     }
+
+    // 1.5 Custom Pages (public.custom_pages.blocks)
+    try {
+      const { data: customPages, error: cpErr } = await supabaseAdmin
+        .from('custom_pages')
+        .select('id, slug, blocks');
+      if (!cpErr && Array.isArray(customPages)) {
+        for (const page of customPages) {
+          if (page.blocks !== undefined && page.blocks !== null) {
+            const res = cleanValueRecursive(page.blocks, isMatch, replaceInText);
+            if (res.hasChanged) {
+              await supabaseAdmin
+                .from('custom_pages')
+                .update({
+                  blocks: res.value,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', page.id);
+              report.details.custom_pages =
+                (report.details.custom_pages || 0) + res.cleanedCount;
+              report.totalCleaned += res.cleanedCount;
+            }
+          }
+        }
+      }
+    } catch {
+      // Table not present in current schema, ignore safely
+    }
   }
 
   // 2. Local JSON DB Fallback Execution
@@ -546,6 +574,20 @@ export async function cleanDatabaseReferences(keys: string[]): Promise<CleanupRe
           db.menus = mRes.value;
           localChanged = true;
           localCleaned += mRes.cleanedCount;
+        }
+      }
+
+      if (Array.isArray(db.custom_pages)) {
+        for (const page of db.custom_pages) {
+          if (page && page.blocks !== undefined && page.blocks !== null) {
+            const cpRes = cleanValueRecursive(page.blocks, isMatch, replaceInText);
+            if (cpRes.hasChanged) {
+              page.blocks = cpRes.value;
+              page.updated_at = new Date().toISOString();
+              localChanged = true;
+              localCleaned += cpRes.cleanedCount;
+            }
+          }
         }
       }
 

@@ -46,6 +46,10 @@ router.get('/catalog/products', catalogController.getProducts);
 router.get('/catalog/products/:slug', catalogController.getProductDetail);
 router.get('/catalog/categories/:slug', catalogController.getCategoryDetail);
 
+// 3.1 Luồng Trang tiện ích & Tùy biến động (Dynamic Custom Pages)
+router.get('/pages', catalogController.getPages);
+router.get('/pages/:slug', catalogController.getPageBySlug);
+
 // 4. Luồng Tạo Đơn hàng & Kiểm tra trạng thái thanh toán
 router.get('/orders/upgrade-quote', requireAuth, orderController.getUpgradeQuote);
 router.post('/orders', requireAuth, orderController.createOrder);
@@ -69,6 +73,10 @@ router.put('/admin/menus', adminAuthMiddleware, adminController.updateMenus);
 router.get('/admin/configs', adminAuthMiddleware, adminController.getSiteConfigs);
 router.put('/admin/configs/:key', adminAuthMiddleware, adminController.updateSiteConfig);
 router.put('/admin/site-configs/:key', adminAuthMiddleware, adminController.updateSiteConfig);
+router.get('/admin/pages', adminAuthMiddleware, adminController.getCustomPages);
+router.post('/admin/pages', adminAuthMiddleware, adminController.createCustomPage);
+router.put('/admin/pages/:id', adminAuthMiddleware, adminController.updateCustomPage);
+router.delete('/admin/pages/:id', adminAuthMiddleware, adminController.deleteCustomPage);
 router.post('/admin/telegram/test', adminAuthMiddleware, adminController.testTelegramNotification);
 router.post('/admin/upload-presign', adminAuthMiddleware, adminController.createUploadPresign);
 router.post(
