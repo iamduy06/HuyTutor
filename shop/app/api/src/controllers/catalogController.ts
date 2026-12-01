@@ -90,6 +90,41 @@ export const catalogController = {
   },
 
   /**
+   * GET /api/catalog/footer
+   * Trả về cấu hình Footer động (footer_brand, footer_info_sections, footer_policy_links, footer_social_links)
+   * phục vụ đồng bộ trực tiếp cho các phân hệ trong hệ sinh thái.
+   */
+  async getFooterConfig(_req: Request, res: Response): Promise<void> {
+    try {
+      const siteConfigs = await dbService.getSiteConfigs();
+      const sanitized = sanitizeSiteConfigsForPublic(siteConfigs) || {};
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        footer: {
+          footer_brand: sanitized.footer_brand || null,
+          footer_info_sections: Array.isArray(sanitized.footer_info_sections)
+            ? sanitized.footer_info_sections
+            : [],
+          footer_policy_links: Array.isArray(sanitized.footer_policy_links)
+            ? sanitized.footer_policy_links
+            : [],
+          footer_social_links: Array.isArray(sanitized.footer_social_links)
+            ? sanitized.footer_social_links
+            : [],
+        },
+      });
+    } catch (err: any) {
+      console.error('[catalogController.getFooterConfig] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
+      });
+    }
+  },
+
+  /**
    * GET /api/pages
    * Trả về danh sách các trang tiện ích & tùy biến đang kích hoạt (public)
    */

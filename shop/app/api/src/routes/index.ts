@@ -42,6 +42,7 @@ router.use('/cart', cartRoutes);
 
 // 3. Luồng dữ liệu Catalog (Menu, Danh mục, Sản phẩm, Quy tắc Combo) từ Backend
 router.get('/catalog/init', catalogController.getInitData);
+router.get('/catalog/footer', catalogController.getFooterConfig);
 router.get('/catalog/products', catalogController.getProducts);
 router.get('/catalog/products/:slug', catalogController.getProductDetail);
 router.get('/catalog/categories/:slug', catalogController.getCategoryDetail);
