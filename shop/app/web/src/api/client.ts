@@ -5,6 +5,7 @@ import {
   AdminUserLibraryResponse,
   CategoryItem,
   ComboRule,
+  CustomPageItem,
   CustomerGroupType,
   FlashcardDeckOption,
   GoogleFormSyncResult,
@@ -282,6 +283,7 @@ export const apiClient = {
     categories: CategoryItem[];
     comboRules: ComboRule[];
     products: Product[];
+    customPages?: CustomPageItem[];
     siteConfigs?: SiteConfigs;
     clientRegion: ClientRegion;
     mediaDomain: string;
@@ -295,6 +297,46 @@ export const apiClient = {
     if (tz) params.set('tz', tz);
     const query = params.toString() ? `?${params.toString()}` : '';
     return requestJson(`/api/catalog/init${query}`);
+  },
+
+  async getPublicPages(): Promise<{ ok: boolean; pages: CustomPageItem[] }> {
+    return requestJson('/api/pages');
+  },
+
+  async getPublicPageBySlug(slug: string): Promise<{ ok: boolean; page: CustomPageItem }> {
+    const clean = encodeURIComponent(slug.replace(/^\/+|\/+$/g, ''));
+    return requestJson(`/api/pages/${clean}`);
+  },
+
+  async getAdminPages(): Promise<{ ok: boolean; pages: CustomPageItem[] }> {
+    return requestJson('/api/admin/pages');
+  },
+
+  async createAdminPage(
+    payload: Partial<CustomPageItem>
+  ): Promise<{ ok: boolean; page: CustomPageItem; message?: string }> {
+    return requestJson('/api/admin/pages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAdminPage(
+    id: string,
+    payload: Partial<CustomPageItem>
+  ): Promise<{ ok: boolean; page: CustomPageItem; message?: string }> {
+    return requestJson(`/api/admin/pages/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteAdminPage(
+    id: string
+  ): Promise<{ ok: boolean; deletedId: string; deletedR2Urls?: string[]; message?: string }> {
+    return requestJson(`/api/admin/pages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 
   async getAdminMenus(): Promise<{ ok: boolean; menus: MenuItem[] }> {

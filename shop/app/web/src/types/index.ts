@@ -282,16 +282,6 @@ export interface SiteConfigs {
   combo_page_blocks?: ComboPageBlockItem[];
   flashcard_page_blocks?: FlashcardPageBlockItem[];
   gift_page_blocks?: CategoryBlockItem[];
-  terms_page_config?: TermsPageConfig;
-  privacy_policy_config?: PolicyPageConfig;
-  payment_delivery_policy_config?: PolicyPageConfig;
-  refund_policy_config?: PolicyPageConfig;
-  copyright_policy_config?: PolicyPageConfig;
-  custom_pages_config?: CustomPagesConfig;
-  faq_page_config?: FaqPageConfig;
-  hc_rewards_page_config?: HcRewardsPageConfig;
-  soan_tai_lieu_page_config?: SoanTaiLieuPageConfig;
-  donate_page_config?: DonatePageConfig;
   campaign_frame?: CampaignFrameConfig;
   checkout_config?: CheckoutConfig;
   telegram_notifications?: TelegramNotificationConfig;
@@ -829,41 +819,9 @@ export interface GiftCrossSellConfig {
 
 /**
  * ============================================================================
- * CẤU HÌNH 5 TRANG TIỆN ÍCH (UTILITY PAGES BUILDER)
+ * CẤU HÌNH TRANG TIỆN ÍCH & TÙY BIẾN THỐNG NHẤT THEO KHỐI (CUSTOM PAGES)
  * ============================================================================
  */
-
-export interface PolicySectionItem {
-  id: string;
-  title: string;
-  content: string;
-}
-
-export type UtilityPageRenderMode = 'legacy' | 'hybrid' | 'blocks';
-export type RenderMode = UtilityPageRenderMode;
-
-export interface PolicyPageConfig {
-  title: string;
-  description: string;
-  last_updated?: string;
-  render_mode?: UtilityPageRenderMode;
-  sections: PolicySectionItem[];
-  blocks?: CustomPageBlock[];
-}
-
-export interface TermsSectionItem {
-  id: string;
-  title: string;
-  content: string;
-}
-
-export interface TermsPageConfig {
-  title: string;
-  description: string;
-  render_mode?: UtilityPageRenderMode;
-  sections: TermsSectionItem[];
-  blocks?: CustomPageBlock[];
-}
 
 export type CustomBlockType =
   | 'rich_text'
@@ -887,6 +845,7 @@ export interface CustomPageBlockItem {
   desc?: string;
   icon?: string;
   link?: string;
+  image_url?: string;
 }
 
 export interface CustomPageBlock {
@@ -910,70 +869,14 @@ export interface CustomPageItem {
   id: string;
   title: string;
   slug: string;
+  aliases?: string[];
   meta_description?: string;
   is_active: boolean;
   blocks: CustomPageBlock[];
+  sort_order?: number;
+  legacy_key?: string | null;
   created_at?: string;
   updated_at?: string;
-}
-
-export interface CustomPagesConfig {
-  pages: CustomPageItem[];
-}
-
-export interface FaqItem {
-  id: string;
-  question: string;
-  answer: string;
-}
-
-export interface FaqPageConfig {
-  title: string;
-  description: string;
-  render_mode?: UtilityPageRenderMode;
-  faqs: FaqItem[];
-  blocks?: CustomPageBlock[];
-}
-
-export interface HcRewardBenefitItem {
-  id: string;
-  title: string;
-  desc: string;
-}
-
-export interface HcRewardsPageConfig {
-  title: string;
-  description: string;
-  benefits: HcRewardBenefitItem[];
-  lookup_title?: string;
-  render_mode?: UtilityPageRenderMode;
-  blocks?: CustomPageBlock[];
-}
-
-export interface SoanTaiLieuCommitmentItem {
-  id: string;
-  title: string;
-  desc: string;
-}
-
-export interface SoanTaiLieuPageConfig {
-  title: string;
-  description: string;
-  commitments: SoanTaiLieuCommitmentItem[];
-  form_title?: string;
-  render_mode?: UtilityPageRenderMode;
-  blocks?: CustomPageBlock[];
-}
-
-export interface DonatePageConfig {
-  title: string;
-  message: string;
-  bank_name: string;
-  account_number: string;
-  account_holder: string;
-  default_amount?: number;
-  render_mode?: UtilityPageRenderMode;
-  blocks?: CustomPageBlock[];
 }
 
 export interface Product {

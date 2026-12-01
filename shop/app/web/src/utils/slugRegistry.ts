@@ -125,94 +125,6 @@ export const DEFAULT_STATIC_CATEGORIES: { slug: string; name: string }[] = [
 ];
 
 /**
- * Danh sách Tuyến đường Tiện ích & Chính sách tĩnh chuẩn hóa (hợp nhất song ngữ EN/VI)
- */
-export const STATIC_UTILITY_POLICY_SLUGS: SlugItem[] = [
-  // 1. Tiện ích
-  {
-    slug: '/soan-tai-lieu',
-    label: 'Soạn tài liệu theo yêu cầu',
-    group: 'utility_policy_custom',
-    badge: 'Tiện ích',
-    aliases: ['/soan-tai-lieu'],
-    isDynamic: false,
-  },
-  {
-    slug: '/donate',
-    label: 'Ủng hộ tác giả & Quỹ phát triển',
-    group: 'utility_policy_custom',
-    badge: 'Tiện ích',
-    aliases: ['/donate', '/ung-ho-tac-gia'],
-    isDynamic: false,
-  },
-  {
-    slug: '/faq',
-    label: 'Câu hỏi thường gặp & Trợ giúp (FAQ)',
-    group: 'utility_policy_custom',
-    badge: 'Tiện ích',
-    aliases: ['/faq', '/cau-hoi-thuong-gap'],
-    isDynamic: false,
-  },
-  {
-    slug: '/hc-rewards',
-    label: 'Hc Rewards - Thưởng & Tích điểm',
-    group: 'utility_policy_custom',
-    badge: 'Tiện ích',
-    aliases: ['/hc-rewards'],
-    isDynamic: false,
-  },
-  // 2. Chính sách (Gộp cặp song ngữ chuẩn hóa tiếng Việt)
-  {
-    slug: '/dieu-khoan-su-dung',
-    label: 'Điều khoản dịch vụ & sử dụng',
-    group: 'utility_policy_custom',
-    badge: 'Chính sách',
-    aliases: ['/dieu-khoan-su-dung', '/terms-of-service'],
-    isDynamic: false,
-  },
-  {
-    slug: '/chinh-sach-bao-mat',
-    label: 'Chính sách bảo mật thông tin',
-    group: 'utility_policy_custom',
-    badge: 'Chính sách',
-    aliases: ['/chinh-sach-bao-mat', '/privacy-policy'],
-    isDynamic: false,
-  },
-  {
-    slug: '/thanh-toan-va-giao-hang',
-    label: 'Chính sách thanh toán & giao hàng',
-    group: 'utility_policy_custom',
-    badge: 'Chính sách',
-    aliases: [
-      '/thanh-toan-va-giao-hang',
-      '/chinh-sach-thanh-toan-giao-hang',
-      '/payment-delivery-policy',
-    ],
-    isDynamic: false,
-  },
-  {
-    slug: '/chinh-sach-hoan-tien',
-    label: 'Chính sách hoàn tiền & khiếu nại',
-    group: 'utility_policy_custom',
-    badge: 'Chính sách',
-    aliases: ['/chinh-sach-hoan-tien', '/refund-policy'],
-    isDynamic: false,
-  },
-  {
-    slug: '/chinh-sach-ban-quyen',
-    label: 'Bản quyền & sở hữu trí tuệ',
-    group: 'utility_policy_custom',
-    badge: 'Chính sách',
-    aliases: [
-      '/chinh-sach-ban-quyen',
-      '/ban-quyen-va-so-huu',
-      '/copyright-policy',
-    ],
-    isDynamic: false,
-  },
-];
-
-/**
  * Trích xuất toàn bộ slug tĩnh & động trong hệ thống theo 4 nhóm chuẩn hóa
  */
 export function extractAllSlugs(
@@ -276,24 +188,26 @@ export function extractAllSlugs(
     }
   }
 
-  // 4. Nhóm Utility, Policy & Custom Pages
-  // 4.1. Static Utilities & Policies (Đã hợp nhất song ngữ)
-  result.push(...STATIC_UTILITY_POLICY_SLUGS);
-
-  // 4.2. Dynamic Custom Pages (lấy từ custom_pages_config.pages)
+  // 4. Nhóm Utility, Policy & Custom Pages (100% động từ DB custom_pages)
   if (Array.isArray(customPages) && customPages.length > 0) {
     for (const cp of customPages) {
       if (cp.is_active === false) continue;
       const rawSlug = (cp.slug || '').replace(/^\/+/, '').replace(/\/+$/, '').trim();
       if (!rawSlug) continue;
 
-      const path = `/${rawSlug}`;
+      const pagePath = `/${rawSlug}`;
+      const aliasPaths = Array.isArray(cp.aliases)
+        ? cp.aliases
+            .map((a) => (a || '').replace(/^\/+/, '').replace(/\/+$/, '').trim())
+            .filter(Boolean)
+            .flatMap((a) => [`/${a}`, `/p/${a}`])
+        : [];
       result.push({
-        slug: path,
+        slug: pagePath,
         label: cp.title || `Trang /${rawSlug}`,
         group: 'utility_policy_custom',
-        badge: 'Trang tuỳ biến',
-        aliases: [path, `/p/${rawSlug}`],
+        badge: 'Trang tùy biến',
+        aliases: Array.from(new Set([pagePath, `/p/${rawSlug}`, ...aliasPaths])),
         isDynamic: true,
       });
     }

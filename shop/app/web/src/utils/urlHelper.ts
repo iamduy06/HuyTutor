@@ -70,8 +70,12 @@ export function fixMalformedSlugUrl(rawUrl?: string | null): string {
   for (const catSlug of KNOWN_CATEGORY_SLUGS) {
     if (pathWithoutLeadingSlash.startsWith(catSlug)) {
       const remainder = pathWithoutLeadingSlash.slice(catSlug.length);
-      // Nếu phần còn lại bắt đầu bằng ký tự khác '/' (tức là bị dính liền)
-      if (remainder.length > 0 && !remainder.startsWith('/')) {
+      // Nếu phần còn lại bắt đầu bằng ký tự khác '/' và khác '-' (tránh tách nhầm slug hợp lệ như other-faq, gifts-2026)
+      if (
+        remainder.length > 0 &&
+        !remainder.startsWith('/') &&
+        !remainder.startsWith('-')
+      ) {
         return `/${catSlug}/${remainder}`;
       }
     }

@@ -9,6 +9,7 @@ import {
   ComboPackageItem,
   ComboPackagesBlockConfig,
   ComboRule,
+  CustomPageItem,
   MenuItem,
   Product,
   SiteConfigs,
@@ -31,8 +32,15 @@ export interface StoreContextValue {
   categories: CategoryItem[];
   comboRules: ComboRule[];
   products: Product[];
+  utilityPages: CustomPageItem[];
+  adminUtilityPages: CustomPageItem[];
   siteConfigs: SiteConfigs;
   updateSiteConfig: (key: string, value: any) => Promise<void>;
+  refreshUtilityPages: () => Promise<CustomPageItem[]>;
+  refreshAdminUtilityPages: () => Promise<CustomPageItem[]>;
+  createUtilityPage: (payload: Partial<CustomPageItem>) => Promise<CustomPageItem>;
+  updateUtilityPage: (id: string, payload: Partial<CustomPageItem>) => Promise<CustomPageItem>;
+  deleteUtilityPage: (id: string) => Promise<void>;
   clientRegion: ClientRegion;
   setRegionOverride: (country: 'VN' | 'INTL') => void;
   refreshCatalog: () => Promise<void>;
@@ -313,6 +321,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [comboRules, setComboRules] = useState<ComboRule[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [utilityPages, setUtilityPages] = useState<CustomPageItem[]>([]);
+  const [adminUtilityPages, setAdminUtilityPages] = useState<CustomPageItem[]>([]);
   const [siteConfigs, setSiteConfigs] = useState<SiteConfigs>(DEFAULT_SITE_CONFIGS);
   const [clientRegion, setClientRegion] = useState<ClientRegion>({
     country: 'VN',
@@ -493,7 +503,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [user]);
 
+  const utilityPagesVersionRef = useRef<number>(0);
+
   const loadInitFromBackend = async (countryOverride?: 'VN' | 'INTL') => {
+    const initVersion = utilityPagesVersionRef.current;
     setIsLoading(true);
     setApiError(null);
     try {
@@ -502,6 +515,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCategories(data.categories);
       setComboRules(data.comboRules);
       setProducts(data.products);
+      if (utilityPagesVersionRef.current === initVersion) {
+        const activePages = Array.isArray(data.customPages) ? data.customPages : [];
+        setUtilityPages(activePages);
+        setAdminUtilityPages((prev) => (prev.length > 0 ? prev : activePages));
+      }
       if (data.siteConfigs) {
         setSiteConfigs(data.siteConfigs);
       }
@@ -515,6 +533,72 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsLoading(false);
       setHasInitialHydrated(true);
     }
+  };
+
+  const sortPagesList = (list: CustomPageItem[]) =>
+    [...list].sort((a, b) => {
+      const diff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+      if (diff !== 0) return diff;
+      return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+
+  const refreshUtilityPages = async (): Promise<CustomPageItem[]> => {
+    utilityPagesVersionRef.current += 1;
+    const res = await apiClient.getPublicPages();
+    const list = sortPagesList(Array.isArray(res.pages) ? res.pages : []);
+    setUtilityPages(list);
+    return list;
+  };
+
+  const refreshAdminUtilityPages = async (): Promise<CustomPageItem[]> => {
+    utilityPagesVersionRef.current += 1;
+    const res = await apiClient.getAdminPages();
+    const list = sortPagesList(Array.isArray(res.pages) ? res.pages : []);
+    setAdminUtilityPages(list);
+    setUtilityPages(list.filter((p) => p.is_active !== false));
+    return list;
+  };
+
+  const createUtilityPage = async (payload: Partial<CustomPageItem>): Promise<CustomPageItem> => {
+    utilityPagesVersionRef.current += 1;
+    const res = await apiClient.createAdminPage(payload);
+    const created = res.page;
+    setAdminUtilityPages((prev) => {
+      const next = sortPagesList([...prev.filter((p) => p.id !== created.id), created]);
+      setUtilityPages(next.filter((p) => p.is_active !== false));
+      return next;
+    });
+    return created;
+  };
+
+  const updateUtilityPage = async (
+    id: string,
+    payload: Partial<CustomPageItem>
+  ): Promise<CustomPageItem> => {
+    utilityPagesVersionRef.current += 1;
+    const res = await apiClient.updateAdminPage(id, payload);
+    const updated = res.page;
+    setAdminUtilityPages((prev) => {
+      const exists = prev.some((p) => p.id === updated.id);
+      const next = sortPagesList(
+        exists
+          ? prev.map((p) => (p.id === updated.id ? updated : p))
+          : [...prev, updated]
+      );
+      setUtilityPages(next.filter((p) => p.is_active !== false));
+      return next;
+    });
+    return updated;
+  };
+
+  const deleteUtilityPage = async (id: string): Promise<void> => {
+    utilityPagesVersionRef.current += 1;
+    await apiClient.deleteAdminPage(id);
+    setAdminUtilityPages((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      setUtilityPages(next.filter((p) => p.is_active !== false));
+      return next;
+    });
   };
 
   const updateSiteConfig = async (key: string, value: any) => {
@@ -1765,8 +1849,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         categories,
         comboRules,
         products,
+        utilityPages,
+        adminUtilityPages,
         siteConfigs,
         updateSiteConfig,
+        refreshUtilityPages,
+        refreshAdminUtilityPages,
+        createUtilityPage,
+        updateUtilityPage,
+        deleteUtilityPage,
         clientRegion,
         setRegionOverride,
         refreshCatalog,
