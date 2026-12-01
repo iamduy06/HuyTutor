@@ -30,7 +30,7 @@ type FilterTabKey =
   | 'utility_policy_custom';
 
 export const AdminCampaignFrameCms: React.FC = () => {
-  const { siteConfigs, updateSiteConfig, products, categories, showToast } = useStore();
+  const { siteConfigs, updateSiteConfig, products, categories, utilityPages, showToast } = useStore();
 
   // State cấu hình chiến dịch
   const [config, setConfig] = useState<CampaignFrameConfig>(() => {
@@ -76,12 +76,8 @@ export const AdminCampaignFrameCms: React.FC = () => {
 
   // Trích xuất toàn bộ slug tĩnh & động của toàn hệ thống
   const allSlugItems = useMemo<SlugItem[]>(() => {
-    return extractAllSlugs(
-      categories,
-      products,
-      siteConfigs?.custom_pages_config?.pages
-    );
-  }, [categories, products, siteConfigs?.custom_pages_config?.pages]);
+    return extractAllSlugs(categories, products, utilityPages);
+  }, [categories, products, utilityPages]);
 
   // Đồng bộ khi siteConfigs từ database tải về
   useEffect(() => {

@@ -88,10 +88,17 @@ export const AdminPage: React.FC = () => {
   const {
     menus: storeMenus,
     siteConfigs,
+    utilityPages,
+    adminUtilityPages,
+    refreshAdminUtilityPages,
     updateSiteConfig,
     refreshCatalog,
     showToast,
   } = useStore();
+
+  useEffect(() => {
+    refreshAdminUtilityPages().catch(() => {});
+  }, []);
 
   const [activeTab, setActiveTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
@@ -1170,7 +1177,7 @@ export const AdminPage: React.FC = () => {
                     activeTab === 'utility_cms' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
                   }`}
                 >
-                  5 trang
+                  {(adminUtilityPages.length > 0 ? adminUtilityPages : utilityPages).length} trang
                 </span>
               </button>
 

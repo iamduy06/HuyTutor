@@ -1,138 +1,161 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import {
-  DonatePageConfig,
-  FaqItem,
-  FaqPageConfig,
-  HcRewardBenefitItem,
-  HcRewardsPageConfig,
-  SoanTaiLieuCommitmentItem,
-  SoanTaiLieuPageConfig,
-  TermsPageConfig,
-  TermsSectionItem,
-  PolicyPageConfig,
-  PolicySectionItem,
-  CustomPagesConfig,
-  CustomPageItem,
+  CustomBlockType,
   CustomPageBlock,
   CustomPageBlockItem,
-  CustomBlockType,
-  UtilityPageRenderMode,
+  CustomPageItem,
 } from '../types';
-import {
-  PolicyPageRenderer,
-  CustomPageRenderer,
-  DEFAULT_PRIVACY_POLICY_CONFIG,
-  DEFAULT_PAYMENT_DELIVERY_POLICY_CONFIG,
-  DEFAULT_REFUND_POLICY_CONFIG,
-  DEFAULT_COPYRIGHT_POLICY_CONFIG,
-} from '../pages/UtilityPages';
+import { CustomPageRenderer } from '../pages/UtilityPages';
 import { R2ImageUploader } from './R2ImageUploader';
 import { CustomHtmlBlockEditor } from './CustomHtmlBlockEditor';
+import { getClientErrorMessage } from '../utils/errorHandler';
 
-// ============================================================================
-// COMPONENT: BỘ CHỌN CHẾ ĐỘ HIỂN THỊ (RENDER MODE SELECTOR) - GEMINI.MD RULE 5
-// ============================================================================
-interface RenderModeSelectorProps {
-  value?: UtilityPageRenderMode;
-  onChange: (mode: UtilityPageRenderMode) => void;
-  pageName: string;
+const STRICT_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function toAsciiSlug(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
-const RenderModeSelector: React.FC<RenderModeSelectorProps> = ({
-  value = 'legacy',
-  onChange,
-  pageName,
-}) => {
-  const currentMode = value || 'legacy';
+function normalizeStrictSlugInput(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+}
 
-  const modes: { mode: UtilityPageRenderMode; label: string; tag: string; desc: string; icon: string }[] = [
-    {
-      mode: 'legacy',
-      label: 'Kế thừa',
-      tag: 'Legacy',
-      desc: 'Hiển thị bố cục biểu mẫu tiêu chuẩn mặc định của hệ thống',
-      icon: '🏛️',
-    },
-    {
-      mode: 'hybrid',
-      label: 'Lai kết hợp',
-      tag: 'Hybrid',
-      desc: 'Giữ nguyên nội dung tiêu chuẩn + chèn thêm các khối động tùy biến',
-      icon: '🔀',
-    },
-    {
-      mode: 'blocks',
-      label: 'Toàn khối',
-      tag: 'Blocks',
-      desc: 'Dựng toàn bộ trang bằng các khối động (Banner, HTML, Văn bản...)',
-      icon: '🧱',
-    },
-  ];
+function parseStrictAliasesInput(rawText: string): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const token of rawText.split(',')) {
+    if (!token.trim()) continue;
+    const clean = normalizeStrictSlugInput(token);
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+  return result;
+}
 
-  return (
-    <div className="bg-white border border-gray-200 p-3.5 rounded-xs shadow-xs space-y-2">
-      <div className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-        [CHẾ ĐỘ HIỂN THỊ] - Lựa chọn phong cách hiển thị trang (Kế thừa / Lai kết hợp / Toàn khối)
-      </div>
-      <div className="text-[11px] text-gray-500">
-        Phương thức dựng trang cho {pageName}. Mặc định Kế thừa bảo đảm 100% tương thích dữ liệu hiện hành.
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-        {modes.map((m) => {
-          const isSelected = currentMode === m.mode;
-          return (
-            <button
-              key={m.mode}
-              type="button"
-              onClick={() => onChange(m.mode)}
-              className={`text-left p-3 rounded-xs border transition flex flex-col justify-between ${isSelected
-                  ? 'border-[#e60049] bg-pink-50/50 shadow-2xs ring-1 ring-[#e60049]'
-                  : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50'
-                }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                  <span>{m.icon}</span>
-                  <span>{m.label}</span>
-                </span>
-                <span
-                  className={`text-[9px] font-black uppercase px-1.5 py-0.2 rounded-xs ${isSelected ? 'bg-[#e60049] text-white' : 'bg-gray-100 text-gray-600'
-                    }`}
-                >
-                  {m.tag}
-                </span>
-              </div>
-              <p className="text-[10px] text-gray-600 leading-relaxed">{m.desc}</p>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+function validateAliasesTokens(
+  aliases: string[] | undefined,
+  rawInput?: string
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  if (typeof rawInput === 'string') {
+    for (const token of rawInput.split(',')) {
+      if (!token.trim()) continue;
+      const clean = normalizeStrictSlugInput(token);
+      if (!STRICT_SLUG_REGEX.test(clean)) {
+        throw new Error(
+          `Slug phụ "${clean || token.trim()}" không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.`
+        );
+      }
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        result.push(clean);
+      }
+    }
+    return result;
+  }
+
+  for (const item of aliases || []) {
+    if (typeof item !== 'string' || !item.trim()) continue;
+    const clean = normalizeStrictSlugInput(item);
+    if (!STRICT_SLUG_REGEX.test(clean)) {
+      throw new Error(
+        `Slug phụ "${clean || item.trim()}" không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.`
+      );
+    }
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+function createBlankPageDraft(nextOrder: number): CustomPageItem {
+  return {
+    id: '',
+    title: '',
+    slug: '',
+    aliases: [],
+    meta_description: '',
+    is_active: true,
+    blocks: [],
+    sort_order: nextOrder,
+  };
+}
+
+const BLOCK_TYPE_LABELS: Record<CustomBlockType, { title: string; desc: string }> = {
+  image_only: {
+    title: 'KHỐI CHỈ HÌNH ẢNH',
+    desc: 'Hiển thị hình ảnh từ Cloudflare R2 kèm chú thích và liên kết tùy chọn',
+  },
+  banner_hero: {
+    title: 'KHỐI BANNER HERO',
+    desc: 'Banner nổi bật đầu trang với tiêu đề, mô tả, ảnh nền và nút điều hướng',
+  },
+  rich_text: {
+    title: 'KHỐI VĂN BẢN',
+    desc: 'Nội dung điều khoản, hướng dẫn hoặc đoạn văn bản có tiêu đề',
+  },
+  cards_grid: {
+    title: 'KHỐI LƯỚI THẺ',
+    desc: 'Hiển thị danh sách thẻ tính năng, cam kết hoặc quyền lợi theo dạng lưới',
+  },
+  accordion_faq: {
+    title: 'KHỐI FAQ ACCORDION',
+    desc: 'Danh sách câu hỏi và câu trả lời đóng/mở trực quan',
+  },
+  cta_box: {
+    title: 'KHỐI KÊU GỌI HÀNH ĐỘNG (CTA)',
+    desc: 'Hộp thông điệp nổi bật kèm nút chuyển hướng người dùng',
+  },
+  custom_html: {
+    title: 'KHỐI HTML TÙY BIẾN',
+    desc: 'Soạn thảo HTML/CSS cô lập an toàn trong Shadow DOM, hỗ trợ chèn ảnh R2',
+  },
 };
 
 // ============================================================================
-// COMPONENT: QUẢN LÝ KHỐI ĐỘNG TÙY BIẾN (CUSTOM PAGE BLOCKS MANAGER)
+// COMPONENT: QUẢN LÝ KHỐI ĐỘNG TÙY BIẾN (UNIFIED CUSTOM PAGE BLOCKS MANAGER)
 // ============================================================================
 interface CustomPageBlocksManagerProps {
   blocks: CustomPageBlock[];
   onChange: (blocks: CustomPageBlock[]) => void;
-  label?: string;
   folder?: string;
 }
 
 const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
   blocks,
   onChange,
-  label = 'Danh sách các khối nội dung',
   folder = 'custom_pages',
 }) => {
   const { showToast } = useStore();
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (blockId: string) => {
+    setExpandedMap((prev) => ({
+      ...prev,
+      [blockId]: !prev[blockId],
+    }));
+  };
 
   const handleAddBlock = (type: CustomBlockType) => {
+    const newId = `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newBlock: CustomPageBlock = {
-      id: 'blk_' + Date.now(),
+      id: newId,
       type,
       title:
         type === 'image_only'
@@ -146,7 +169,7 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                 : type === 'accordion_faq'
                   ? 'Câu hỏi thường gặp'
                   : type === 'custom_html'
-                    ? 'Mã HTML Tùy Biến'
+                    ? 'Mã HTML tùy biến'
                     : 'Kêu gọi hành động',
       subtitle: '',
       content: '',
@@ -156,14 +179,17 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
       items:
         type === 'cards_grid' || type === 'accordion_faq'
           ? [
-            {
-              id: 'item_1',
-              title: type === 'accordion_faq' ? 'Câu hỏi mới?' : 'Mục 1',
-              desc: type === 'accordion_faq' ? 'Câu trả lời chi tiết' : 'Mô tả chi tiết mục 1',
-              icon: '★',
-              link: '',
-            },
-          ]
+              {
+                id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                title: type === 'accordion_faq' ? 'Câu hỏi mới?' : 'Mục 1',
+                desc:
+                  type === 'accordion_faq'
+                    ? 'Câu trả lời chi tiết'
+                    : 'Mô tả chi tiết mục 1',
+                icon: type === 'cards_grid' ? '★' : '',
+                link: '',
+              },
+            ]
           : undefined,
       is_active: true,
       html_content:
@@ -176,10 +202,15 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
     };
 
     onChange([...blocks, newBlock]);
-    showToast(`Đã thêm khối [${type}] thành công!`);
+    setExpandedMap((prev) => ({ ...prev, [newId]: true }));
+    showToast(`Đã thêm khối [${type}] thành công.`);
   };
 
-  const handleUpdateBlockField = (index: number, field: keyof CustomPageBlock, value: any) => {
+  const handleUpdateBlockField = (
+    index: number,
+    field: keyof CustomPageBlock,
+    value: any
+  ) => {
     const updated = [...blocks];
     updated[index] = { ...updated[index], [field]: value };
     onChange(updated);
@@ -194,7 +225,7 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
   const handleRemoveBlock = (index: number) => {
     const updated = blocks.filter((_, i) => i !== index);
     onChange(updated);
-    showToast('Đã xóa khối.');
+    showToast('Đã xóa khối nội dung.');
   };
 
   const handleMoveBlock = (index: number, direction: 'up' | 'down') => {
@@ -209,113 +240,141 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* THANH CÔNG CỤ THÊM KHỐI MỚI (7 LOẠI KHỐI) */}
-      <div className="bg-gray-50 border border-gray-200 p-3 rounded-xs space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-black text-gray-700 uppercase block">
-            + Thêm khối nội dung mới:
-          </span>
-          <span className="text-[10px] text-gray-500 font-bold">
-            ({blocks.length} khối đã tạo)
+      {/* HEADER & THANH CÔNG CỤ THÊM KHỐI MỚI */}
+      <div className="bg-gray-50 border border-gray-200 p-3.5 rounded-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
+              [TRÌNH DỰNG KHỐI NỘI DUNG (BLOCKS)] - Thêm, sắp xếp và tùy chỉnh các khối hiển thị động của trang
+            </div>
+          </div>
+          <span className="text-[10px] font-bold px-2 py-0.5 bg-white border border-gray-200 text-gray-700 rounded-sm">
+            {blocks.length} khối
           </span>
         </div>
+
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
             onClick={() => handleAddBlock('image_only')}
-            className="px-2.5 py-1 bg-white hover:bg-pink-50 border border-[#e60049] text-[#e60049] text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-pink-50 border border-[#e60049] text-[#e60049] text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            🖼️ + Khối Chỉ tải ảnh (image_only)
+            + Khối Ảnh (image_only)
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('banner_hero')}
-            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            🚩 + Khối Banner Hero
+            + Khối Banner Hero
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('rich_text')}
-            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            📝 + Khối Văn bản
+            + Khối Văn bản
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('cards_grid')}
-            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            🗂️ + Khối Lưới thẻ
+            + Khối Lưới thẻ
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('accordion_faq')}
-            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            ❓ + Khối FAQ Accordion
+            + Khối FAQ Accordion
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('cta_box')}
-            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            📣 + Khối Kêu gọi CTA
+            + Khối Kêu gọi CTA
           </button>
           <button
             type="button"
             onClick={() => handleAddBlock('custom_html')}
-            className="px-2.5 py-1 bg-white hover:bg-pink-50 border border-[#e60049] text-[#e60049] text-[11px] font-bold rounded-xs transition shadow-2xs"
+            className="px-2.5 py-1 bg-white hover:bg-pink-50 border border-[#e60049] text-[#e60049] text-[11px] font-bold rounded-sm transition cursor-pointer"
           >
-            💻 + Khối HTML Tùy Biến (custom_html)
+            + Khối HTML Tùy Biến (custom_html)
           </button>
         </div>
       </div>
 
       {/* DANH SÁCH CÁC KHỐI ĐÃ TẠO */}
       {blocks.length === 0 ? (
-        <div className="py-8 text-center text-xs text-gray-400 bg-gray-50 border border-dashed border-gray-200 rounded-xs">
-          Chưa có khối tùy biến nào. Chọn một loại khối bên trên để thêm vào trang.
+        <div className="py-8 text-center text-xs text-gray-500 bg-gray-50 border border-dashed border-gray-300 rounded-sm">
+          Trang chưa có khối nội dung nào. Chọn một loại khối ở thanh công cụ phía trên để bắt đầu dựng trang.
         </div>
       ) : (
-        <div className="space-y-3">
-          {blocks.map((block, bIdx) => (
-            <div
-              key={block.id || bIdx}
-              className="bg-white border border-gray-200 p-3.5 rounded-xs shadow-xs space-y-3"
-            >
-              {/* TIÊU ĐỀ KHỐI VÀ THAO TÁC */}
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-xs ${block.type === 'custom_html'
-                        ? 'bg-purple-100 text-purple-700 border border-purple-200'
-                        : 'bg-pink-100 text-[#e60049]'
-                      }`}
-                  >
-                    {block.type}
-                  </span>
-                  <span className="text-xs font-bold text-gray-800">
-                    Khối #{bIdx + 1}: {block.admin_label || block.title || 'Chưa đặt tiêu đề'}
-                  </span>
-                </div>
+        <div className="space-y-2.5">
+          {blocks.map((block, bIdx) => {
+            const blockKey = block.id || `idx_${bIdx}`;
+            const isExpanded = Boolean(expandedMap[blockKey]);
+            const blockMeta = BLOCK_TYPE_LABELS[block.type] || {
+              title: String(block.type).toUpperCase(),
+              desc: '',
+            };
+            const summaryLabel =
+              block.admin_label || block.title || block.caption || 'Chưa đặt tiêu đề';
 
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 cursor-pointer text-[10px] text-gray-600 font-bold">
-                    <input
-                      type="checkbox"
-                      checked={block.is_active !== false}
-                      onChange={(e) => handleUpdateBlockField(bIdx, 'is_active', e.target.checked)}
-                      className="w-3.5 h-3.5 accent-[#e60049] rounded-xs"
-                    />
-                    <span>Kích hoạt</span>
-                  </label>
-                  <div className="flex items-center gap-1">
+            return (
+              <div
+                key={blockKey}
+                className="bg-white border border-gray-200 rounded-sm overflow-hidden"
+              >
+                {/* THANH TIÊU ĐỀ KHỐI HỖ TRỢ ĐÓNG/MỞ VỚI CHEVRON SVG */}
+                <div
+                  onClick={() => toggleExpand(blockKey)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleExpand(blockKey);
+                    }
+                  }}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-gray-50/70 hover:bg-gray-100/80 transition cursor-pointer select-none"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-sm bg-pink-100 text-[#e60049] shrink-0">
+                      {block.type}
+                    </span>
+                    <span className="text-xs font-bold text-gray-900 truncate">
+                      Khối #{bIdx + 1}: {summaryLabel}
+                    </span>
+                    {block.is_active === false && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded-sm">
+                        Đang ẩn
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex items-center gap-2 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <label className="flex items-center gap-1 cursor-pointer text-[10px] text-gray-700 font-bold">
+                      <input
+                        type="checkbox"
+                        checked={block.is_active !== false}
+                        onChange={(e) =>
+                          handleUpdateBlockField(bIdx, 'is_active', e.target.checked)
+                        }
+                        className="w-3.5 h-3.5 accent-[#e60049] rounded-sm"
+                      />
+                      <span>Kích hoạt</span>
+                    </label>
                     <button
                       type="button"
                       onClick={() => handleMoveBlock(bIdx, 'up')}
                       disabled={bIdx === 0}
-                      className="px-2 py-0.5 text-[10px] bg-gray-100 hover:bg-gray-200 disabled:opacity-30 rounded-xs"
+                      className="px-2 py-0.5 text-[10px] bg-white border border-gray-300 hover:bg-gray-100 disabled:opacity-30 rounded-sm cursor-pointer"
                       title="Di chuyển lên"
                     >
                       ↑
@@ -324,7 +383,7 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                       type="button"
                       onClick={() => handleMoveBlock(bIdx, 'down')}
                       disabled={bIdx === blocks.length - 1}
-                      className="px-2 py-0.5 text-[10px] bg-gray-100 hover:bg-gray-200 disabled:opacity-30 rounded-xs"
+                      className="px-2 py-0.5 text-[10px] bg-white border border-gray-300 hover:bg-gray-100 disabled:opacity-30 rounded-sm cursor-pointer"
                       title="Di chuyển xuống"
                     >
                       ↓
@@ -332,2178 +391,1294 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveBlock(bIdx)}
-                      className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
+                      className="px-2 py-0.5 text-[10px] bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 rounded-sm font-bold cursor-pointer"
                     >
                       Xóa
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(blockKey)}
+                      className="p-1 text-gray-600 hover:text-[#e60049] cursor-pointer"
+                      aria-label={isExpanded ? 'Thu gọn khối' : 'Mở rộng khối'}
+                    >
+                      <svg
+                        className={`w-4 h-4 transition-transform duration-200 ${
+                          isExpanded ? 'rotate-180' : ''
+                        }`}
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </button>
                   </div>
                 </div>
+
+                {/* NỘI DUNG BIÊN TẬP KHỐI */}
+                {isExpanded && (
+                  <div className="p-3.5 border-t border-gray-200 space-y-3 bg-white">
+                    <div className="text-[11px] font-bold text-[#e60049]">
+                      [{blockMeta.title}] - {blockMeta.desc}
+                    </div>
+
+                    {/* 1. IMAGE_ONLY */}
+                    {block.type === 'image_only' && (
+                      <div className="space-y-3">
+                        <R2ImageUploader
+                          label="Hình ảnh hiển thị (Cloudflare R2)"
+                          helperText="Định dạng PNG, JPG, WEBP. Tên file 12 chữ số YYMMDDHHmmss. Nhấn nút ✕ góc trên phải để xóa vĩnh viễn trên R2."
+                          imageUrl={block.image_url}
+                          onUrlChange={(url) =>
+                            handleUpdateBlockField(bIdx, 'image_url', url)
+                          }
+                          folder={folder}
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề khối (tùy chọn)
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Chú thích hình ảnh (Caption)
+                            </label>
+                            <input
+                              type="text"
+                              value={block.caption || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'caption', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Liên kết khi bấm vào ảnh (tùy chọn)
+                          </label>
+                          <input
+                            type="text"
+                            value={block.link_url || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'link_url', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            placeholder="/combo-thpt hoặc https://..."
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. BANNER_HERO */}
+                    {block.type === 'banner_hero' && (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề Banner
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Liên kết nút bấm
+                            </label>
+                            <input
+                              type="text"
+                              value={block.link_url || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'link_url', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                              placeholder="/high-school"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Mô tả phụ
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={block.subtitle || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                          />
+                        </div>
+                        <R2ImageUploader
+                          label="Ảnh nền Banner (tùy chọn)"
+                          helperText="Tải ảnh lên R2 làm banner phụ"
+                          imageUrl={block.image_url}
+                          onUrlChange={(url) =>
+                            handleUpdateBlockField(bIdx, 'image_url', url)
+                          }
+                          folder={folder}
+                        />
+                      </div>
+                    )}
+
+                    {/* 3. RICH_TEXT */}
+                    {block.type === 'rich_text' && (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề khối
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề phụ
+                            </label>
+                            <input
+                              type="text"
+                              value={block.subtitle || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Nội dung văn bản
+                          </label>
+                          <textarea
+                            rows={5}
+                            value={block.content || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'content', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            placeholder="Nhập nội dung văn bản..."
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. CARDS_GRID */}
+                    {block.type === 'cards_grid' && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề lưới thẻ
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Mô tả phụ
+                            </label>
+                            <input
+                              type="text"
+                              value={block.subtitle || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-gray-600 uppercase">
+                              Danh sách thẻ ({(block.items || []).length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newItem: CustomPageBlockItem = {
+                                  id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                  title: 'Thẻ mới',
+                                  desc: 'Mô tả ngắn gọn',
+                                  icon: '★',
+                                  link: '',
+                                };
+                                handleUpdateBlockField(bIdx, 'items', [
+                                  ...(block.items || []),
+                                  newItem,
+                                ]);
+                              }}
+                              className="px-2.5 py-1 text-[10px] bg-[#e60049] text-white font-bold rounded-sm cursor-pointer"
+                            >
+                              + Thêm thẻ
+                            </button>
+                          </div>
+
+                          {(block.items || []).map((item, itIdx) => (
+                            <div
+                              key={item.id || itIdx}
+                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-gray-700">
+                                  Thẻ #{itIdx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updatedItems = (block.items || []).filter(
+                                      (_, i) => i !== itIdx
+                                    );
+                                    handleUpdateBlockField(bIdx, 'items', updatedItems);
+                                  }}
+                                  className="text-[10px] text-red-600 font-bold hover:underline cursor-pointer"
+                                >
+                                  Xóa
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-4 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Ký hiệu (★, ✓)"
+                                  value={item.icon || ''}
+                                  onChange={(e) => {
+                                    const updated = [...(block.items || [])];
+                                    updated[itIdx] = {
+                                      ...updated[itIdx],
+                                      icon: e.target.value,
+                                    };
+                                    handleUpdateBlockField(bIdx, 'items', updated);
+                                  }}
+                                  className="text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none text-center bg-white"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Tiêu đề thẻ"
+                                  value={item.title}
+                                  onChange={(e) => {
+                                    const updated = [...(block.items || [])];
+                                    updated[itIdx] = {
+                                      ...updated[itIdx],
+                                      title: e.target.value,
+                                    };
+                                    handleUpdateBlockField(bIdx, 'items', updated);
+                                  }}
+                                  className="col-span-3 text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                placeholder="Mô tả thẻ"
+                                value={item.desc || ''}
+                                onChange={(e) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    desc: e.target.value,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Đường dẫn liên kết (tùy chọn)"
+                                value={item.link || ''}
+                                onChange={(e) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    link: e.target.value,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. ACCORDION_FAQ */}
+                    {block.type === 'accordion_faq' && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề khối FAQ
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Mô tả phụ
+                            </label>
+                            <input
+                              type="text"
+                              value={block.subtitle || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-gray-600 uppercase">
+                              Danh sách câu hỏi ({(block.items || []).length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newItem: CustomPageBlockItem = {
+                                  id: `faq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                  title: 'Câu hỏi mới?',
+                                  desc: 'Câu trả lời chi tiết',
+                                };
+                                handleUpdateBlockField(bIdx, 'items', [
+                                  ...(block.items || []),
+                                  newItem,
+                                ]);
+                              }}
+                              className="px-2.5 py-1 text-[10px] bg-[#e60049] text-white font-bold rounded-sm cursor-pointer"
+                            >
+                              + Thêm câu hỏi
+                            </button>
+                          </div>
+
+                          {(block.items || []).map((item, itIdx) => (
+                            <div
+                              key={item.id || itIdx}
+                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-gray-700">
+                                  Mục #{itIdx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updatedItems = (block.items || []).filter(
+                                      (_, i) => i !== itIdx
+                                    );
+                                    handleUpdateBlockField(bIdx, 'items', updatedItems);
+                                  }}
+                                  className="text-[10px] text-red-600 font-bold hover:underline cursor-pointer"
+                                >
+                                  Xóa
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                placeholder="Câu hỏi?"
+                                value={item.title}
+                                onChange={(e) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    title: e.target.value,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                              />
+                              <textarea
+                                rows={2}
+                                placeholder="Câu trả lời"
+                                value={item.desc || ''}
+                                onChange={(e) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    desc: e.target.value,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6. CTA_BOX */}
+                    {block.type === 'cta_box' && (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Tiêu đề CTA
+                            </label>
+                            <input
+                              type="text"
+                              value={block.title || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'title', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                              Liên kết nút hành động
+                            </label>
+                            <input
+                              type="text"
+                              value={block.link_url || ''}
+                              onChange={(e) =>
+                                handleUpdateBlockField(bIdx, 'link_url', e.target.value)
+                              }
+                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                              placeholder="/combo-thpt"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Thông điệp phụ
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={block.subtitle || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 7. CUSTOM_HTML */}
+                    {block.type === 'custom_html' && (
+                      <CustomHtmlBlockEditor
+                        config={{
+                          html_content: block.html_content || '',
+                          container_mode: block.container_mode || 'boxed',
+                          no_padding: block.no_padding,
+                          admin_label: block.admin_label || block.title,
+                        }}
+                        onChange={(newCfg) => {
+                          handleUpdateBlockFull(bIdx, {
+                            ...block,
+                            html_content: newCfg.html_content,
+                            container_mode: newCfg.container_mode,
+                            no_padding: newCfg.no_padding,
+                            admin_label: newCfg.admin_label,
+                            title: newCfg.admin_label || block.title,
+                          });
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
-
-              {/* 1. KHỐI CHỈ HÌNH ẢNH (IMAGE_ONLY) */}
-              {block.type === 'image_only' && (
-                <div className="space-y-3">
-                  <div className="text-[11px] font-bold text-[#e60049]">
-                    [KHỐI CHỈ HÌNH ẢNH] - Tải ảnh lên Cloudflare R2 với chú thích và liên kết tùy chọn
-                  </div>
-                  <R2ImageUploader
-                    label="Hình ảnh hiển thị (Cloudflare R2)"
-                    helperText="Định dạng PNG, JPG, WEBP. Tên file 12 số định dạng YYMMDDHHmmss. Nút ✕ màu đỏ hỗ trợ xóa vĩnh viễn trên R2."
-                    imageUrl={block.image_url}
-                    onUrlChange={(url) => handleUpdateBlockField(bIdx, 'image_url', url)}
-                    folder={folder}
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                        Chú thích hình ảnh (Caption)
-                      </label>
-                      <input
-                        type="text"
-                        value={block.caption || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'caption', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        placeholder="Ví dụ: Quy trình 3 bước nhận tài liệu"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                        Liên kết khi bấm vào ảnh (tùy chọn)
-                      </label>
-                      <input
-                        type="text"
-                        value={block.link_url || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'link_url', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        placeholder="/soan-tai-lieu hoặc /combo-thpt"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. KHỐI BANNER HERO (BANNER_HERO) */}
-              {block.type === 'banner_hero' && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề Banner</label>
-                      <input
-                        type="text"
-                        value={block.title || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'title', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Liên kết nút bấm</label>
-                      <input
-                        type="text"
-                        value={block.link_url || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'link_url', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        placeholder="/high-school"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Mô tả phụ</label>
-                    <textarea
-                      rows={2}
-                      value={block.subtitle || ''}
-                      onChange={(e) => handleUpdateBlockField(bIdx, 'subtitle', e.target.value)}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                  <R2ImageUploader
-                    label="Ảnh nền Banner (tùy chọn)"
-                    helperText="Tải ảnh lên R2 làm banner phụ"
-                    imageUrl={block.image_url}
-                    onUrlChange={(url) => handleUpdateBlockField(bIdx, 'image_url', url)}
-                    folder={folder}
-                  />
-                </div>
-              )}
-
-              {/* 3. KHỐI VĂN BẢN (RICH_TEXT) */}
-              {block.type === 'rich_text' && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề khối</label>
-                      <input
-                        type="text"
-                        value={block.title || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'title', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề phụ</label>
-                      <input
-                        type="text"
-                        value={block.subtitle || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'subtitle', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Nội dung văn bản</label>
-                    <textarea
-                      rows={4}
-                      value={block.content || ''}
-                      onChange={(e) => handleUpdateBlockField(bIdx, 'content', e.target.value)}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      placeholder="Nhập nội dung văn bản..."
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* 4. KHỐI LƯỚI THẺ (CARDS_GRID) */}
-              {block.type === 'cards_grid' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề lưới thẻ</label>
-                      <input
-                        type="text"
-                        value={block.title || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'title', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Mô tả phụ</label>
-                      <input
-                        type="text"
-                        value={block.subtitle || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'subtitle', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-gray-500 uppercase">
-                        Danh sách thẻ ({(block.items || []).length})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newItem: CustomPageBlockItem = {
-                            id: 'item_' + Date.now(),
-                            title: 'Thẻ mới',
-                            desc: 'Mô tả ngắn gọn',
-                            icon: '★',
-                            link: '',
-                          };
-                          handleUpdateBlockField(bIdx, 'items', [...(block.items || []), newItem]);
-                        }}
-                        className="px-2 py-0.5 text-[10px] bg-[#e60049] text-white font-bold rounded-xs"
-                      >
-                        + Thêm thẻ
-                      </button>
-                    </div>
-
-                    {(block.items || []).map((item, itIdx) => (
-                      <div
-                        key={item.id || itIdx}
-                        className="bg-gray-50 border border-gray-200 p-2.5 rounded-xs space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-gray-700">Thẻ #{itIdx + 1}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updatedItems = (block.items || []).filter((_, i) => i !== itIdx);
-                              handleUpdateBlockField(bIdx, 'items', updatedItems);
-                            }}
-                            className="text-[9px] text-red-600 font-bold hover:underline"
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-4 gap-2">
-                          <input
-                            type="text"
-                            placeholder="Icon (★, ⚡)"
-                            value={item.icon || ''}
-                            onChange={(e) => {
-                              const updated = [...(block.items || [])];
-                              updated[itIdx] = { ...updated[itIdx], icon: e.target.value };
-                              handleUpdateBlockField(bIdx, 'items', updated);
-                            }}
-                            className="text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none text-center"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Tiêu đề thẻ"
-                            value={item.title}
-                            onChange={(e) => {
-                              const updated = [...(block.items || [])];
-                              updated[itIdx] = { ...updated[itIdx], title: e.target.value };
-                              handleUpdateBlockField(bIdx, 'items', updated);
-                            }}
-                            className="col-span-3 text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none"
-                          />
-                        </div>
-                        <textarea
-                          rows={2}
-                          placeholder="Mô tả thẻ"
-                          value={item.desc || ''}
-                          onChange={(e) => {
-                            const updated = [...(block.items || [])];
-                            updated[itIdx] = { ...updated[itIdx], desc: e.target.value };
-                            handleUpdateBlockField(bIdx, 'items', updated);
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Đường dẫn liên kết (tùy chọn)"
-                          value={item.link || ''}
-                          onChange={(e) => {
-                            const updated = [...(block.items || [])];
-                            updated[itIdx] = { ...updated[itIdx], link: e.target.value };
-                            handleUpdateBlockField(bIdx, 'items', updated);
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 5. KHỐI FAQ ACCORDION (ACCORDION_FAQ) */}
-              {block.type === 'accordion_faq' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề khối FAQ</label>
-                      <input
-                        type="text"
-                        value={block.title || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'title', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Mô tả phụ</label>
-                      <input
-                        type="text"
-                        value={block.subtitle || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'subtitle', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-gray-500 uppercase">
-                        Danh sách câu hỏi ({(block.items || []).length})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newItem: CustomPageBlockItem = {
-                            id: 'faq_' + Date.now(),
-                            title: 'Câu hỏi mới?',
-                            desc: 'Câu trả lời chi tiết',
-                          };
-                          handleUpdateBlockField(bIdx, 'items', [...(block.items || []), newItem]);
-                        }}
-                        className="px-2 py-0.5 text-[10px] bg-[#e60049] text-white font-bold rounded-xs"
-                      >
-                        + Thêm câu hỏi
-                      </button>
-                    </div>
-
-                    {(block.items || []).map((item, itIdx) => (
-                      <div
-                        key={item.id || itIdx}
-                        className="bg-gray-50 border border-gray-200 p-2.5 rounded-xs space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-gray-700">Mục #{itIdx + 1}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updatedItems = (block.items || []).filter((_, i) => i !== itIdx);
-                              handleUpdateBlockField(bIdx, 'items', updatedItems);
-                            }}
-                            className="text-[9px] text-red-600 font-bold hover:underline"
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                        <input
-                          type="text"
-                          placeholder="Câu hỏi?"
-                          value={item.title}
-                          onChange={(e) => {
-                            const updated = [...(block.items || [])];
-                            updated[itIdx] = { ...updated[itIdx], title: e.target.value };
-                            handleUpdateBlockField(bIdx, 'items', updated);
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none"
-                        />
-                        <textarea
-                          rows={2}
-                          placeholder="Câu trả lời"
-                          value={item.desc || ''}
-                          onChange={(e) => {
-                            const updated = [...(block.items || [])];
-                            updated[itIdx] = { ...updated[itIdx], desc: e.target.value };
-                            handleUpdateBlockField(bIdx, 'items', updated);
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1 outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 6. KHỐI KÊU GỌI CTA (CTA_BOX) */}
-              {block.type === 'cta_box' && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Tiêu đề CTA</label>
-                      <input
-                        type="text"
-                        value={block.title || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'title', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Liên kết nút hành động</label>
-                      <input
-                        type="text"
-                        value={block.link_url || ''}
-                        onChange={(e) => handleUpdateBlockField(bIdx, 'link_url', e.target.value)}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        placeholder="/soan-tai-lieu hoặc /combo-thpt"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Thông điệp phụ</label>
-                    <textarea
-                      rows={2}
-                      value={block.subtitle || ''}
-                      onChange={(e) => handleUpdateBlockField(bIdx, 'subtitle', e.target.value)}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* 7. KHỐI HTML TÙY BIẾN (CUSTOM_HTML) */}
-              {block.type === 'custom_html' && (
-                <div className="space-y-3">
-                  <div className="text-[11px] font-bold text-[#e60049]">
-                    [KHỐI HTML TÙY BIẾN] - Soạn thảo HTML/CSS cô lập an toàn trong Shadow DOM, hỗ trợ chèn ảnh R2
-                  </div>
-                  <CustomHtmlBlockEditor
-                    config={{
-                      html_content: block.html_content || '',
-                      container_mode: block.container_mode || 'boxed',
-                      no_padding: block.no_padding,
-                      admin_label: block.admin_label || block.title,
-                    }}
-                    onChange={(newCfg) => {
-                      handleUpdateBlockFull(bIdx, {
-                        ...block,
-                        html_content: newCfg.html_content,
-                        container_mode: newCfg.container_mode,
-                        no_padding: newCfg.no_padding,
-                        admin_label: newCfg.admin_label,
-                        title: newCfg.admin_label || block.title,
-                      });
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
   );
 };
 
+// ============================================================================
+// COMPONENT CHÍNH: ADMIN UTILITY PAGES CMS (100% ĐỘNG TỪ DB + 1 TAB TẠO MỚI)
+// ============================================================================
 export const AdminUtilityPagesCms: React.FC = () => {
-  const { siteConfigs, updateSiteConfig, showToast } = useStore();
+  const {
+    adminUtilityPages,
+    refreshAdminUtilityPages,
+    createUtilityPage,
+    updateUtilityPage,
+    deleteUtilityPage,
+    showToast,
+  } = useStore();
 
-  // 10 Tabs Navigation State
-  const [activeSubTab, setActiveSubTab] = useState<
-    | 'privacy'
-    | 'payment_delivery'
-    | 'refund'
-    | 'copyright'
-    | 'terms'
-    | 'faq'
-    | 'rewards'
-    | 'soan'
-    | 'donate'
-    | 'custom_pages'
-  >('privacy');
+  const [isLoadingPages, setIsLoadingPages] = useState<boolean>(true);
+  const [activeTabId, setActiveTabId] = useState<string | 'create_new'>('create_new');
+  const [draftsById, setDraftsById] = useState<Record<string, CustomPageItem>>({});
+  const [newPageDraft, setNewPageDraft] = useState<CustomPageItem>(() =>
+    createBlankPageDraft(1)
+  );
+  const [aliasesInputById, setAliasesInputById] = useState<Record<string, string>>({});
+  const [slugEditedInCreate, setSlugEditedInCreate] = useState<boolean>(false);
 
-  const [saving, setSaving] = useState(false);
+  const [showLivePreview, setShowLivePreview] = useState<boolean>(false);
+  const [previewViewport, setPreviewViewport] = useState<
+    'desktop' | 'tablet' | 'mobile'
+  >('desktop');
 
-  // Live Preview Settings (Mặc định thu gọn)
-  const [showPreview, setShowPreview] = useState<boolean>(false);
-  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
 
-  // FAQ open state for preview
-  const [previewFaqOpen, setPreviewFaqOpen] = useState<Record<string, boolean>>({});
+  // Tải toàn bộ trang từ DB khi vào CMS
+  useEffect(() => {
+    let mounted = true;
+    setIsLoadingPages(true);
+    setAdminError(null);
+    refreshAdminUtilityPages()
+      .then((loaded) => {
+        if (!mounted) return;
+        if (loaded.length > 0) {
+          setActiveTabId((prev) =>
+            prev !== 'create_new' && loaded.some((p) => p.id === prev)
+              ? prev
+              : loaded[0].id
+          );
+        } else {
+          setActiveTabId('create_new');
+        }
+        setNewPageDraft((prev) => ({
+          ...prev,
+          sort_order: loaded.length + 1,
+        }));
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        const msg = getClientErrorMessage(err, true);
+        setAdminError(msg);
+        showToast(msg);
+      })
+      .finally(() => {
+        if (mounted) setIsLoadingPages(false);
+      });
 
-  // -------------------------------------------------------------
-  // STATES CHO 4 CHÍNH SÁCH BẮT BUỘC
-  // -------------------------------------------------------------
-  const [privacyConfig, setPrivacyConfig] = useState<PolicyPageConfig>(() => {
-    return siteConfigs?.privacy_policy_config || DEFAULT_PRIVACY_POLICY_CONFIG;
-  });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
-  const [paymentDeliveryConfig, setPaymentDeliveryConfig] = useState<PolicyPageConfig>(() => {
-    return siteConfigs?.payment_delivery_policy_config || DEFAULT_PAYMENT_DELIVERY_POLICY_CONFIG;
-  });
-
-  const [refundConfig, setRefundConfig] = useState<PolicyPageConfig>(() => {
-    return siteConfigs?.refund_policy_config || DEFAULT_REFUND_POLICY_CONFIG;
-  });
-
-  const [copyrightConfig, setCopyrightConfig] = useState<PolicyPageConfig>(() => {
-    return siteConfigs?.copyright_policy_config || DEFAULT_COPYRIGHT_POLICY_CONFIG;
-  });
-
-  // -------------------------------------------------------------
-  // STATES CHO 5 TRANG TIỆN ÍCH TRƯỚC ĐÂY
-  // -------------------------------------------------------------
-  const [termsConfig, setTermsConfig] = useState<TermsPageConfig>(() => {
-    return (
-      siteConfigs?.terms_page_config || {
-        title: 'Điều khoản sử dụng & Quy chế dịch vụ',
-        description:
-          'Áp dụng cho toàn bộ tài liệu số và dịch vụ phát hành tại hệ sinh thái Huy Tutor thuộc Hộ kinh doanh Huy Crecom',
-        sections: [
-          {
-            id: 'term_1',
-            title: 'Điều 1: Quyền sở hữu trí tuệ',
-            content:
-              'Toàn bộ nội dung sách điện tử, bộ đề thi thử, chuyên đề bổ trợ, hệ thống Flashcard và mẫu trang tính trên website huytutor.edu.vn thuộc quyền sở hữu trí tuệ của Hộ kinh doanh Huy Crecom (Thương hiệu Huy Tutor).',
-          },
-          {
-            id: 'term_2',
-            title: 'Điều 2: Phạm vi sử dụng hợp pháp',
-            content:
-              'Quý Thầy/Cô và học sinh mua tài liệu được quyền sử dụng cho mục đích tự học hoặc in ấn giảng dạy trực tiếp cho học sinh của mình. Nghiêm cấm mọi hành vi chia sẻ công khai link Google Drive, thương mại hóa, bán lại hoặc phát tán trái phép trên mạng xã hội.',
-          },
-          {
-            id: 'term_3',
-            title: 'Điều 3: Bảo vệ bản quyền bằng Watermark',
-            content:
-              'Các tài liệu đọc thử trên hệ thống được bảo vệ bởi Watermark 2 lớp (lớp phủ giao diện và lớp đóng dấu trực tiếp trên từng trang PDF bằng Cloudflare R2).',
-          },
-          {
-            id: 'term_4',
-            title: 'Điều 4: Chính sách thanh toán và cấp quyền tự động',
-            content:
-              'Hệ thống cấp quyền tự động theo địa chỉ Gmail đã xác thực 2 lớp ngay sau khi nhận xác nhận thanh toán từ cổng SePay (VietQR) hoặc PayPal.',
-          },
-          {
-            id: 'term_5',
-            title: 'Điều 5: Bảo hành và cập nhật tài liệu',
-            content:
-              'Các tài liệu chính thức được hỗ trợ cập nhật và đính chính miễn phí trong suốt năm học trên cùng thư mục Google Drive đã cấp quyền.',
-          },
-        ],
+  // Đồng bộ activeTabId khi danh sách DB thay đổi (ví dụ sau xóa trang)
+  useEffect(() => {
+    if (isLoadingPages) return;
+    if (activeTabId !== 'create_new') {
+      const stillExists = adminUtilityPages.some((p) => p.id === activeTabId);
+      if (!stillExists) {
+        setActiveTabId(adminUtilityPages[0]?.id || 'create_new');
       }
-    );
-  });
+    }
+  }, [adminUtilityPages, activeTabId, isLoadingPages]);
 
-  const [faqConfig, setFaqConfig] = useState<FaqPageConfig>(() => {
-    return (
-      siteConfigs?.faq_page_config || {
-        title: 'Câu hỏi thường gặp (FAQ)',
-        description:
-          'Giải đáp chi tiết các thắc mắc về định dạng tài liệu, thanh toán tự động và cách nhận file tại huytutor.edu.vn',
-        faqs: [
-          {
-            id: 'faq_1',
-            question: '1. Tài liệu của Huy Tutor có những định dạng nào?',
-            answer:
-              'Hệ thống hỗ trợ 5 định dạng chuyên biệt: File Word (chỉnh sửa 100%), File PDF (dàn trang sắc nét), Flashcard trực tuyến, Trang tính quản lý lớp học và Thiết kế.',
-          },
-          {
-            id: 'faq_2',
-            question: '2. Mức độ biên soạn tài liệu theo khung tham chiếu nào?',
-            answer:
-              'Toàn bộ tài liệu được phân hóa rõ ràng theo Khung tham chiếu trình độ ngôn ngữ chung Châu Âu (CEFR) từ A2, B1, B2 đến C1, C2 và bám sát Chương trình GDPT 2018.',
-          },
-          {
-            id: 'faq_3',
-            question: '3. Tài liệu có phải do chính Thầy Huy biên soạn không?',
-            answer:
-              '100% tài liệu trên huytutor.edu.vn được biên soạn độc quyền bởi Thầy Huy Tutor (Hộ kinh doanh Huy Crecom), đảm bảo tính Chuẩn mực & Chi tiết.',
-          },
-          {
-            id: 'faq_4',
-            question: '4. Tại sao mỗi đơn hàng chỉ thanh toán cho 1 định dạng duy nhất?',
-            answer:
-              'Để đảm bảo phân quyền và gửi tài liệu chính xác theo từng định dạng qua Google Drive, giỏ hàng cho phép lưu nhiều định dạng nhưng khi thanh toán mỗi đơn hàng sẽ xử lý đồng nhất theo một định dạng đã chọn.',
-          },
-          {
-            id: 'faq_5',
-            question: '5. Tài liệu có kèm đáp án và giải thích chi tiết không?',
-            answer:
-              'Tất cả các bộ đề và chuyên đề đều đi kèm bảng đáp án, giải thích chi tiết từng phương án đúng/sai, dịch nghĩa ngữ cảnh và bảng từ vựng mở rộng.',
-          },
-        ],
-      }
-    );
-  });
+  const currentExistingPage = useMemo(() => {
+    if (activeTabId === 'create_new') return null;
+    return adminUtilityPages.find((p) => p.id === activeTabId) || null;
+  }, [adminUtilityPages, activeTabId]);
 
-  const [rewardsConfig, setRewardsConfig] = useState<HcRewardsPageConfig>(() => {
-    return (
-      siteConfigs?.hc_rewards_page_config || {
-        title: 'Chương trình Tích điểm Thành viên HC Rewards',
-        description:
-          'Mua nhiều • Giảm sâu • Tích điểm cao dành cho Quý Thầy/Cô và học sinh đồng hành cùng Huy Tutor',
-        benefits: [
-          {
-            id: 'b1',
-            title: 'Tích lũy tự động',
-            desc: 'Mỗi đơn hàng thanh toán thành công qua Gmail đều được hệ thống tự động ghi nhận vào lịch sử thành viên.',
-          },
-          {
-            id: 'b2',
-            title: 'Kết hợp ưu đãi Combo',
-            desc: 'Áp dụng đồng thời với chương trình chiết khấu Combo giảm tới 25% khi mua nhiều tài liệu cùng định dạng.',
-          },
-          {
-            id: 'b3',
-            title: 'Hỗ trợ Flashcard',
-            desc: 'Thầy/Cô mua file Word được tặng kèm quyền truy cập hệ thống Flashcard cho tối đa 20 tài khoản học sinh.',
-          },
-        ],
-        lookup_title: 'Tra cứu điểm tích lũy HC Rewards theo Gmail',
-      }
-    );
-  });
+  const activeDraft: CustomPageItem = useMemo(() => {
+    if (activeTabId === 'create_new' || !currentExistingPage) {
+      return newPageDraft;
+    }
+    return draftsById[currentExistingPage.id] || currentExistingPage;
+  }, [activeTabId, currentExistingPage, draftsById, newPageDraft]);
 
-  const [soanConfig, setSoanConfig] = useState<SoanTaiLieuPageConfig>(() => {
-    return (
-      siteConfigs?.soan_tai_lieu_page_config || {
-        title: 'Dịch vụ Biên soạn Tài liệu Tiếng Anh theo yêu cầu',
-        description:
-          'Hỗ trợ Quý Thầy/Cô, Trung tâm ngoại ngữ và Nhà trường biên soạn bộ đề kiểm tra định kỳ, đề cương học kỳ, chuyên đề từ vựng - đọc hiểu theo ma trận riêng với tiêu chuẩn Chuẩn mực & Chi tiết.',
-        commitments: [
-          {
-            id: 'c1',
-            title: '1. Đúng ma trận yêu cầu',
-            desc: 'Biên soạn mới theo đúng phân phối chương trình, cấp độ CEFR (A2 - C2) và cấu trúc đề riêng của từng Sở GD&ĐT.',
-          },
-          {
-            id: 'c2',
-            title: '2. Giải thích chi tiết 100%',
-            desc: 'Mỗi câu hỏi đều có đáp án, giải thích ngữ pháp/từ vựng, trích dẫn thông tin bài đọc và bảng từ vựng mở rộng.',
-          },
-          {
-            id: 'c3',
-            title: '3. Bàn giao File Word & PDF',
-            desc: 'Bàn giao đầy đủ định dạng Word chỉnh sửa 100% và PDF dàn trang chuẩn in ấn, bảo mật độc quyền cho đơn vị đặt hàng.',
-          },
-        ],
-        form_title: 'Gửi yêu cầu đặt biên soạn tài liệu',
-      }
-    );
-  });
+  const activeAliasesText = useMemo(() => {
+    const key = activeTabId === 'create_new' ? 'create_new' : activeDraft.id;
+    if (aliasesInputById[key] !== undefined) {
+      return aliasesInputById[key];
+    }
+    return Array.isArray(activeDraft.aliases) ? activeDraft.aliases.join(', ') : '';
+  }, [activeTabId, activeDraft, aliasesInputById]);
 
-  const [donateConfig, setDonateConfig] = useState<DonatePageConfig>(() => {
-    return (
-      siteConfigs?.donate_page_config || {
-        title: 'Ủng hộ tác giả Huy Tutor (Donate)',
-        message:
-          'Cảm ơn Quý Thầy/Cô và các bạn đã tin tưởng sử dụng kho tài liệu miễn phí và các bộ đề của Huy Tutor. Mọi sự ủng hộ đều là nguồn động lực to lớn để đội ngũ tiếp tục biên soạn thêm nhiều tài liệu chất lượng.',
-        bank_name: siteConfigs?.payment_instructions?.sepay?.bankName || '',
-        account_number: siteConfigs?.payment_instructions?.sepay?.accountNumber || '',
-        account_holder:
-          siteConfigs?.payment_instructions?.sepay?.accountHolder || '',
-        default_amount: 50000,
-      }
-    );
-  });
+  const dirtyPageIds = useMemo(() => Object.keys(draftsById), [draftsById]);
 
-  // -------------------------------------------------------------
-  // STATE CHO TRANG TÙY BIẾN THEO KHỐI (CUSTOM PAGES BUILDER)
-  // -------------------------------------------------------------
-  const [customPagesConfig, setCustomPagesConfig] = useState<CustomPagesConfig>(() => {
-    return (
-      siteConfigs?.custom_pages_config || {
-        pages: [
-          {
-            id: 'page_guide',
-            title: 'Hướng dẫn nhận tài liệu & Kích hoạt học liệu',
-            slug: 'huong-dan-nhan-tai-lieu',
-            meta_description: 'Quy trình chi tiết từ khi đặt hàng, thanh toán đến khi tải file Word/PDF và học Flashcard',
-            is_active: true,
-            blocks: [
-              {
-                id: 'b_hero',
-                type: 'banner_hero',
-                title: 'HƯỚNG DẪN NHẬN TÀI LIỆU NHANH CHÓNG',
-                subtitle: 'Hệ thống tự động phân quyền qua Google Drive và kích hoạt tài khoản chỉ trong 30 giây.',
-                link_url: '/high-school',
-                is_active: true,
-              },
-              {
-                id: 'b_content',
-                type: 'rich_text',
-                title: 'Các bước thực hiện',
-                subtitle: 'Thực hiện 3 bước đơn giản',
-                content:
-                  '1. Chọn định dạng tài liệu mong muốn (Word, PDF, Flashcard).\n2. Quét mã VietQR thanh toán tự động qua SePay.\n3. Kiểm tra Gmail và nhấn Chấp nhận chia sẻ Google Drive để tải file về máy.',
-                is_active: true,
-              },
-              {
-                id: 'b_cta',
-                type: 'cta_box',
-                title: 'Cần hỗ trợ trực tiếp từ Thầy Huy?',
-                subtitle: 'Liên hệ nhanh qua Zalo 0358999147 để được giải đáp thắc mắc trong 5 phút.',
-                link_url: '/soan-tai-lieu',
-                is_active: true,
-              },
-            ],
-          },
-        ],
-      }
-    );
-  });
+  const updateCurrentDraft = (updater: (prev: CustomPageItem) => CustomPageItem) => {
+    setAdminError(null);
+    if (activeTabId === 'create_new' || !currentExistingPage) {
+      setNewPageDraft((prev) => updater(prev));
+      return;
+    }
+    setDraftsById((prev) => {
+      const base = prev[currentExistingPage.id] || currentExistingPage;
+      return {
+        ...prev,
+        [currentExistingPage.id]: updater(base),
+      };
+    });
+  };
 
-  const [selectedPageIndex, setSelectedPageIndex] = useState<number>(0);
-  const selectedCustomPage: CustomPageItem | undefined =
-    customPagesConfig.pages[selectedPageIndex] || customPagesConfig.pages[0];
+  const handleSelectExistingTab = (pageId: string) => {
+    setConfirmDeleteId(null);
+    setAdminError(null);
+    setActiveTabId(pageId);
+  };
 
-  // -------------------------------------------------------------
-  // HÀM LƯU DỮ LIỆU
-  // -------------------------------------------------------------
+  const handleSelectCreateTab = () => {
+    setConfirmDeleteId(null);
+    setAdminError(null);
+    setActiveTabId('create_new');
+  };
+
+  const handleAliasesChange = (rawText: string) => {
+    const key = activeTabId === 'create_new' ? 'create_new' : activeDraft.id;
+    setAliasesInputById((prev) => ({ ...prev, [key]: rawText }));
+    const parsedAliases = parseStrictAliasesInput(rawText);
+    updateCurrentDraft((prev) => ({
+      ...prev,
+      aliases: parsedAliases,
+    }));
+  };
+
   const handleSaveCurrentTab = async () => {
-    setSaving(true);
+    setAdminError(null);
+    setIsSaving(true);
     try {
-      switch (activeSubTab) {
-        case 'privacy':
-          await updateSiteConfig('privacy_policy_config', privacyConfig);
-          showToast('Đã lưu [CHÍNH SÁCH BẢO MẬT] thành công!');
-          break;
-        case 'payment_delivery':
-          await updateSiteConfig('payment_delivery_policy_config', paymentDeliveryConfig);
-          showToast('Đã lưu [CHÍNH SÁCH THANH TOÁN & GIAO HÀNG] thành công!');
-          break;
-        case 'refund':
-          await updateSiteConfig('refund_policy_config', refundConfig);
-          showToast('Đã lưu [CHÍNH SÁCH HOÀN TIỀN] thành công!');
-          break;
-        case 'copyright':
-          await updateSiteConfig('copyright_policy_config', copyrightConfig);
-          showToast('Đã lưu [CHÍNH SÁCH BẢN QUYỀN] thành công!');
-          break;
-        case 'terms':
-          await updateSiteConfig('terms_page_config', termsConfig);
-          showToast('Đã lưu [ĐIỀU KHOẢN SỬ DỤNG] thành công!');
-          break;
-        case 'faq':
-          await updateSiteConfig('faq_page_config', faqConfig);
-          showToast('Đã lưu [CÂU HỎI THƯỜNG GẶP (FAQ)] thành công!');
-          break;
-        case 'rewards':
-          await updateSiteConfig('hc_rewards_page_config', rewardsConfig);
-          showToast('Đã lưu [TÍCH ĐIỂM HC REWARDS] thành công!');
-          break;
-        case 'soan':
-          await updateSiteConfig('soan_tai_lieu_page_config', soanConfig);
-          showToast('Đã lưu [SOẠN TÀI LIỆU THEO YÊU CẦU] thành công!');
-          break;
-        case 'donate':
-          await updateSiteConfig('donate_page_config', donateConfig);
-          showToast('Đã lưu [ỦNG HỘ TÁC GIẢ] thành công!');
-          break;
-        case 'custom_pages':
-          await updateSiteConfig('custom_pages_config', customPagesConfig);
-          showToast('Đã lưu [TRANG TÙY BIẾN THEO KHỐI] thành công!');
-          break;
+      if (activeTabId === 'create_new' || !currentExistingPage) {
+        const normalizedSlug = normalizeStrictSlugInput(newPageDraft.slug);
+        if (!STRICT_SLUG_REGEX.test(normalizedSlug)) {
+          throw new Error(
+            'Slug không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.'
+          );
+        }
+        const validatedAliases = validateAliasesTokens(
+          newPageDraft.aliases,
+          aliasesInputById.create_new
+        );
+        const created = await createUtilityPage({
+          title: newPageDraft.title,
+          slug: normalizedSlug,
+          aliases: validatedAliases,
+          meta_description: newPageDraft.meta_description || '',
+          is_active: newPageDraft.is_active !== false,
+          blocks: newPageDraft.blocks || [],
+          sort_order: newPageDraft.sort_order ?? adminUtilityPages.length + 1,
+        });
+        setNewPageDraft(createBlankPageDraft(adminUtilityPages.length + 2));
+        setSlugEditedInCreate(false);
+        setAliasesInputById((prev) => {
+          const next = { ...prev };
+          delete next.create_new;
+          return next;
+        });
+        setActiveTabId(created.id);
+        showToast(`Đã tạo trang "${created.title}" (/${created.slug}) thành công.`);
+      } else {
+        const toSave = draftsById[currentExistingPage.id] || currentExistingPage;
+        const normalizedSlug = normalizeStrictSlugInput(toSave.slug);
+        if (!STRICT_SLUG_REGEX.test(normalizedSlug)) {
+          throw new Error(
+            'Slug không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.'
+          );
+        }
+        const validatedAliases = validateAliasesTokens(
+          toSave.aliases,
+          aliasesInputById[currentExistingPage.id]
+        );
+        const updated = await updateUtilityPage(currentExistingPage.id, {
+          title: toSave.title,
+          slug: normalizedSlug,
+          aliases: validatedAliases,
+          meta_description: toSave.meta_description || '',
+          is_active: toSave.is_active !== false,
+          blocks: toSave.blocks || [],
+          sort_order: toSave.sort_order ?? 0,
+        });
+        setDraftsById((prev) => {
+          const next = { ...prev };
+          delete next[currentExistingPage.id];
+          return next;
+        });
+        setAliasesInputById((prev) => {
+          const next = { ...prev };
+          delete next[currentExistingPage.id];
+          return next;
+        });
+        showToast(`Đã lưu trang "${updated.title}" (/${updated.slug}) thành công.`);
       }
     } catch (err: any) {
-      showToast(err?.message || 'Lỗi khi lưu cấu hình.');
+      const msg = getClientErrorMessage(err, true);
+      setAdminError(msg);
+      showToast(msg);
     } finally {
-      setSaving(false);
+      setIsSaving(false);
     }
   };
 
   const handleSaveAll = async () => {
-    setSaving(true);
+    setAdminError(null);
+    setIsSaving(true);
     try {
-      await updateSiteConfig('privacy_policy_config', privacyConfig);
-      await updateSiteConfig('payment_delivery_policy_config', paymentDeliveryConfig);
-      await updateSiteConfig('refund_policy_config', refundConfig);
-      await updateSiteConfig('copyright_policy_config', copyrightConfig);
-      await updateSiteConfig('terms_page_config', termsConfig);
-      await updateSiteConfig('faq_page_config', faqConfig);
-      await updateSiteConfig('hc_rewards_page_config', rewardsConfig);
-      await updateSiteConfig('soan_tai_lieu_page_config', soanConfig);
-      await updateSiteConfig('donate_page_config', donateConfig);
-      await updateSiteConfig('custom_pages_config', customPagesConfig);
-      showToast('Đã lưu thành công toàn bộ 10 phân hệ Tiện ích & Trang tùy biến!');
+      let savedCount = 0;
+
+      for (const pageId of dirtyPageIds) {
+        const draft = draftsById[pageId];
+        if (!draft) continue;
+        const normalizedSlug = normalizeStrictSlugInput(draft.slug);
+        if (!STRICT_SLUG_REGEX.test(normalizedSlug)) {
+          throw new Error(
+            `Slug trang "${draft.title || draft.slug || pageId}" không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.`
+          );
+        }
+        const validatedAliases = validateAliasesTokens(
+          draft.aliases,
+          aliasesInputById[pageId]
+        );
+        await updateUtilityPage(pageId, {
+          title: draft.title,
+          slug: normalizedSlug,
+          aliases: validatedAliases,
+          meta_description: draft.meta_description || '',
+          is_active: draft.is_active !== false,
+          blocks: draft.blocks || [],
+          sort_order: draft.sort_order ?? 0,
+        });
+        setDraftsById((prev) => {
+          const next = { ...prev };
+          delete next[pageId];
+          return next;
+        });
+        setAliasesInputById((prev) => {
+          const next = { ...prev };
+          delete next[pageId];
+          return next;
+        });
+        savedCount += 1;
+      }
+
+      if (
+        activeTabId === 'create_new' &&
+        (newPageDraft.title.trim() || newPageDraft.slug.trim())
+      ) {
+        const normalizedSlug = normalizeStrictSlugInput(newPageDraft.slug);
+        if (!STRICT_SLUG_REGEX.test(normalizedSlug)) {
+          throw new Error(
+            'Slug trang mới không hợp lệ. Chỉ cho phép chữ thường không dấu (a-z), chữ số (0-9) và dấu gạch ngang (-) ở giữa.'
+          );
+        }
+        const validatedAliases = validateAliasesTokens(
+          newPageDraft.aliases,
+          aliasesInputById.create_new
+        );
+        const created = await createUtilityPage({
+          title: newPageDraft.title,
+          slug: normalizedSlug,
+          aliases: validatedAliases,
+          meta_description: newPageDraft.meta_description || '',
+          is_active: newPageDraft.is_active !== false,
+          blocks: newPageDraft.blocks || [],
+          sort_order: newPageDraft.sort_order ?? adminUtilityPages.length + 1,
+        });
+        setNewPageDraft(createBlankPageDraft(adminUtilityPages.length + 2));
+        setSlugEditedInCreate(false);
+        setAliasesInputById((prev) => {
+          const next = { ...prev };
+          delete next.create_new;
+          return next;
+        });
+        setActiveTabId(created.id);
+        savedCount += 1;
+      }
+
+      if (savedCount === 0) {
+        await handleSaveCurrentTab();
+        return;
+      }
+      showToast(`Đã lưu đồng bộ ${savedCount} trang lên cơ sở dữ liệu thành công.`);
     } catch (err: any) {
-      showToast(err?.message || 'Lỗi khi lưu toàn bộ cấu hình.');
+      const msg = getClientErrorMessage(err, true);
+      setAdminError(msg);
+      showToast(msg);
     } finally {
-      setSaving(false);
+      setIsSaving(false);
     }
   };
 
-  // -------------------------------------------------------------
-  // HELPER QUẢN LÝ KHỐI CHO CÁC CHÍNH SÁCH
-  // -------------------------------------------------------------
-  const renderPolicyEditor = (
-    config: PolicyPageConfig,
-    setConfig: React.Dispatch<React.SetStateAction<PolicyPageConfig>>,
-    blockTitle: string,
-    blockDesc: string
-  ) => {
-    const renderMode: UtilityPageRenderMode = config.render_mode || 'legacy';
-
-    const addSection = () => {
-      const newSec: PolicySectionItem = {
-        id: 'sec_' + Date.now(),
-        title: `${config.sections.length + 1}. Mục mới`,
-        content: '',
-      };
-      setConfig({ ...config, sections: [...config.sections, newSec] });
-    };
-
-    const updateSection = (index: number, field: keyof PolicySectionItem, val: string) => {
-      const updated = [...config.sections];
-      updated[index] = { ...updated[index], [field]: val };
-      setConfig({ ...config, sections: updated });
-    };
-
-    const removeSection = (index: number) => {
-      setConfig({
-        ...config,
-        sections: config.sections.filter((_, i) => i !== index),
+  const handleConfirmDeletePage = async (pageId: string) => {
+    setAdminError(null);
+    setIsDeleting(true);
+    try {
+      const target = adminUtilityPages.find((p) => p.id === pageId);
+      await deleteUtilityPage(pageId);
+      setDraftsById((prev) => {
+        const next = { ...prev };
+        delete next[pageId];
+        return next;
       });
-    };
+      setAliasesInputById((prev) => {
+        const next = { ...prev };
+        delete next[pageId];
+        return next;
+      });
+      setConfirmDeleteId(null);
 
-    const moveSection = (index: number, direction: 'up' | 'down') => {
-      const newIndex = direction === 'up' ? index - 1 : index + 1;
-      if (newIndex < 0 || newIndex >= config.sections.length) return;
-      const updated = [...config.sections];
-      const temp = updated[index];
-      updated[index] = updated[newIndex];
-      updated[newIndex] = temp;
-      setConfig({ ...config, sections: updated });
-    };
-
-    const standardPolicyForm = (
-      <>
-        {/* THÔNG TIN CHUNG */}
-        <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-          <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-              Tiêu đề chính trang (H1)
-            </label>
-            <input
-              type="text"
-              value={config.title}
-              onChange={(e) => setConfig({ ...config, title: e.target.value })}
-              className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-              Mô tả tóm tắt (Description)
-            </label>
-            <textarea
-              rows={2}
-              value={config.description}
-              onChange={(e) => setConfig({ ...config, description: e.target.value })}
-              className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-              Nhãn ngày cập nhật
-            </label>
-            <input
-              type="text"
-              value={config.last_updated || ''}
-              onChange={(e) => setConfig({ ...config, last_updated: e.target.value })}
-              className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-              placeholder="Ví dụ: Cập nhật ngày 01/01/2026"
-            />
-          </div>
-        </div>
-
-        {/* DANH SÁCH CÁC ĐIỀU KHOẢN */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-black text-gray-800 uppercase tracking-wide">
-              Danh sách điều khoản / Nội dung chi tiết ({config.sections.length})
-            </h3>
-            <button
-              type="button"
-              onClick={addSection}
-              className="px-3 py-1 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-xs"
-            >
-              + Thêm mục điều khoản
-            </button>
-          </div>
-
-          {config.sections.map((sec, idx) => (
-            <div
-              key={sec.id || idx}
-              className="bg-white border border-gray-200 p-3 rounded-xs shadow-xs space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
-                <span className="text-[11px] font-bold text-[#e60049]">
-                  Mục #{idx + 1}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => moveSection(idx, 'up')}
-                    disabled={idx === 0}
-                    className="px-2 py-0.5 text-[10px] bg-gray-100 hover:bg-gray-200 disabled:opacity-30 rounded-xs"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveSection(idx, 'down')}
-                    disabled={idx === config.sections.length - 1}
-                    className="px-2 py-0.5 text-[10px] bg-gray-100 hover:bg-gray-200 disabled:opacity-30 rounded-xs"
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeSection(idx)}
-                    className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
-                  >
-                    Xóa
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                  Tiêu đề mục
-                </label>
-                <input
-                  type="text"
-                  value={sec.title}
-                  onChange={(e) => updateSection(idx, 'title', e.target.value)}
-                  className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                  Nội dung chi tiết
-                </label>
-                <textarea
-                  rows={3}
-                  value={sec.content}
-                  onChange={(e) => updateSection(idx, 'content', e.target.value)}
-                  className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </>
-    );
-
-    return (
-      <div className="space-y-4">
-        {/* TIÊU ĐỀ KHỐI CHUẨN GEMINI.MD RULE 5 */}
-        <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-          <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-            [{blockTitle}] - {blockDesc}
-          </div>
-        </div>
-
-        {/* 1. CHỌN CHẾ ĐỘ HIỂN THỊ */}
-        <RenderModeSelector
-          value={renderMode}
-          onChange={(newMode) => setConfig({ ...config, render_mode: newMode })}
-          pageName={blockTitle}
-        />
-
-        {/* 2. CHẾ ĐỘ KẾ THỪA: FORM TIÊU CHUẨN */}
-        {renderMode === 'legacy' && standardPolicyForm}
-
-        {/* 3. CHẾ ĐỘ LAI KẾT HỢP: FORM TIÊU CHUẨN + KHỐI BỔ SUNG BÊN DƯỚI */}
-        {renderMode === 'hybrid' && (
-          <>
-            {standardPolicyForm}
-            <div className="pt-2">
-              <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs mb-3">
-                <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                  [KHỐI TÙY BIẾN BỔ SUNG] - Quản lý các khối động hiển thị bên dưới nội dung chính sách
-                </span>
-              </div>
-              <CustomPageBlocksManager
-                blocks={config.blocks || []}
-                onChange={(newBlocks) => setConfig({ ...config, blocks: newBlocks })}
-                label={`Khối bổ sung cho ${blockTitle}`}
-              />
-            </div>
-          </>
-        )}
-
-        {/* 4. CHẾ ĐỘ TOÀN KHỐI: KHỐI TÙY BIẾN LÀ TRỌNG TÂM, NỘI DUNG TIÊU CHUẨN THU GỌN */}
-        {renderMode === 'blocks' && (
-          <>
-            <CustomPageBlocksManager
-              blocks={config.blocks || []}
-              onChange={(newBlocks) => setConfig({ ...config, blocks: newBlocks })}
-              label={`Khối nội dung độc lập cho ${blockTitle}`}
-            />
-            <details className="border border-gray-200 bg-white p-3 rounded-xs text-xs space-y-3">
-              <summary className="font-bold cursor-pointer text-gray-700 hover:text-[#e60049]">
-                ⚙️ [CẤU HÌNH TIÊU CHUẨN] - Nhấn để mở rộng cấu hình tiêu đề và điều khoản (ẩn trong chế độ Toàn khối)
-              </summary>
-              <div className="pt-3 border-t border-gray-100 space-y-3">
-                {standardPolicyForm}
-              </div>
-            </details>
-          </>
-        )}
-      </div>
-    );
-  };
-
-  // -------------------------------------------------------------
-  // HELPER QUẢN LÝ TRANG TÙY BIẾN THEO KHỐI
-  // -------------------------------------------------------------
-  const handleAddNewCustomPage = () => {
-    const newPageId = 'page_' + Date.now();
-    const newPage: CustomPageItem = {
-      id: newPageId,
-      title: 'Trang mới ' + (customPagesConfig.pages.length + 1),
-      slug: 'trang-moi-' + Date.now().toString().slice(-4),
-      meta_description: 'Mô tả nội dung cho trang tùy biến mới',
-      is_active: true,
-      blocks: [
-        {
-          id: 'blk_' + Date.now(),
-          type: 'rich_text',
-          title: 'Khối giới thiệu',
-          subtitle: 'Nội dung khởi tạo',
-          content: 'Nhập nội dung văn bản cho trang tùy biến của bạn tại đây.',
-          is_active: true,
-        },
-      ],
-    };
-    const updated = [...customPagesConfig.pages, newPage];
-    setCustomPagesConfig({ pages: updated });
-    setSelectedPageIndex(updated.length - 1);
-    showToast('Đã thêm trang tùy biến mới!');
-  };
-
-  const handleDeleteCustomPage = (index: number) => {
-    if (customPagesConfig.pages.length <= 1) {
-      showToast('Cần duy trì ít nhất 1 trang tùy biến.');
-      return;
-    }
-    const updated = customPagesConfig.pages.filter((_, i) => i !== index);
-    setCustomPagesConfig({ pages: updated });
-    setSelectedPageIndex(Math.max(0, index - 1));
-    showToast('Đã xóa trang tùy biến.');
-  };
-
-  // Helper render Preview theo active tab
-  const renderLivePreviewContent = () => {
-    switch (activeSubTab) {
-      case 'privacy':
-        return <PolicyPageRenderer config={privacyConfig} />;
-      case 'payment_delivery':
-        return <PolicyPageRenderer config={paymentDeliveryConfig} />;
-      case 'refund':
-        return <PolicyPageRenderer config={refundConfig} />;
-      case 'copyright':
-        return <PolicyPageRenderer config={copyrightConfig} />;
-      case 'terms':
-        return (
-          <PolicyPageRenderer
-            config={{
-              title: termsConfig.title,
-              description: termsConfig.description,
-              sections: termsConfig.sections,
-              render_mode: termsConfig.render_mode,
-              blocks: termsConfig.blocks,
-            }}
-          />
-        );
-      case 'faq':
-        if (faqConfig.render_mode === 'blocks') {
-          return (
-            <CustomPageRenderer
-              page={{
-                id: 'preview_faq',
-                title: faqConfig.title || 'Câu hỏi thường gặp',
-                slug: 'faq',
-                meta_description: faqConfig.description,
-                is_active: true,
-                blocks: faqConfig.blocks || [],
-              }}
-            />
-          );
-        }
-        return (
-          <div className="max-w-[760px] mx-auto px-4 py-8 space-y-6">
-            <div>
-              <h1 className="text-xl font-extrabold text-[#e60049] mb-1">{faqConfig.title}</h1>
-              <p className="text-xs text-gray-600">{faqConfig.description}</p>
-            </div>
-            <div className="space-y-2">
-              {(faqConfig.faqs || []).map((faq, idx) => {
-                const isOpen = previewFaqOpen[faq.id || String(idx)];
-                return (
-                  <div
-                    key={faq.id || idx}
-                    className="border border-gray-200 bg-white rounded-xs overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreviewFaqOpen((prev) => ({
-                          ...prev,
-                          [faq.id || String(idx)]: !prev[faq.id || String(idx)],
-                        }))
-                      }
-                      className="w-full text-left p-3 text-xs font-bold text-gray-800 flex justify-between items-center"
-                    >
-                      <span>{faq.question}</span>
-                      <span className="text-[#e60049] ml-2 font-mono">{isOpen ? '−' : '+'}</span>
-                    </button>
-                    {isOpen && (
-                      <div className="p-3 pt-0 text-xs text-gray-600 bg-gray-50/50 border-t border-gray-100 leading-relaxed whitespace-pre-line">
-                        {faq.answer}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {faqConfig.render_mode === 'hybrid' && Array.isArray(faqConfig.blocks) && faqConfig.blocks.length > 0 && (
-              <div className="pt-6 border-t border-gray-200">
-                <div className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-pink-100 text-[#e60049] rounded-xs inline-block mb-4">
-                  Khối tùy biến bổ sung (Chế độ Hybrid)
-                </div>
-                <CustomPageRenderer blocks={faqConfig.blocks} showHeader={false} />
-              </div>
-            )}
-          </div>
-        );
-      case 'rewards':
-        if (rewardsConfig.render_mode === 'blocks') {
-          return (
-            <CustomPageRenderer
-              page={{
-                id: 'preview_rewards',
-                title: rewardsConfig.title || 'HC Rewards',
-                slug: 'hc-rewards',
-                meta_description: rewardsConfig.description,
-                is_active: true,
-                blocks: rewardsConfig.blocks || [],
-              }}
-            />
-          );
-        }
-        return (
-          <div className="max-w-[760px] mx-auto px-4 py-8 space-y-6">
-            <div>
-              <h1 className="text-xl font-extrabold text-[#e60049] mb-1">{rewardsConfig.title}</h1>
-              <p className="text-xs text-gray-600">{rewardsConfig.description}</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {(rewardsConfig.benefits || []).map((b) => (
-                <div key={b.id || b.title} className="bg-white border border-gray-200 p-3 rounded-xs space-y-1">
-                  <div className="text-xs font-black text-[#e60049] uppercase">{b.title}</div>
-                  <p className="text-[11px] text-gray-600 leading-relaxed">{b.desc}</p>
-                </div>
-              ))}
-            </div>
-            {rewardsConfig.render_mode === 'hybrid' && Array.isArray(rewardsConfig.blocks) && rewardsConfig.blocks.length > 0 && (
-              <div className="pt-6 border-t border-gray-200">
-                <div className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-pink-100 text-[#e60049] rounded-xs inline-block mb-4">
-                  Khối tùy biến bổ sung (Chế độ Hybrid)
-                </div>
-                <CustomPageRenderer blocks={rewardsConfig.blocks} showHeader={false} />
-              </div>
-            )}
-          </div>
-        );
-      case 'soan':
-        if (soanConfig.render_mode === 'blocks') {
-          return (
-            <CustomPageRenderer
-              page={{
-                id: 'preview_soan',
-                title: soanConfig.title || 'Soạn tài liệu theo yêu cầu',
-                slug: 'soan-tai-lieu',
-                meta_description: soanConfig.description,
-                is_active: true,
-                blocks: soanConfig.blocks || [],
-              }}
-            />
-          );
-        }
-        return (
-          <div className="max-w-[760px] mx-auto px-4 py-8 space-y-6">
-            <div>
-              <h1 className="text-xl font-extrabold text-[#e60049] mb-1">{soanConfig.title}</h1>
-              <p className="text-xs text-gray-600">{soanConfig.description}</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {(soanConfig.commitments || []).map((c) => (
-                <div key={c.id || c.title} className="bg-[#f8f9fa] border border-gray-200 p-3 rounded-xs space-y-1">
-                  <div className="text-xs font-black text-[#e60049] uppercase">{c.title}</div>
-                  <p className="text-[11px] text-gray-600 leading-relaxed">{c.desc}</p>
-                </div>
-              ))}
-            </div>
-            {soanConfig.render_mode === 'hybrid' && Array.isArray(soanConfig.blocks) && soanConfig.blocks.length > 0 && (
-              <div className="pt-6 border-t border-gray-200">
-                <div className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-pink-100 text-[#e60049] rounded-xs inline-block mb-4">
-                  Khối tùy biến bổ sung (Chế độ Hybrid)
-                </div>
-                <CustomPageRenderer blocks={soanConfig.blocks} showHeader={false} />
-              </div>
-            )}
-          </div>
-        );
-      case 'donate':
-        if (donateConfig.render_mode === 'blocks') {
-          return (
-            <CustomPageRenderer
-              page={{
-                id: 'preview_donate',
-                title: donateConfig.title || 'Ủng hộ tác giả',
-                slug: 'donate',
-                meta_description: donateConfig.message,
-                is_active: true,
-                blocks: donateConfig.blocks || [],
-              }}
-            />
-          );
-        }
-        const bank = encodeURIComponent(donateConfig.bank_name || '');
-        const acc = encodeURIComponent(donateConfig.account_number || '');
-        const amount = donateConfig.default_amount || 50000;
-        const des = encodeURIComponent('UNG HO HUY TUTOR');
-        const qrUrl = `https://qr.sepay.vn/img?bank=${bank}&acc=${acc}&template=compact2&amount=${amount}&des=${des}`;
-        return (
-          <div className="max-w-[500px] mx-auto px-4 py-8 space-y-4 text-center">
-            <h1 className="text-xl font-extrabold text-[#e60049]">{donateConfig.title}</h1>
-            <p className="text-xs text-gray-600 leading-relaxed">{donateConfig.message}</p>
-            <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-2">
-              <img src={qrUrl} alt="VietQR" className="w-40 h-40 object-contain mx-auto border border-gray-200 p-1" />
-              <div className="text-xs text-gray-700">
-                <p>Ngân hàng: <strong>{donateConfig.bank_name}</strong></p>
-                <p>Số TK: <strong className="text-[#e60049]">{donateConfig.account_number}</strong></p>
-                <p>Chủ TK: <strong>{donateConfig.account_holder}</strong></p>
-              </div>
-            </div>
-            {donateConfig.render_mode === 'hybrid' && Array.isArray(donateConfig.blocks) && donateConfig.blocks.length > 0 && (
-              <div className="pt-6 border-t border-gray-200 text-left">
-                <div className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-pink-100 text-[#e60049] rounded-xs inline-block mb-4">
-                  Khối tùy biến bổ sung (Chế độ Hybrid)
-                </div>
-                <CustomPageRenderer blocks={donateConfig.blocks} showHeader={false} />
-              </div>
-            )}
-          </div>
-        );
-      case 'custom_pages':
-        if (!selectedCustomPage) {
-          return (
-            <div className="p-8 text-center text-xs text-gray-400">
-              Chưa có trang tùy biến nào được chọn để xem trước.
-            </div>
-          );
-        }
-        return <CustomPageRenderer page={selectedCustomPage} />;
-      default:
-        return null;
+      const remaining = adminUtilityPages.filter((p) => p.id !== pageId);
+      setActiveTabId(remaining[0]?.id || 'create_new');
+      showToast(
+        `Đã xóa trang "${target?.title || pageId}" khỏi cơ sở dữ liệu.`
+      );
+    } catch (err: any) {
+      const msg = getClientErrorMessage(err, true);
+      setAdminError(msg);
+      showToast(msg);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* CMS TOP BAR */}
-      <div className="bg-white border border-gray-200 rounded-xs p-4 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="space-y-4">
+      {/* HEADER CHÍNH CHUẨN [TITLE KHỐI] - [MÔ TẢ] */}
+      <div className="bg-white border border-gray-200 p-4 rounded-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#e60049] animate-pulse"></span>
-            <h2 className="text-sm font-black text-[#e60049] uppercase tracking-wide">
-              Trình Quản Trị Utility Pages &amp; Live Preview Cms
-            </h2>
-          </div>
-          <p className="text-xs text-gray-500 mt-1">
-            Quản trị 4 trang chính sách pháp lý, 5 trang tiện ích và phân hệ tạo trang tùy biến theo khối với tính năng Live Preview trực quan.
+          <h2 className="text-sm font-black text-[#e60049] uppercase tracking-wide">
+            [TRÌNH QUẢN TRỊ UTILITY PAGES &amp; LIVE PREVIEW CMS] - Quản lý động toàn bộ trang tiện ích &amp; chính sách theo khối (Blocks)
+          </h2>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Mỗi trang được lưu trữ độc lập trong cơ sở dữ liệu, dùng chung trình dựng khối thống nhất và xem trước trực tiếp theo thời gian thực.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* NÚT BẬT / TẮT LIVE PREVIEW */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setShowPreview(!showPreview)}
-            className={`px-3 py-1.5 text-xs font-bold rounded-xs transition border flex items-center gap-1.5 ${showPreview
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                : 'bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200'
-              }`}
+            onClick={() => setShowLivePreview(!showLivePreview)}
+            className={`px-3 py-1.5 text-xs font-bold rounded-sm border transition cursor-pointer ${
+              showLivePreview
+                ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
+                : 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'
+            }`}
           >
-            <span
-              className={`w-2 h-2 rounded-full ${showPreview ? 'bg-emerald-500 animate-ping' : 'bg-gray-400'}`}
-            ></span>
-            {showPreview ? 'Đang BẬT Live Preview' : 'Đang TẮT Live Preview'}
+            {showLivePreview ? 'Đang BẬT Live Preview' : 'Đang TẮT Live Preview'}
           </button>
 
-          {/* LƯU TAB HIỆN TẠI */}
           <button
             type="button"
             onClick={handleSaveCurrentTab}
-            disabled={saving}
-            className="px-3 py-1.5 bg-gray-800 hover:bg-black disabled:opacity-50 text-white text-xs font-bold rounded-xs transition shadow-xs"
+            disabled={isSaving || isLoadingPages}
+            className="px-3.5 py-1.5 bg-gray-900 hover:bg-black text-white text-xs font-bold rounded-sm transition disabled:opacity-50 cursor-pointer"
           >
-            {saving ? 'Đang lưu...' : 'Lưu Tab này'}
+            {isSaving
+              ? 'Đang lưu...'
+              : activeTabId === 'create_new'
+                ? 'Tạo trang & Lưu'
+                : 'Lưu trang này'}
           </button>
 
-          {/* LƯU TẤT CẢ */}
           <button
             type="button"
             onClick={handleSaveAll}
-            disabled={saving}
-            className="px-4 py-1.5 bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white text-xs font-bold rounded-xs transition shadow-xs"
+            disabled={isSaving || isLoadingPages}
+            className="px-4 py-1.5 bg-[#e60049] hover:bg-[#cc0041] text-white text-xs font-bold rounded-sm transition disabled:opacity-50 cursor-pointer"
           >
-            {saving ? 'Đang lưu...' : 'Lưu tất cả'}
+            Lưu tất cả{dirtyPageIds.length > 0 ? ` (${dirtyPageIds.length})` : ''}
           </button>
         </div>
       </div>
 
-      {/* 10 SUB-TABS NAVIGATION (CHUẨN RULE 5 & SQUARE AESTHETIC) */}
-      <div className="flex items-center gap-1.5 border-b border-gray-200 pb-2 overflow-x-auto">
-        {[
-          { id: 'privacy', label: '1. Chính sách bảo mật' },
-          { id: 'payment_delivery', label: '2. Thanh toán & Giao hàng' },
-          { id: 'refund', label: '3. Hoàn tiền' },
-          { id: 'copyright', label: '4. Bản quyền' },
-          { id: 'terms', label: '5. Điều khoản sử dụng' },
-          { id: 'faq', label: '6. Câu hỏi thường gặp' },
-          { id: 'rewards', label: '7. HC Rewards' },
-          { id: 'soan', label: '8. Soạn tài liệu' },
-          { id: 'donate', label: '9. Ủng hộ tác giả' },
-          { id: 'custom_pages', label: '10. Trang tùy biến (Khối)' },
-        ].map((tab) => (
+      {/* THÔNG BÁO LỖI CHI TIẾT TẠI /ADMIN (GEMINI.MD §4) */}
+      {adminError && (
+        <div className="bg-red-50 border border-red-300 text-red-800 px-4 py-3 rounded-sm text-xs flex items-start justify-between gap-3">
+          <div className="font-mono break-all">
+            <strong>Lỗi quản trị:</strong> {adminError}
+          </div>
           <button
-            key={tab.id}
             type="button"
-            onClick={() => setActiveSubTab(tab.id as any)}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xs transition whitespace-nowrap ${activeSubTab === tab.id
-                ? 'bg-[#e60049] text-white shadow-xs'
-                : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-              }`}
+            onClick={() => setAdminError(null)}
+            className="text-red-600 font-bold hover:underline shrink-0 cursor-pointer"
           >
-            {tab.label}
+            Đóng
           </button>
-        ))}
+        </div>
+      )}
+
+      {/* THANH TAB NGANG ĐỘNG THEO DB + ĐÚNG 1 TAB TẠO MỚI */}
+      <div className="bg-white border border-gray-200 p-2 rounded-sm flex items-center gap-1.5 overflow-x-auto">
+        {isLoadingPages ? (
+          <span className="px-3 py-1.5 text-xs text-gray-500">
+            Đang tải danh sách trang từ cơ sở dữ liệu...
+          </span>
+        ) : (
+          <>
+            {adminUtilityPages.map((page) => {
+              const draft = draftsById[page.id];
+              const displayTitle = (draft?.title ?? page.title) || page.slug;
+              const isActiveTab = activeTabId === page.id;
+              const isPageVisible = (draft?.is_active ?? page.is_active) !== false;
+              const isDirty = Boolean(draft);
+
+              return (
+                <button
+                  key={page.id}
+                  type="button"
+                  onClick={() => handleSelectExistingTab(page.id)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-sm whitespace-nowrap transition flex items-center gap-1.5 border cursor-pointer ${
+                    isActiveTab
+                      ? 'bg-[#e60049] text-white border-[#e60049]'
+                      : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  <span>{displayTitle}</span>
+                  {!isPageVisible && (
+                    <span
+                      className={`text-[9px] px-1 py-0.2 rounded-sm uppercase ${
+                        isActiveTab
+                          ? 'bg-white/20 text-white'
+                          : 'bg-gray-200 text-gray-600'
+                      }`}
+                    >
+                      Ẩn
+                    </span>
+                  )}
+                  {isDirty && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isActiveTab ? 'bg-yellow-200' : 'bg-[#e60049]'
+                      }`}
+                      title="Có thay đổi chưa lưu"
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            {/* ĐÚNG 1 TAB TẠO MỚI */}
+            <button
+              type="button"
+              onClick={handleSelectCreateTab}
+              className={`px-3 py-1.5 text-xs font-bold rounded-sm whitespace-nowrap transition border cursor-pointer ${
+                activeTabId === 'create_new'
+                  ? 'bg-gray-900 text-white border-gray-900'
+                  : 'bg-pink-50 text-[#e60049] border-pink-200 hover:bg-pink-100'
+              }`}
+            >
+              + Tạo trang mới
+            </button>
+          </>
+        )}
       </div>
 
-      {/* WORKSPACE LAYOUT (SPLIT SCREEN NẾU BẬT LIVE PREVIEW) */}
-      <div className={`grid grid-cols-1 ${showPreview ? 'lg:grid-cols-12 gap-6' : 'gap-0'}`}>
-        {/* CỘT TRÁI: FORM BIÊN TẬP NỘI DUNG */}
-        <div className={`${showPreview ? 'lg:col-span-6 space-y-4' : 'w-full space-y-4'}`}>
-          {/* TAB 1: CHÍNH SÁCH BẢO MẬT */}
-          {activeSubTab === 'privacy' &&
-            renderPolicyEditor(
-              privacyConfig,
-              setPrivacyConfig,
-              'CHÍNH SÁCH BẢO MẬT',
-              'Quản lý nội dung và các điều khoản bảo mật thông tin khách hàng (/privacy-policy)'
-            )}
+      {/* GIAO DIỆN CHIA ĐÔI (BIÊN TẬP THỐNG NHẤT + LIVE PREVIEW) */}
+      <div
+        className={`grid gap-4 ${
+          showLivePreview ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'
+        }`}
+      >
+        {/* CỘT TRÁI: TRÌNH BIÊN TẬP METADATA & BLOCKS THỐNG NHẤT */}
+        <div className="bg-white border border-gray-200 p-4 rounded-sm space-y-4">
+          {/* TIÊU ĐỀ KHỐI TRANG HIỆN TẠI */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
+            <div>
+              <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
+                {activeTabId === 'create_new'
+                  ? '[TẠO TRANG TÙY BIẾN MỚI] - Thiết lập thông tin định tuyến và các khối nội dung mới'
+                  : `[${(activeDraft.title || activeDraft.slug).toUpperCase()}] - Chỉnh sửa thông tin trang và các khối nội dung động (/${activeDraft.slug})`}
+              </div>
+            </div>
 
-          {/* TAB 2: THANH TOÁN & GIAO HÀNG */}
-          {activeSubTab === 'payment_delivery' &&
-            renderPolicyEditor(
-              paymentDeliveryConfig,
-              setPaymentDeliveryConfig,
-              'CHÍNH SÁCH THANH TOÁN & GIAO HÀNG',
-              'Cấu hình phương thức thanh toán VietQR, PayPal và quy trình cấp quyền Gmail (/payment-delivery-policy)'
-            )}
-
-          {/* TAB 3: HOÀN TIỀN */}
-          {activeSubTab === 'refund' &&
-            renderPolicyEditor(
-              refundConfig,
-              setRefundConfig,
-              'CHÍNH SÁCH HOÀN TIỀN',
-              'Quy định chi tiết về điều kiện hoàn tiền, bảo lưu và đổi trả tài liệu số (/refund-policy)'
-            )}
-
-          {/* TAB 4: BẢN QUYỀN */}
-          {activeSubTab === 'copyright' &&
-            renderPolicyEditor(
-              copyrightConfig,
-              setCopyrightConfig,
-              'CHÍNH SÁCH BẢN QUYỀN',
-              'Tuyên bố sở hữu trí tuệ, cơ chế đóng dấu Watermark và xử lý vi phạm (/copyright-policy)'
-            )}
-
-          {/* TAB 5: ĐIỀU KHOẢN SỬ DỤNG */}
-          {activeSubTab === 'terms' &&
-            renderPolicyEditor(
-              termsConfig as any,
-              setTermsConfig as any,
-              'ĐIỀU KHOẢN SỬ DỤNG',
-              'Quy chế sử dụng website, dịch vụ số và cam kết pháp lý (/terms-of-service)'
-            )}
-
-          {/* TAB 6: FAQ */}
-          {activeSubTab === 'faq' && (() => {
-            const renderMode: UtilityPageRenderMode = faqConfig.render_mode || 'legacy';
-            const standardFaqForm = (
-              <>
-                <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Tiêu đề trang FAQ (H1)
-                    </label>
-                    <input
-                      type="text"
-                      value={faqConfig.title}
-                      onChange={(e) => setFaqConfig({ ...faqConfig, title: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Mô tả tóm tắt
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={faqConfig.description}
-                      onChange={(e) => setFaqConfig({ ...faqConfig, description: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-black text-gray-800 uppercase tracking-wide">
-                      Danh sách câu hỏi FAQ ({faqConfig.faqs.length})
-                    </h3>
+            {activeTabId !== 'create_new' && currentExistingPage && (
+              <div className="flex items-center gap-2">
+                {confirmDeleteId === currentExistingPage.id ? (
+                  <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-sm">
+                    <span className="text-[11px] font-bold text-red-700">
+                      Xác nhận xóa trang này?
+                    </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        const newFaq: FaqItem = {
-                          id: 'faq_' + Date.now(),
-                          question: 'Câu hỏi mới?',
-                          answer: '',
-                        };
-                        setFaqConfig({ ...faqConfig, faqs: [...faqConfig.faqs, newFaq] });
-                      }}
-                      className="px-3 py-1 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-xs"
+                      disabled={isDeleting}
+                      onClick={() => handleConfirmDeletePage(currentExistingPage.id)}
+                      className="px-2 py-0.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold rounded-sm cursor-pointer disabled:opacity-50"
                     >
-                      + Thêm câu hỏi
+                      {isDeleting ? 'Đang xóa...' : 'Xóa vĩnh viễn'}
                     </button>
-                  </div>
-
-                  {faqConfig.faqs.map((faq, idx) => (
-                    <div
-                      key={faq.id || idx}
-                      className="bg-white border border-gray-200 p-3 rounded-xs shadow-xs space-y-2"
-                    >
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <span className="text-[11px] font-bold text-[#e60049]">Câu hỏi #{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFaqConfig({
-                              ...faqConfig,
-                              faqs: faqConfig.faqs.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Câu hỏi</label>
-                        <input
-                          type="text"
-                          value={faq.question}
-                          onChange={(e) => {
-                            const updated = [...faqConfig.faqs];
-                            updated[idx] = { ...updated[idx], question: e.target.value };
-                            setFaqConfig({ ...faqConfig, faqs: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Câu trả lời</label>
-                        <textarea
-                          rows={2}
-                          value={faq.answer}
-                          onChange={(e) => {
-                            const updated = [...faqConfig.faqs];
-                            updated[idx] = { ...updated[idx], answer: e.target.value };
-                            setFaqConfig({ ...faqConfig, faqs: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            );
-
-            return (
-              <div className="space-y-4">
-                <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-                  <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-                    [CÂU HỎI THƯỜNG GẶP] - Danh sách câu hỏi và câu trả lời giải đáp thắc mắc của khách hàng (/faq)
-                  </div>
-                </div>
-
-                <RenderModeSelector
-                  value={renderMode}
-                  onChange={(newMode) => setFaqConfig({ ...faqConfig, render_mode: newMode })}
-                  pageName="Câu hỏi thường gặp"
-                />
-
-                {renderMode === 'legacy' && standardFaqForm}
-
-                {renderMode === 'hybrid' && (
-                  <>
-                    {standardFaqForm}
-                    <div className="pt-2">
-                      <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs mb-3">
-                        <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                          [KHỐI TÙY BIẾN BỔ SUNG] - Quản lý các khối động hiển thị bên dưới nội dung FAQ
-                        </span>
-                      </div>
-                      <CustomPageBlocksManager
-                        blocks={faqConfig.blocks || []}
-                        onChange={(newBlocks) => setFaqConfig({ ...faqConfig, blocks: newBlocks })}
-                        label="Khối bổ sung cho FAQ"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {renderMode === 'blocks' && (
-                  <>
-                    <CustomPageBlocksManager
-                      blocks={faqConfig.blocks || []}
-                      onChange={(newBlocks) => setFaqConfig({ ...faqConfig, blocks: newBlocks })}
-                      label="Khối nội dung độc lập cho FAQ"
-                    />
-                    <details className="border border-gray-200 bg-white p-3 rounded-xs text-xs space-y-3">
-                      <summary className="font-bold cursor-pointer text-gray-700 hover:text-[#e60049]">
-                        ⚙️ [CẤU HÌNH TIÊU CHUẨN] - Nhấn để mở rộng cấu hình tiêu đề và câu hỏi FAQ (ẩn trong chế độ Toàn khối)
-                      </summary>
-                      <div className="pt-3 border-t border-gray-100 space-y-3">
-                        {standardFaqForm}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TAB 7: HC REWARDS */}
-          {activeSubTab === 'rewards' && (() => {
-            const renderMode: UtilityPageRenderMode = rewardsConfig.render_mode || 'legacy';
-            const standardRewardsForm = (
-              <>
-                <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Tiêu đề trang HC Rewards (H1)
-                    </label>
-                    <input
-                      type="text"
-                      value={rewardsConfig.title}
-                      onChange={(e) => setRewardsConfig({ ...rewardsConfig, title: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Mô tả tóm tắt
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={rewardsConfig.description}
-                      onChange={(e) => setRewardsConfig({ ...rewardsConfig, description: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-black text-gray-800 uppercase tracking-wide">
-                      Danh sách quyền lợi ({rewardsConfig.benefits.length})
-                    </h3>
                     <button
                       type="button"
-                      onClick={() => {
-                        const newB: HcRewardBenefitItem = {
-                          id: 'b_' + Date.now(),
-                          title: 'Quyền lợi mới',
-                          desc: '',
-                        };
-                        setRewardsConfig({ ...rewardsConfig, benefits: [...rewardsConfig.benefits, newB] });
-                      }}
-                      className="px-3 py-1 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-xs"
+                      disabled={isDeleting}
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-0.5 bg-white border border-gray-300 text-gray-700 text-[11px] font-bold rounded-sm cursor-pointer"
                     >
-                      + Thêm quyền lợi
+                      Hủy
                     </button>
                   </div>
-
-                  {rewardsConfig.benefits.map((b, idx) => (
-                    <div key={b.id || idx} className="bg-white border border-gray-200 p-3 rounded-xs shadow-xs space-y-2">
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <span className="text-[11px] font-bold text-[#e60049]">Quyền lợi #{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRewardsConfig({
-                              ...rewardsConfig,
-                              benefits: rewardsConfig.benefits.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Tiêu đề quyền lợi</label>
-                        <input
-                          type="text"
-                          value={b.title}
-                          onChange={(e) => {
-                            const updated = [...rewardsConfig.benefits];
-                            updated[idx] = { ...updated[idx], title: e.target.value };
-                            setRewardsConfig({ ...rewardsConfig, benefits: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Mô tả quyền lợi</label>
-                        <textarea
-                          rows={2}
-                          value={b.desc}
-                          onChange={(e) => {
-                            const updated = [...rewardsConfig.benefits];
-                            updated[idx] = { ...updated[idx], desc: e.target.value };
-                            setRewardsConfig({ ...rewardsConfig, benefits: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            );
-
-            return (
-              <div className="space-y-4">
-                <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-                  <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-                    [TÍCH ĐIỂM HC REWARDS] - Cấu hình quyền lợi, ưu đãi và chương trình thành viên thân thiết (/hc-rewards)
-                  </div>
-                </div>
-
-                <RenderModeSelector
-                  value={renderMode}
-                  onChange={(newMode) => setRewardsConfig({ ...rewardsConfig, render_mode: newMode })}
-                  pageName="Tích điểm HC Rewards"
-                />
-
-                {renderMode === 'legacy' && standardRewardsForm}
-
-                {renderMode === 'hybrid' && (
-                  <>
-                    {standardRewardsForm}
-                    <div className="pt-2">
-                      <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs mb-3">
-                        <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                          [KHỐI TÙY BIẾN BỔ SUNG] - Quản lý các khối động hiển thị bên dưới nội dung HC Rewards
-                        </span>
-                      </div>
-                      <CustomPageBlocksManager
-                        blocks={rewardsConfig.blocks || []}
-                        onChange={(newBlocks) => setRewardsConfig({ ...rewardsConfig, blocks: newBlocks })}
-                        label="Khối bổ sung cho HC Rewards"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {renderMode === 'blocks' && (
-                  <>
-                    <CustomPageBlocksManager
-                      blocks={rewardsConfig.blocks || []}
-                      onChange={(newBlocks) => setRewardsConfig({ ...rewardsConfig, blocks: newBlocks })}
-                      label="Khối nội dung độc lập cho HC Rewards"
-                    />
-                    <details className="border border-gray-200 bg-white p-3 rounded-xs text-xs space-y-3">
-                      <summary className="font-bold cursor-pointer text-gray-700 hover:text-[#e60049]">
-                        ⚙️ [CẤU HÌNH TIÊU CHUẨN] - Nhấn để mở rộng cấu hình tiêu đề và quyền lợi (ẩn trong chế độ Toàn khối)
-                      </summary>
-                      <div className="pt-3 border-t border-gray-100 space-y-3">
-                        {standardRewardsForm}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TAB 8: SOẠN TÀI LIỆU */}
-          {activeSubTab === 'soan' && (() => {
-            const renderMode: UtilityPageRenderMode = soanConfig.render_mode || 'legacy';
-            const standardSoanForm = (
-              <>
-                <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Tiêu đề trang (H1)
-                    </label>
-                    <input
-                      type="text"
-                      value={soanConfig.title}
-                      onChange={(e) => setSoanConfig({ ...soanConfig, title: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Mô tả tóm tắt
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={soanConfig.description}
-                      onChange={(e) => setSoanConfig({ ...soanConfig, description: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-black text-gray-800 uppercase tracking-wide">
-                      Danh sách cam kết chất lượng ({soanConfig.commitments.length})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const newC: SoanTaiLieuCommitmentItem = {
-                          id: 'c_' + Date.now(),
-                          title: 'Cam kết mới',
-                          desc: '',
-                        };
-                        setSoanConfig({ ...soanConfig, commitments: [...soanConfig.commitments, newC] });
-                      }}
-                      className="px-3 py-1 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-xs"
-                    >
-                      + Thêm cam kết
-                    </button>
-                  </div>
-
-                  {soanConfig.commitments.map((c, idx) => (
-                    <div key={c.id || idx} className="bg-white border border-gray-200 p-3 rounded-xs shadow-xs space-y-2">
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <span className="text-[11px] font-bold text-[#e60049]">Cam kết #{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSoanConfig({
-                              ...soanConfig,
-                              commitments: soanConfig.commitments.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Tiêu đề cam kết</label>
-                        <input
-                          type="text"
-                          value={c.title}
-                          onChange={(e) => {
-                            const updated = [...soanConfig.commitments];
-                            updated[idx] = { ...updated[idx], title: e.target.value };
-                            setSoanConfig({ ...soanConfig, commitments: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Mô tả cam kết</label>
-                        <textarea
-                          rows={2}
-                          value={c.desc}
-                          onChange={(e) => {
-                            const updated = [...soanConfig.commitments];
-                            updated[idx] = { ...updated[idx], desc: e.target.value };
-                            setSoanConfig({ ...soanConfig, commitments: updated });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            );
-
-            return (
-              <div className="space-y-4">
-                <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-                  <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-                    [SOẠN TÀI LIỆU THEO YÊU CẦU] - Quản lý dịch vụ biên soạn đề thi, cam kết chất lượng và biểu mẫu liên hệ (/soan-tai-lieu)
-                  </div>
-                </div>
-
-                <RenderModeSelector
-                  value={renderMode}
-                  onChange={(newMode) => setSoanConfig({ ...soanConfig, render_mode: newMode })}
-                  pageName="Soạn tài liệu theo yêu cầu"
-                />
-
-                {renderMode === 'legacy' && standardSoanForm}
-
-                {renderMode === 'hybrid' && (
-                  <>
-                    {standardSoanForm}
-                    <div className="pt-2">
-                      <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs mb-3">
-                        <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                          [KHỐI TÙY BIẾN BỔ SUNG] - Quản lý các khối động hiển thị bên dưới nội dung Soạn tài liệu
-                        </span>
-                      </div>
-                      <CustomPageBlocksManager
-                        blocks={soanConfig.blocks || []}
-                        onChange={(newBlocks) => setSoanConfig({ ...soanConfig, blocks: newBlocks })}
-                        label="Khối bổ sung cho Soạn tài liệu"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {renderMode === 'blocks' && (
-                  <>
-                    <CustomPageBlocksManager
-                      blocks={soanConfig.blocks || []}
-                      onChange={(newBlocks) => setSoanConfig({ ...soanConfig, blocks: newBlocks })}
-                      label="Khối nội dung độc lập cho Soạn tài liệu"
-                    />
-                    <details className="border border-gray-200 bg-white p-3 rounded-xs text-xs space-y-3">
-                      <summary className="font-bold cursor-pointer text-gray-700 hover:text-[#e60049]">
-                        ⚙️ [CẤU HÌNH TIÊU CHUẨN] - Nhấn để mở rộng cấu hình tiêu đề và cam kết (ẩn trong chế độ Toàn khối)
-                      </summary>
-                      <div className="pt-3 border-t border-gray-100 space-y-3">
-                        {standardSoanForm}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TAB 9: ỦNG HỘ TÁC GIẢ (DONATE) */}
-          {activeSubTab === 'donate' && (() => {
-            const renderMode: UtilityPageRenderMode = donateConfig.render_mode || 'legacy';
-            const standardDonateForm = (
-              <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Tiêu đề trang (H1)</label>
-                  <input
-                    type="text"
-                    value={donateConfig.title}
-                    onChange={(e) => setDonateConfig({ ...donateConfig, title: e.target.value })}
-                    className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Lời cảm ơn / Thông điệp</label>
-                  <textarea
-                    rows={3}
-                    value={donateConfig.message}
-                    onChange={(e) => setDonateConfig({ ...donateConfig, message: e.target.value })}
-                    className="w-full text-xs border border-gray-300 rounded-xs px-3 py-2 outline-none focus:border-[#e60049]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Tên Ngân hàng</label>
-                    <input
-                      type="text"
-                      value={donateConfig.bank_name}
-                      onChange={(e) => setDonateConfig({ ...donateConfig, bank_name: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1.5 outline-none focus:border-[#e60049]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Số tài khoản</label>
-                    <input
-                      type="text"
-                      value={donateConfig.account_number}
-                      onChange={(e) => setDonateConfig({ ...donateConfig, account_number: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1.5 outline-none font-mono focus:border-[#e60049]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-gray-500 mb-0.5">Tên Chủ tài khoản</label>
-                    <input
-                      type="text"
-                      value={donateConfig.account_holder}
-                      onChange={(e) => setDonateConfig({ ...donateConfig, account_holder: e.target.value })}
-                      className="w-full text-xs border border-gray-300 rounded-xs px-2 py-1.5 outline-none uppercase font-bold focus:border-[#e60049]"
-                    />
-                  </div>
-                </div>
-              </div>
-            );
-
-            return (
-              <div className="space-y-4">
-                <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-                  <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-                    [ỦNG HỘ TÁC GIẢ] - Cấu hình thông tin tài khoản ngân hàng, thông điệp tri ân và mã VietQR (/donate)
-                  </div>
-                </div>
-
-                <RenderModeSelector
-                  value={renderMode}
-                  onChange={(newMode) => setDonateConfig({ ...donateConfig, render_mode: newMode })}
-                  pageName="Ủng hộ tác giả"
-                />
-
-                {renderMode === 'legacy' && standardDonateForm}
-
-                {renderMode === 'hybrid' && (
-                  <>
-                    {standardDonateForm}
-                    <div className="pt-2">
-                      <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs mb-3">
-                        <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                          [KHỐI TÙY BIẾN BỔ SUNG] - Quản lý các khối động hiển thị bên dưới thông tin Ủng hộ
-                        </span>
-                      </div>
-                      <CustomPageBlocksManager
-                        blocks={donateConfig.blocks || []}
-                        onChange={(newBlocks) => setDonateConfig({ ...donateConfig, blocks: newBlocks })}
-                        label="Khối bổ sung cho Ủng hộ tác giả"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {renderMode === 'blocks' && (
-                  <>
-                    <CustomPageBlocksManager
-                      blocks={donateConfig.blocks || []}
-                      onChange={(newBlocks) => setDonateConfig({ ...donateConfig, blocks: newBlocks })}
-                      label="Khối nội dung độc lập cho Ủng hộ tác giả"
-                    />
-                    <details className="border border-gray-200 bg-white p-3 rounded-xs text-xs space-y-3">
-                      <summary className="font-bold cursor-pointer text-gray-700 hover:text-[#e60049]">
-                        ⚙️ [CẤU HÌNH TIÊU CHUẨN] - Nhấn để mở rộng cấu hình tiêu đề và tài khoản (ẩn trong chế độ Toàn khối)
-                      </summary>
-                      <div className="pt-3 border-t border-gray-100 space-y-3">
-                        {standardDonateForm}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TAB 10: TRANG TÙY BIẾN THEO KHỐI (CUSTOM PAGES BUILDER) */}
-          {activeSubTab === 'custom_pages' && (
-            <div className="space-y-4">
-              <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-3 rounded-xs">
-                <div className="text-xs font-black text-[#e60049] uppercase tracking-wide">
-                  [TRANG TÙY BIẾN THEO KHỐI] - Quản lý các trang nội dung độc lập với slug riêng và kiến trúc khối linh hoạt
-                </div>
-              </div>
-
-              {/* THANH CHỌN VÀ THÊM TRANG TÙY BIẾN */}
-              <div className="bg-white border border-gray-200 p-3 rounded-xs shadow-xs space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-gray-700 uppercase">
-                    Danh sách các trang tùy biến ({customPagesConfig.pages.length})
-                  </span>
+                ) : (
                   <button
                     type="button"
-                    onClick={handleAddNewCustomPage}
-                    className="px-3 py-1 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-xs"
+                    onClick={() => setConfirmDeleteId(currentExistingPage.id)}
+                    className="px-2.5 py-1 text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-sm cursor-pointer"
                   >
-                    + Thêm trang mới
+                    Xóa trang này
                   </button>
-                </div>
+                )}
+              </div>
+            )}
+          </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {customPagesConfig.pages.map((page, idx) => (
-                    <button
-                      key={page.id || idx}
-                      type="button"
-                      onClick={() => setSelectedPageIndex(idx)}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-xs transition whitespace-nowrap border flex items-center gap-1.5 ${selectedPageIndex === idx
-                          ? 'bg-[#e60049] text-white border-[#e60049]'
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200'
-                        }`}
-                    >
-                      <span>{page.title}</span>
-                      <span
-                        className={`text-[9px] px-1 py-0.2 rounded-xs ${page.is_active ? 'bg-emerald-600 text-white' : 'bg-gray-400 text-white'
-                          }`}
-                      >
-                        {page.is_active ? 'Bật' : 'Ẩn'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+          {/* THÔNG TIN METADATA ĐỒNG NHẤT */}
+          <div className="bg-gray-50 border border-gray-200 p-3.5 rounded-sm space-y-3">
+            <div className="text-[11px] font-black text-gray-800 uppercase">
+              [THÔNG TIN CẤU HÌNH TRANG] - Tiêu đề hiển thị, đường dẫn slug công khai và trạng thái
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Tiêu đề trang (H1) <span className="text-[#e60049]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={activeDraft.title}
+                  onChange={(e) => {
+                    const nextTitle = e.target.value;
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      title: nextTitle,
+                      slug:
+                        activeTabId === 'create_new' && !slugEditedInCreate
+                          ? toAsciiSlug(nextTitle)
+                          : prev.slug,
+                    }));
+                  }}
+                  className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049]"
+                  placeholder="Ví dụ: Chính sách bảo mật"
+                />
               </div>
 
-              {selectedCustomPage && (
-                <div className="space-y-4">
-                  {/* CẤU HÌNH THÔNG TIN TRANG CHỌN */}
-                  <div className="bg-white border border-gray-200 p-4 rounded-xs shadow-xs space-y-3">
-                    <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                      <div className="text-xs font-black text-[#e60049] uppercase">
-                        [THÔNG TIN TRANG: {selectedCustomPage.title}]
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCustomPage(selectedPageIndex)}
-                        className="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 hover:bg-red-100 rounded-xs font-bold"
-                      >
-                        Xóa trang này
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                          Tiêu đề trang (H1)
-                        </label>
-                        <input
-                          type="text"
-                          value={selectedCustomPage.title}
-                          onChange={(e) => {
-                            const updatedPages = [...customPagesConfig.pages];
-                            updatedPages[selectedPageIndex] = {
-                              ...selectedCustomPage,
-                              title: e.target.value,
-                            };
-                            setCustomPagesConfig({ pages: updatedPages });
-                          }}
-                          className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                          URL Slug (Đường dẫn: /&lt;slug&gt;)
-                        </label>
-                        <div className="flex items-center border border-gray-300 rounded-xs overflow-hidden focus-within:border-[#e60049]">
-                          <span className="bg-gray-100 px-2.5 py-1.5 text-xs text-gray-500 font-mono font-bold">
-                            /
-                          </span>
-                          <input
-                            type="text"
-                            value={selectedCustomPage.slug}
-                            onChange={(e) => {
-                              const safeSlug = e.target.value
-                                .toLowerCase()
-                                .replace(/^\/+/, '')
-                                .replace(/[^a-z0-9-_]/g, '-');
-                              const updatedPages = [...customPagesConfig.pages];
-                              updatedPages[selectedPageIndex] = {
-                                ...selectedCustomPage,
-                                slug: safeSlug,
-                              };
-                              setCustomPagesConfig({ pages: updatedPages });
-                            }}
-                            className="w-full text-xs px-2 py-1.5 outline-none font-mono"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                        Mô tả tóm tắt (SEO Meta Description)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={selectedCustomPage.meta_description || ''}
-                        onChange={(e) => {
-                          const updatedPages = [...customPagesConfig.pages];
-                          updatedPages[selectedPageIndex] = {
-                            ...selectedCustomPage,
-                            meta_description: e.target.value,
-                          };
-                          setCustomPagesConfig({ pages: updatedPages });
-                        }}
-                        className="w-full text-xs border border-gray-300 rounded-xs px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="checkbox"
-                        id="page_is_active"
-                        checked={selectedCustomPage.is_active}
-                        onChange={(e) => {
-                          const updatedPages = [...customPagesConfig.pages];
-                          updatedPages[selectedPageIndex] = {
-                            ...selectedCustomPage,
-                            is_active: e.target.checked,
-                          };
-                          setCustomPagesConfig({ pages: updatedPages });
-                        }}
-                        className="w-4 h-4 accent-[#e60049] rounded-xs"
-                      />
-                      <label htmlFor="page_is_active" className="text-xs font-bold text-gray-700 cursor-pointer">
-                        Công khai trang này trên website (/{selectedCustomPage.slug})
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* QUẢN LÝ CÁC KHỐI NỘI DUNG (CUSTOM PAGE BLOCKS MANAGER) */}
-                  <div className="space-y-3">
-                    <div className="bg-[#fdf2f4] border-l-4 border-[#e60049] p-2.5 rounded-xs">
-                      <span className="text-[11px] font-black text-[#e60049] uppercase tracking-wide">
-                        [QUẢN LÝ KHỐI NỘI DUNG] - Tùy chỉnh danh sách các khối hiển thị cho trang này (Hỗ trợ 7 loại khối: Chỉ tải ảnh, Banner Hero, Văn bản, Lưới thẻ, FAQ Accordion, CTA Box, và Khối HTML Tùy biến)
-                      </span>
-                    </div>
-                    <CustomPageBlocksManager
-                      blocks={selectedCustomPage.blocks || []}
-                      onChange={(newBlocks) => {
-                        const updatedPages = [...customPagesConfig.pages];
-                        updatedPages[selectedPageIndex] = {
-                          ...selectedCustomPage,
-                          blocks: newBlocks,
-                        };
-                        setCustomPagesConfig({ pages: updatedPages });
-                      }}
-                      label={`Khối nội dung trang: ${selectedCustomPage.title}`}
-                    />
-                  </div>
-                </div>
-              )}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  URL Slug công khai (/{activeDraft.slug || 'duong-dan'}) <span className="text-[#e60049]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={activeDraft.slug}
+                  onChange={(e) => {
+                    if (activeTabId === 'create_new') {
+                      setSlugEditedInCreate(true);
+                    }
+                    const clean = e.target.value
+                      .toLowerCase()
+                      .replace(/[^a-z0-9-]+/g, '-');
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      slug: clean,
+                    }));
+                  }}
+                  onBlur={() => {
+                    const normalized = normalizeStrictSlugInput(activeDraft.slug);
+                    if (normalized !== activeDraft.slug) {
+                      updateCurrentDraft((prev) => ({
+                        ...prev,
+                        slug: normalized,
+                      }));
+                    }
+                  }}
+                  className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049] font-mono"
+                  placeholder="chinh-sach-bao-mat"
+                />
+                {activeDraft.slug && (
+                  <p
+                    className={`text-[10px] mt-1 font-mono ${
+                      STRICT_SLUG_REGEX.test(activeDraft.slug)
+                        ? 'text-gray-500'
+                        : 'text-red-600 font-bold'
+                    }`}
+                  >
+                    {STRICT_SLUG_REGEX.test(activeDraft.slug)
+                      ? `Đường dẫn: /${activeDraft.slug} hoặc /p/${activeDraft.slug}`
+                      : 'Slug không hợp lệ: không được bắt đầu/kết thúc bằng dấu "-" hoặc chứa "--" liên tiếp.'}
+                  </p>
+                )}
+              </div>
             </div>
-          )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Slug phụ / Aliases (tùy chọn, cách nhau dấu phẩy)
+                </label>
+                <input
+                  type="text"
+                  value={activeAliasesText}
+                  onChange={(e) => handleAliasesChange(e.target.value)}
+                  className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049] font-mono"
+                  placeholder="Để trống hoặc nhập các slug phụ, ví dụ: chinh-sach-bao-mat"
+                />
+                {activeAliasesText.trim() &&
+                  activeAliasesText
+                    .split(',')
+                    .some(
+                      (token) =>
+                        token.trim().length > 0 &&
+                        !STRICT_SLUG_REGEX.test(normalizeStrictSlugInput(token))
+                    ) && (
+                    <p className="text-[10px] mt-1 font-mono text-red-600 font-bold">
+                      Slug phụ không hợp lệ: chỉ cho phép chữ thường (a-z), số (0-9) và dấu "-" ở giữa.
+                    </p>
+                  )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Thứ tự hiển thị
+                </label>
+                <input
+                  type="number"
+                  value={activeDraft.sort_order ?? 0}
+                  onChange={(e) => {
+                    const num = Number(e.target.value);
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      sort_order: Number.isFinite(num) ? Math.round(num) : 0,
+                    }));
+                  }}
+                  className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                Mô tả tóm tắt / SEO Meta Description
+              </label>
+              <textarea
+                rows={2}
+                value={activeDraft.meta_description || ''}
+                onChange={(e) =>
+                  updateCurrentDraft((prev) => ({
+                    ...prev,
+                    meta_description: e.target.value,
+                  }))
+                }
+                className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049]"
+                placeholder="Mô tả ngắn gọn nội dung của trang..."
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={activeDraft.is_active !== false}
+                  onChange={(e) =>
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      is_active: e.target.checked,
+                    }))
+                  }
+                  className="w-4 h-4 accent-[#e60049] rounded-sm"
+                />
+                <span>Công khai trang (Cho phép khách truy cập qua đường dẫn công khai)</span>
+              </label>
+            </div>
+          </div>
+
+          {/* TRÌNH QUẢN LÝ KHỐI ĐỘNG THỐNG NHẤT */}
+          <CustomPageBlocksManager
+            blocks={activeDraft.blocks || []}
+            onChange={(nextBlocks) =>
+              updateCurrentDraft((prev) => ({
+                ...prev,
+                blocks: nextBlocks,
+              }))
+            }
+            folder="custom_pages"
+          />
         </div>
 
-        {/* CỘT PHẢI: KHUNG LIVE PREVIEW TRỰC QUAN (KHI SHOWPREVIEW = TRUE) */}
-        {showPreview && (
-          <div className="lg:col-span-6">
-            <div className="sticky top-4 border border-gray-300 rounded-xs bg-gray-100 overflow-hidden shadow-sm">
-              {/* THANH ĐIỀU KHIỂN VIEWPORT XEM TRƯỚC */}
-              <div className="bg-gray-800 text-white px-3 py-2 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span className="font-bold uppercase tracking-wider text-[11px]">
-                    Live Preview: {activeSubTab.toUpperCase()}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    title="Chế độ Desktop (100%)"
-                    onClick={() => setPreviewViewport('desktop')}
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded-xs transition ${previewViewport === 'desktop' ? 'bg-[#e60049] text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
-                      }`}
-                  >
-                    Desktop
-                  </button>
-                  <button
-                    type="button"
-                    title="Chế độ Tablet (768px)"
-                    onClick={() => setPreviewViewport('tablet')}
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded-xs transition ${previewViewport === 'tablet' ? 'bg-[#e60049] text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
-                      }`}
-                  >
-                    Tablet
-                  </button>
-                  <button
-                    type="button"
-                    title="Chế độ Mobile (375px)"
-                    onClick={() => setPreviewViewport('mobile')}
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded-xs transition ${previewViewport === 'mobile' ? 'bg-[#e60049] text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
-                      }`}
-                  >
-                    Mobile
-                  </button>
-                </div>
-              </div>
-
-              {/* KHUNG MÔ PHỎNG NỘI DUNG VIEWPORT */}
-              <div className="p-3 bg-gray-200/70 overflow-x-auto flex justify-center">
-                <div
-                  className={`bg-white border border-gray-300 rounded-xs shadow-md transition-all duration-300 max-h-[calc(100vh-160px)] overflow-y-auto ${previewViewport === 'desktop'
-                      ? 'w-full'
-                      : previewViewport === 'tablet'
-                        ? 'w-[768px]'
-                        : 'w-[375px]'
-                    }`}
-                >
-                  {renderLivePreviewContent()}
-                </div>
-              </div>
-
-              {/* THANH TRẠNG THÁI CUỐI KHUNG PREVIEW */}
-              <div className="bg-gray-100 border-t border-gray-300 px-3 py-1.5 text-[10px] text-gray-500 flex items-center justify-between">
-                <span>Trực tiếp từ biểu mẫu (Không cần lưu trước)</span>
-                <span className="font-mono text-gray-400">
-                  {previewViewport === 'desktop'
-                    ? '100% Full Width'
-                    : previewViewport === 'tablet'
-                      ? '768px (iPad)'
-                      : '375px (iPhone)'}
+        {/* CỘT PHẢI: LIVE PREVIEW TRỰC TIẾP */}
+        {showLivePreview && (
+          <div className="bg-gray-100 border border-gray-300 rounded-sm flex flex-col overflow-hidden sticky top-4 max-h-[85vh]">
+            <div className="bg-gray-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide">
+                  [LIVE PREVIEW] - Xem trước giao diện hiển thị thực tế
                 </span>
+              </div>
+
+              <div className="flex items-center gap-1 bg-gray-800 p-0.5 rounded-sm">
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport('desktop')}
+                  className={`px-2 py-0.5 text-[10px] font-bold rounded-sm transition cursor-pointer ${
+                    previewViewport === 'desktop'
+                      ? 'bg-[#e60049] text-white'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  Desktop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport('tablet')}
+                  className={`px-2 py-0.5 text-[10px] font-bold rounded-sm transition cursor-pointer ${
+                    previewViewport === 'tablet'
+                      ? 'bg-[#e60049] text-white'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  Tablet (768px)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport('mobile')}
+                  className={`px-2 py-0.5 text-[10px] font-bold rounded-sm transition cursor-pointer ${
+                    previewViewport === 'mobile'
+                      ? 'bg-[#e60049] text-white'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  Mobile (375px)
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 bg-gray-200/70 flex justify-center items-start">
+              <div
+                className="bg-white border border-gray-200 transition-all duration-300 overflow-x-hidden min-h-[420px]"
+                style={{
+                  width:
+                    previewViewport === 'desktop'
+                      ? '100%'
+                      : previewViewport === 'tablet'
+                        ? '768px'
+                        : '375px',
+                  maxWidth: '100%',
+                }}
+              >
+                <CustomPageRenderer page={activeDraft} />
               </div>
             </div>
           </div>
