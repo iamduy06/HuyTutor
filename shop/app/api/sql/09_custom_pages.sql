@@ -559,7 +559,7 @@ BEGIN
     END LOOP;
   END IF;
 
-  INSERT INTO public.site_configs (key, value, description, updated_at)
+  INSERT INTO public.site_configs (key, value, updated_at)
   VALUES (
     'utility_pages_migrated_v1',
     jsonb_build_object(
@@ -568,12 +568,10 @@ BEGIN
       'source', 'sql_migration',
       'storage', 'custom_pages_table'
     ),
-    'Đánh dấu đã chuyển đổi dữ liệu utility/policy pages sang bảng public.custom_pages',
     NOW()
   )
   ON CONFLICT (key) DO UPDATE SET
     value = EXCLUDED.value,
-    description = EXCLUDED.description,
     updated_at = NOW();
 END $$;
 
