@@ -171,12 +171,12 @@ export const TopBannerBlock: React.FC<{ config?: HomepageTopBannerConfig | null 
         )}
         <SmartLink
           to={config.link_url}
-          className="block w-full overflow-hidden rounded-2xl shadow-sm hover:opacity-95 transition"
+          className="block w-full hover:opacity-95 transition"
         >
           <img
             src={imageUrl}
             alt={config.header_label || config.title || 'Banner'}
-            className="w-full h-auto object-contain rounded-2xl block"
+            className="w-full h-auto object-contain block"
           />
         </SmartLink>
       </section>
@@ -470,12 +470,12 @@ export const BottomBannerBlock: React.FC<{
       <section className="max-w-[1100px] mx-auto px-4">
         <SmartLink
           to={config.link_url}
-          className="block w-full overflow-hidden rounded-2xl shadow-sm hover:opacity-95 transition"
+          className="block w-full hover:opacity-95 transition"
         >
           <img
             src={imageUrl}
             alt={config.title || 'Bottom Banner'}
-            className="w-full h-auto object-contain rounded-2xl block"
+            className="w-full h-auto object-contain block"
           />
         </SmartLink>
       </section>
