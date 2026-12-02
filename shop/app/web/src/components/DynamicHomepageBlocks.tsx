@@ -267,7 +267,7 @@ export const CategoriesGridBlock: React.FC<{
       {config.title && (
         <h2 className="text-[#e60049] font-bold text-sm sm:text-base mb-4">{config.title}</h2>
       )}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
+      <div className="flex flex-wrap justify-center gap-3 sm:gap-4">
         {activeItems.map((cat) => {
           const matchedProd = findMatchedProduct(allProducts, {
             productId: (cat as any).product_id,
@@ -281,7 +281,7 @@ export const CategoriesGridBlock: React.FC<{
             <SmartLink
               key={cat.id}
               to={cat.to || cat.category_slug}
-              className="group text-center flex flex-col items-center"
+              className="group text-center flex flex-col items-center shrink-0 w-[calc((100%_-_0.75rem_-_1px)/2)] sm:w-[calc((100%_-_2rem_-_1px)/3)] md:w-[calc((100%_-_3rem_-_1px)/4)] lg:w-[calc((100%_-_5rem_-_1px)/6)]"
             >
               {/* 100% hiển thị hình ảnh từ R2, tự động fallback sang Thumbnail nếu chưa có ảnh riêng */}
               {imageUrl ? (
