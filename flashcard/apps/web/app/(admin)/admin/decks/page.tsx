@@ -44,7 +44,10 @@ async function fetchAdminDecks(page: number, limit: number): Promise<{ decks: De
     limit: String(limit),
   });
   const res = await fetch(`/api/admin/decks?${params.toString()}`);
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(parseApiErrorMessage(data, `Không thể tải danh sách Flashcard (HTTP ${res.status})`));
+  }
   return {
     decks: data.decks ?? [],
     pagination: data.pagination,
@@ -53,13 +56,19 @@ async function fetchAdminDecks(page: number, limit: number): Promise<{ decks: De
 
 async function fetchDeckGroups(): Promise<DeckGroup[]> {
   const res = await fetch("/api/admin/deck-groups");
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(parseApiErrorMessage(data, `Không thể tải nhóm bộ đề (HTTP ${res.status})`));
+  }
   return data.groups ?? [];
 }
 
 async function fetchDeckDetail(deckId: string): Promise<DeckDetail> {
   const res  = await fetch(`/api/admin/decks/${deckId}`);
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(parseApiErrorMessage(data, `Không thể tải chi tiết Flashcard (HTTP ${res.status})`));
+  }
   return { deck: data.deck, tabs: data.tabs ?? [], cards: data.cards ?? [] };
 }
 
@@ -77,7 +86,7 @@ export default function AdminDecksPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  const { data: deckData, isLoading, isFetching } = useQuery({
+  const { data: deckData, isLoading, isFetching, isError, error: deckListError, refetch } = useQuery({
     queryKey: ["admin-decks", page, pageSize],
     queryFn: () => fetchAdminDecks(page, pageSize),
     placeholderData: (prev) => prev,
@@ -89,8 +98,10 @@ export default function AdminDecksPage() {
     queryKey: ["admin-deck-groups"], queryFn: fetchDeckGroups,
   });
 
-  const [expandedDeck, setExpandedDeck] = useState<string | null>(null);
-  const [deckDetail,   setDeckDetail]   = useState<Record<string, DeckDetail>>({});
+  const [expandedDeck,  setExpandedDeck]  = useState<string | null>(null);
+  const [deckDetail,    setDeckDetail]    = useState<Record<string, DeckDetail>>({});
+  const [detailLoading, setDetailLoading] = useState<Record<string, boolean>>({});
+  const [detailError,   setDetailError]   = useState<Record<string, string | null>>({});
 
   // ── Dialogs ──
   const [showDeckDlg,     setShowDeckDlg]     = useState(false);
@@ -134,14 +145,24 @@ export default function AdminDecksPage() {
 
   // ── Load deck detail ──────────────────────────────────────────────────────
   async function loadDetail(deckId: string) {
-    const detail = await fetchDeckDetail(deckId);
-    setDeckDetail((prev: Record<string, DeckDetail>) => ({ ...prev, [deckId]: detail }));
+    setDetailLoading((prev) => ({ ...prev, [deckId]: true }));
+    setDetailError((prev) => ({ ...prev, [deckId]: null }));
+    try {
+      const detail = await fetchDeckDetail(deckId);
+      setDeckDetail((prev: Record<string, DeckDetail>) => ({ ...prev, [deckId]: detail }));
+    } catch (e: any) {
+      const message = getClientErrorMessage(e, "Không thể tải chi tiết Flashcard");
+      setDetailError((prev) => ({ ...prev, [deckId]: message }));
+      toast({ title: message, variant: "destructive" });
+    } finally {
+      setDetailLoading((prev) => ({ ...prev, [deckId]: false }));
+    }
   }
 
   function toggleExpand(deckId: string) {
     if (expandedDeck === deckId) { setExpandedDeck(null); return; }
     setExpandedDeck(deckId);
-    if (!deckDetail[deckId]) loadDetail(deckId);
+    if (!deckDetail[deckId] || detailError[deckId]) loadDetail(deckId);
   }
 
   // ── Deck CRUD ─────────────────────────────────────────────────────────────
@@ -166,7 +187,11 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: () => {
+      const updatedId = editingDeck?.id;
       qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      if (updatedId && deckDetail[updatedId]) {
+        loadDetail(updatedId);
+      }
       setShowDeckDlg(false); setEditingDeck(null);
       toast({ title: editingDeck ? "Cập nhật Flashcard thành công" : "Tạo Flashcard thành công" });
     },
@@ -197,7 +222,9 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: (_: unknown, deckId: string) => {
-      loadDetail(deckId); setShowTabDlg(null);
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      setShowTabDlg(null);
       toast({ title: "Đã thêm tab mới" });
     },
     onError: (e: any) => toast({ title: getClientErrorMessage(e, "Thêm tab mới thất bại"), variant: "destructive" }),
@@ -215,7 +242,9 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: (_: unknown, { deckId }) => {
-      loadDetail(deckId); setShowEditTabDlg(null);
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      setShowEditTabDlg(null);
       toast({ title: "Đã cập nhật tab" });
     },
     onError: (e: any) => toast({ title: getClientErrorMessage(e, "Cập nhật tab thất bại"), variant: "destructive" }),
@@ -230,7 +259,9 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: (_: unknown, { deckId }) => {
-      loadDetail(deckId); toast({ title: "Đã xóa tab" });
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      toast({ title: "Đã xóa tab" });
     },
     onError: (e: any) => toast({ title: getClientErrorMessage(e, "Xóa tab thất bại"), variant: "destructive" }),
   });
@@ -256,7 +287,9 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: (_: unknown, { deckId }) => {
-      loadDetail(deckId); setShowWordDlg(null); setEditingWord(null);
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      setShowWordDlg(null); setEditingWord(null);
       toast({ title: "Đã lưu từ vựng" });
     },
     onError: (e: any) => toast({ title: getClientErrorMessage(e, "Lưu từ vựng thất bại"), variant: "destructive" }),
@@ -271,7 +304,9 @@ export default function AdminDecksPage() {
       }
     },
     onSuccess: (_: unknown, { deckId }) => {
-      loadDetail(deckId); toast({ title: "Đã xóa từ vựng" });
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+      toast({ title: "Đã xóa từ vựng" });
     },
     onError: (e: any) => toast({ title: getClientErrorMessage(e, "Xóa từ vựng thất bại"), variant: "destructive" }),
   });
@@ -283,17 +318,23 @@ export default function AdminDecksPage() {
     try { parsed = JSON.parse(await wordJsonFile.text()); }
     catch { toast({ title: "JSON không hợp lệ", variant: "destructive" }); return; }
 
-    const words = Array.isArray(parsed) ? parsed : [parsed];
-    const res = await fetch(`/api/admin/decks/${deckId}/tabs/${tabIndex}/words/bulk`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ words }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      toast({ title: `✅ Import ${words.length} từ thành công!` });
-      loadDetail(deckId); setWordJsonFile(null); setWordJsonTarget(null);
-    } else {
-      toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
+    try {
+      const words = Array.isArray(parsed) ? parsed : [parsed];
+      const res = await fetch(`/api/admin/decks/${deckId}/tabs/${tabIndex}/words/bulk`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ words }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast({ title: `✅ Import ${words.length} từ thành công!` });
+        loadDetail(deckId);
+        qc.invalidateQueries({ queryKey: ["admin-decks"] });
+        setWordJsonFile(null); setWordJsonTarget(null);
+      } else {
+        toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
+      }
+    } catch (e: any) {
+      toast({ title: getClientErrorMessage(e, "Import thất bại"), variant: "destructive" });
     }
   }
 
@@ -314,18 +355,25 @@ export default function AdminDecksPage() {
     try { parsed = JSON.parse(jsonStr); }
     catch { toast({ title: "JSON không hợp lệ — kiểm tra cú pháp", variant: "destructive" }); return; }
 
-    const res = await fetch(`/api/admin/decks/${deckId}/tabs`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(parsed),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      toast({ title: `✅ Import ${data.tabsAdded} tab(s), ${data.totalWords} từ!` });
-      loadDetail(deckId);
-      setShowBulkTabsDlg(null);
-      setBulkTabsText(""); setBulkTabsFile(null);
-    } else {
-      toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
+    try {
+      const res = await fetch(`/api/admin/decks/${deckId}/tabs`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const tabsAdded = data.tabsAdded ?? 1;
+        const totalWords = data.totalWords ?? 0;
+        toast({ title: `✅ Import ${tabsAdded} tab(s), tổng ${totalWords} từ!` });
+        loadDetail(deckId);
+        qc.invalidateQueries({ queryKey: ["admin-decks"] });
+        setShowBulkTabsDlg(null);
+        setBulkTabsText(""); setBulkTabsFile(null);
+      } else {
+        toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
+      }
+    } catch (e: any) {
+      toast({ title: getClientErrorMessage(e, "Import thất bại"), variant: "destructive" });
     }
   }
 
@@ -416,6 +464,15 @@ export default function AdminDecksPage() {
 
       {isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-brand" /></div>
+      ) : isError ? (
+        <div className="bg-white rounded-2xl border-2 border-red-200 p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-600">
+            {getClientErrorMessage(deckListError, "Không thể tải danh sách Flashcard")}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Thử tải lại
+          </Button>
+        </div>
       ) : (
         <div className={`flex flex-col gap-4 transition-opacity duration-150 ${isFetching && !isLoading ? 'opacity-60' : ''}`}>
           {(decks as Deck[]).map((deck) => {
@@ -433,10 +490,10 @@ export default function AdminDecksPage() {
                       <span className="font-bold text-[#1a1a2e]">{deck.title}</span>
                       {deck.level && <span className="text-xs bg-brand-light text-brand px-2 py-0.5 rounded-full font-semibold">{deck.level}</span>}
                       <div className="flex gap-1">
-                        {(deck.access_level as any).public && <span className="text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold">🌐 PUBLIC</span>}
-                        {(deck.access_level as any).auth && <span className="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-bold">🔑 AUTH</span>}
-                        {(deck.access_level as any).paid && <span className="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-bold">💰 PAID</span>}
-                        {(deck.access_level as any).preview && <span className="text-[9px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-bold">👁️ PREVIEW</span>}
+                        {(deck.access_level as any)?.public && <span className="text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold">🌐 PUBLIC</span>}
+                        {(deck.access_level as any)?.auth && <span className="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-bold">🔑 AUTH</span>}
+                        {(deck.access_level as any)?.paid && <span className="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-bold">💰 PAID</span>}
+                        {(deck.access_level as any)?.preview && <span className="text-[9px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full font-bold">👁️ PREVIEW</span>}
                       </div>
                       <span className="text-xs text-muted-foreground">({(deck as any).word_count ?? 0} từ)</span>
                     </div>
@@ -461,7 +518,16 @@ export default function AdminDecksPage() {
                 {/* ── Expanded: tabs + words ── */}
                 {expanded && (
                   <div className="border-t-2 border-[#f0e0e7] p-4">
-                    {!detail ? (
+                    {detailLoading[deck.id] && !detail ? (
+                      <div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-brand" /></div>
+                    ) : detailError[deck.id] && !detail ? (
+                      <div className="text-center py-6 text-sm text-red-600 border-2 border-dashed border-red-200 rounded-xl space-y-2">
+                        <p>{detailError[deck.id]}</p>
+                        <Button size="sm" variant="outline" onClick={() => loadDetail(deck.id)}>
+                          Thử tải lại
+                        </Button>
+                      </div>
+                    ) : !detail ? (
                       <div className="flex justify-center py-4"><Loader2 className="w-6 h-6 animate-spin text-brand" /></div>
                     ) : (
                       <>
