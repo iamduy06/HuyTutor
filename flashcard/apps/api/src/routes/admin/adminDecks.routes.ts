@@ -72,9 +72,10 @@ async function persistTabs(
   return totalWords;
 }
 
-function mergeBulkTabs(current: Tab[], incoming: Tab[]): { merged: Tab[]; addedCount: number } {
+function mergeBulkTabs(current: Tab[], incoming: Tab[]): { merged: Tab[]; addedCount: number; lastTabIndex: number } {
   const merged: Tab[] = [...current];
   let addedCount = 0;
+  let lastTabIndex = merged.length - 1;
 
   incoming.forEach((rawTab, index) => {
     const cleanId = rawTab.id?.trim() || '';
@@ -84,12 +85,14 @@ function mergeBulkTabs(current: Tab[], incoming: Tab[]): { merged: Tab[]; addedC
     const tabId = cleanId || `tab-${Date.now()}-${index}`;
     const tabLabel = cleanLabel || cleanId;
     const vocab = Array.isArray(rawTab.vocabulary) ? rawTab.vocabulary : [];
-    const existing = cleanId ? merged.find(t => t.id === cleanId) : undefined;
+    const existingIndex = cleanId ? merged.findIndex(t => t.id === cleanId) : -1;
 
-    if (existing) {
+    if (existingIndex >= 0) {
+      const existing = merged[existingIndex];
       existing.label = tabLabel;
       existing.desc = rawTab.desc ?? existing.desc ?? '';
       existing.vocabulary = vocab;
+      lastTabIndex = existingIndex;
     } else {
       merged.push({
         id: tabId,
@@ -97,11 +100,12 @@ function mergeBulkTabs(current: Tab[], incoming: Tab[]): { merged: Tab[]; addedC
         desc: rawTab.desc || '',
         vocabulary: vocab,
       });
+      lastTabIndex = merged.length - 1;
     }
     addedCount++;
   });
 
-  return { merged, addedCount };
+  return { merged, addedCount, lastTabIndex };
 }
 
 // GET /admin/decks
@@ -335,7 +339,7 @@ router.post('/admin/decks/:id/tabs', validate({ params: idParamSchema, body: bul
       return res.status(400).json({ error: 'Không có tab nào trong JSON' });
     }
 
-    const { merged, addedCount } = mergeBulkTabs(current, incoming);
+    const { merged, addedCount, lastTabIndex } = mergeBulkTabs(current, incoming);
     if (addedCount === 0) {
       return res.status(400).json({ error: 'Mỗi tab cần có label hoặc id' });
     }
@@ -345,6 +349,7 @@ router.post('/admin/decks/:id/tabs', validate({ params: idParamSchema, body: bul
       success: true,
       count: merged.length,
       tabsAdded: addedCount,
+      tabIndex: lastTabIndex,
       totalTabs: merged.length,
       totalWords,
     });
@@ -352,7 +357,7 @@ router.post('/admin/decks/:id/tabs', validate({ params: idParamSchema, body: bul
 
   // Single tab JSON import with vocabulary field present
   if (Array.isArray(body.vocabulary)) {
-    const { merged, addedCount } = mergeBulkTabs(current, [body as Tab]);
+    const { merged, addedCount, lastTabIndex } = mergeBulkTabs(current, [body as Tab]);
     if (addedCount === 0) {
       return res.status(400).json({ error: 'Tab cần có label hoặc id' });
     }
@@ -360,7 +365,8 @@ router.post('/admin/decks/:id/tabs', validate({ params: idParamSchema, body: bul
     const totalWords = await persistTabs(supabase, id, rowId, merged, extraIds);
     return res.status(200).json({
       success: true,
-      tab: merged[merged.length - 1],
+      tab: merged[lastTabIndex],
+      tabIndex: lastTabIndex,
       tabsAdded: addedCount,
       totalTabs: merged.length,
       totalWords,
