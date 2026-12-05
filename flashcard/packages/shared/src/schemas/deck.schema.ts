@@ -36,14 +36,14 @@ export const updateDeckSchema = createDeckSchema.partial();
 
 export const vocabItemSchema = z.object({
   word: z.string().min(1, "Từ vựng không được để trống"),
-  phonetic: z.string().optional(),
+  phonetic: z.string().nullish(),
   meaning: z.string().min(1, "Nghĩa của từ không được để trống"),
-  type: z.string().optional(),
-  example: z.string().optional(),
-  translation: z.string().optional(),
-  synonyms: z.union([z.string(), z.array(z.string())]).optional(),
-  antonyms: z.union([z.string(), z.array(z.string())]).optional(),
-  cefr: z.string().optional(),
+  type: z.string().nullish(),
+  example: z.string().nullish(),
+  translation: z.string().nullish(),
+  synonyms: z.union([z.string(), z.array(z.string())]).nullish(),
+  antonyms: z.union([z.string(), z.array(z.string())]).nullish(),
+  cefr: z.string().nullish(),
 });
 
 export const tabSchema = z.object({
@@ -61,12 +61,16 @@ export const saveFlashcardContentSchema = z.object({
   ]),
 });
 
-export const singleTabInputSchema = z.object({
-  id: z.string().min(1, "tabId is required"),
-  label: z.string().min(1, "label is required"),
-  desc: z.string().optional().default(""),
-  vocabulary: z.array(vocabItemSchema).optional().default([]),
-});
+export const singleTabInputSchema = z
+  .object({
+    id: z.string().optional(),
+    label: z.string().optional(),
+    desc: z.string().optional(),
+    vocabulary: z.array(vocabItemSchema).optional(),
+  })
+  .refine((data) => Boolean(data.id?.trim() || data.label?.trim()), {
+    message: "tabId hoặc label là bắt buộc",
+  });
 
 export const bulkTabsInputSchema = z.union([
   z.array(tabSchema),
@@ -78,6 +82,7 @@ export const bulkTabsInputSchema = z.union([
 
 export const patchTabSchema = z.object({
   action: z.enum(["rename", "reorder"]).optional(),
+  id: z.string().optional(),
   label: z.string().optional(),
   desc: z.string().optional(),
   newOrder: z.array(z.string()).optional(),
