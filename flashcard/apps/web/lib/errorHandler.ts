@@ -24,9 +24,17 @@ export function parseApiErrorMessage(
     if (typeof data.error.message === "string" && data.error.message) {
       if (Array.isArray(data.error.details) && data.error.details.length > 0) {
         const detailsStr = data.error.details
-          .map((d: any) => d.message || (d.path ? `${d.path.join(".")}: ${d.message}` : JSON.stringify(d)))
+          .slice(0, 3)
+          .map((d: any) => {
+            const pathStr = Array.isArray(d?.path) && d.path.length > 0 ? d.path.join(".") : "";
+            if (pathStr && d?.message) return `${pathStr}: ${d.message}`;
+            if (d?.message) return d.message;
+            return JSON.stringify(d);
+          })
           .join("; ");
-        return `${data.error.message} (${detailsStr})`;
+        const extraCount = data.error.details.length - 3;
+        const suffix = extraCount > 0 ? `; ... (+${extraCount} lỗi khác)` : "";
+        return `${data.error.message} (${detailsStr}${suffix})`;
       }
       return data.error.message;
     }
@@ -35,6 +43,31 @@ export function parseApiErrorMessage(
     return data.message;
   }
   return fallback;
+}
+
+export async function parseHttpErrorResponse(
+  res: globalThis.Response,
+  fallback = "Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ."
+): Promise<string> {
+  const rawText = await res.text().catch(() => "");
+  if (rawText) {
+    try {
+      const parsed = JSON.parse(rawText);
+      return parseApiErrorMessage(parsed, `${fallback} (HTTP ${res.status})`);
+    } catch {
+      if (res.status === 413) {
+        return `Dữ liệu gửi lên vượt quá giới hạn kích thước của máy chủ (HTTP 413)`;
+      }
+      if (res.status === 504) {
+        return `Máy chủ xử lý quá thời gian cho phép (HTTP 504)`;
+      }
+      const plainText = rawText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (plainText) {
+        return `${fallback} (HTTP ${res.status}: ${plainText.slice(0, 180)})`;
+      }
+    }
+  }
+  return `${fallback} (HTTP ${res.status})`;
 }
 
 export function getClientErrorMessage(

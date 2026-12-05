@@ -26,7 +26,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
-import { downloadDeckTabsSampleJson } from "@/lib/import-utils";
+import {
+  downloadDeckTabsSampleJson,
+  uploadBulkTabsInBatches,
+  type BulkImportProgress,
+} from "@/lib/import-utils";
+import { Progress } from "@/components/ui/progress";
 import { PaginationControls } from "@/components/common/PaginationControls";
 import type { Deck, DeckGroup } from "@/types";
 
@@ -85,9 +90,11 @@ export default function GroupDecksPage() {
     group_id: "" as string
   });
 
-  const [bulkTabsText, setBulkTabsText] = useState("");
-  const [bulkTabsFile, setBulkTabsFile] = useState<File | null>(null);
-  const [bulkTabsMode, setBulkTabsMode] = useState<"file" | "paste">("file");
+  const [bulkTabsText,       setBulkTabsText]       = useState("");
+  const [bulkTabsFile,       setBulkTabsFile]       = useState<File | null>(null);
+  const [bulkTabsMode,       setBulkTabsMode]       = useState<"file" | "paste">("file");
+  const [bulkImporting,      setBulkImporting]      = useState(false);
+  const [bulkImportProgress, setBulkImportProgress] = useState<BulkImportProgress | null>(null);
 
   // ── Group CRUD ─────────────────────────────────────────────────────────────
   const saveGroup = useMutation({
@@ -188,6 +195,7 @@ export default function GroupDecksPage() {
   });
 
   async function handleBulkTabsImport(deckId: string) {
+    if (bulkImporting) return;
     let jsonStr = bulkTabsText.trim();
     if (bulkTabsMode === "file" && bulkTabsFile) {
       jsonStr = await bulkTabsFile.text();
@@ -195,21 +203,28 @@ export default function GroupDecksPage() {
     if (!jsonStr) {
       toast({ title: "Chưa có dữ liệu JSON", variant: "destructive" }); return;
     }
-    let parsed: any;
+    let parsed: unknown;
     try { parsed = JSON.parse(jsonStr); }
     catch { toast({ title: "JSON không hợp lệ", variant: "destructive" }); return; }
 
-    const res = await fetch(`/api/admin/decks/${deckId}/tabs`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(parsed),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      toast({ title: `✅ Import thành công ${data.tabsAdded} tab(s)` });
-      qc.invalidateQueries({ queryKey: ["admin-decks"] });
+    setBulkImporting(true);
+    setBulkImportProgress(null);
+    try {
+      const result = await uploadBulkTabsInBatches({
+        deckId,
+        parsed,
+        onProgress: (p) => setBulkImportProgress(p),
+      });
+      toast({ title: `✅ Import thành công ${result.tabsAdded} tab(s), tổng ${result.totalWords} từ!` });
       setShowBulkTabsDlg(null);
-    } else {
-      toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
+      setBulkTabsText("");
+      setBulkTabsFile(null);
+    } catch (e: any) {
+      toast({ title: getClientErrorMessage(e, "Import thất bại"), variant: "destructive" });
+    } finally {
+      setBulkImporting(false);
+      setBulkImportProgress(null);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
     }
   }
 
@@ -618,7 +633,18 @@ export default function GroupDecksPage() {
       </Dialog>
 
       {/* ════ Dialog: Import JSON ════ */}
-      <Dialog open={!!showBulkTabsDlg} onOpenChange={() => setShowBulkTabsDlg(null)}>
+      <Dialog
+        open={!!showBulkTabsDlg}
+        onOpenChange={(open) => {
+          if (bulkImporting && !open) return;
+          if (!open) {
+            setShowBulkTabsDlg(null);
+            setBulkTabsText("");
+            setBulkTabsFile(null);
+            setBulkImportProgress(null);
+          }
+        }}
+      >
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center justify-between gap-2 pr-6">
@@ -628,6 +654,7 @@ export default function GroupDecksPage() {
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs gap-1.5"
+                disabled={bulkImporting}
                 onClick={downloadDeckTabsSampleJson}
               >
                 <Download className="w-3.5 h-3.5" /> Tải JSON mẫu
@@ -636,18 +663,47 @@ export default function GroupDecksPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="flex gap-2">
-              <Button variant={bulkTabsMode === "file" ? "brand" : "outline"} className="flex-1" onClick={() => setBulkTabsMode("file")}>File</Button>
-              <Button variant={bulkTabsMode === "paste" ? "brand" : "outline"} className="flex-1" onClick={() => setBulkTabsMode("paste")}>Dán mã</Button>
+              <Button variant={bulkTabsMode === "file" ? "brand" : "outline"} className="flex-1" disabled={bulkImporting} onClick={() => setBulkTabsMode("file")}>File</Button>
+              <Button variant={bulkTabsMode === "paste" ? "brand" : "outline"} className="flex-1" disabled={bulkImporting} onClick={() => setBulkTabsMode("paste")}>Dán mã</Button>
             </div>
             {bulkTabsMode === "file" ? (
-              <Input type="file" accept=".json" onChange={e => setBulkTabsFile(e.target.files?.[0] ?? null)} />
+              <Input
+                type="file"
+                accept=".json"
+                disabled={bulkImporting}
+                onChange={e => {
+                  setBulkTabsFile(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
             ) : (
-              <Textarea value={bulkTabsText} onChange={e => setBulkTabsText(e.target.value)} placeholder="Dán JSON vào đây..." className="min-h-[200px]" />
+              <Textarea disabled={bulkImporting} value={bulkTabsText} onChange={e => setBulkTabsText(e.target.value)} placeholder="Dán JSON vào đây..." className="min-h-[200px]" />
+            )}
+            {bulkTabsMode === "file" && bulkTabsFile && (
+              <p className="text-xs font-medium text-brand">Đã chọn: {bulkTabsFile.name}</p>
+            )}
+            {bulkImporting && bulkImportProgress && (
+              <div className="bg-[#f8f9fa] rounded-xl p-3 border border-[#f0e0e7] space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#1a1a2e]">
+                  <span>
+                    Đang import gói {bulkImportProgress.currentBatch}/{bulkImportProgress.totalBatches} ({bulkImportProgress.processedTabs}/{bulkImportProgress.totalTabs} tab)
+                  </span>
+                  <span className="text-brand">{bulkImportProgress.percent}%</span>
+                </div>
+                <Progress value={bulkImportProgress.percent} className="h-2" />
+              </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowBulkTabsDlg(null)}>Hủy</Button>
-            <Button variant="brand" onClick={() => showBulkTabsDlg && handleBulkTabsImport(showBulkTabsDlg)}>Import</Button>
+            <Button variant="outline" disabled={bulkImporting} onClick={() => setShowBulkTabsDlg(null)}>Hủy</Button>
+            <Button
+              variant="brand"
+              disabled={bulkImporting || (bulkTabsMode === "file" ? !bulkTabsFile : !bulkTabsText.trim())}
+              onClick={() => showBulkTabsDlg && handleBulkTabsImport(showBulkTabsDlg)}
+            >
+              {bulkImporting && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+              {bulkImporting ? "Đang import..." : "Import"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

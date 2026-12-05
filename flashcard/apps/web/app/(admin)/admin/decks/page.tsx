@@ -18,7 +18,14 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
-import { downloadDeckTabsSampleJson } from "@/lib/import-utils";
+import {
+  downloadDeckTabsSampleJson,
+  uploadBulkTabsInBatches,
+  uploadWordsInBatches,
+  normalizeWordType,
+  type BulkImportProgress,
+} from "@/lib/import-utils";
+import { Progress } from "@/components/ui/progress";
 import { DECK_LEVELS } from "@/lib/constants";
 import { PaginationControls } from "@/components/common/PaginationControls";
 import type { PaginationMeta } from "@huytutor/shared";
@@ -138,11 +145,14 @@ export default function AdminDecksPage() {
   // Per-tab JSON: import words vào 1 tab cụ thể
   const [wordJsonFile,   setWordJsonFile]   = useState<File | null>(null);
   const [wordJsonTarget, setWordJsonTarget] = useState<{ deckId: string; tabIndex: number } | null>(null);
+  const [wordImporting,  setWordImporting]  = useState(false);
 
   // Bulk tabs JSON: import nhiều tabs + vocabulary cùng lúc vào 1 deck
-  const [bulkTabsText, setBulkTabsText]   = useState("");
-  const [bulkTabsFile, setBulkTabsFile]   = useState<File | null>(null);
-  const [bulkTabsMode, setBulkTabsMode]   = useState<"file" | "paste">("file");
+  const [bulkTabsText,       setBulkTabsText]       = useState("");
+  const [bulkTabsFile,       setBulkTabsFile]       = useState<File | null>(null);
+  const [bulkTabsMode,       setBulkTabsMode]       = useState<"file" | "paste">("file");
+  const [bulkImporting,      setBulkImporting]      = useState(false);
+  const [bulkImportProgress, setBulkImportProgress] = useState<BulkImportProgress | null>(null);
 
   // ── Load deck detail ──────────────────────────────────────────────────────
   async function loadDetail(deckId: string) {
@@ -314,33 +324,30 @@ export default function AdminDecksPage() {
 
   // ── Import words vào 1 tab (JSON array) ──────────────────────────────────
   async function handleImportWords(deckId: string, tabIndex: number) {
-    if (!wordJsonFile) return;
+    if (!wordJsonFile || wordImporting) return;
     let parsed: unknown;
     try { parsed = JSON.parse(await wordJsonFile.text()); }
     catch { toast({ title: "JSON không hợp lệ", variant: "destructive" }); return; }
 
+    setWordImporting(true);
     try {
       const words = Array.isArray(parsed) ? parsed : [parsed];
-      const res = await fetch(`/api/admin/decks/${deckId}/tabs/${tabIndex}/words/bulk`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ words }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        toast({ title: `✅ Import ${words.length} từ thành công!` });
-        loadDetail(deckId);
-        qc.invalidateQueries({ queryKey: ["admin-decks"] });
-        setWordJsonFile(null); setWordJsonTarget(null);
-      } else {
-        toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
-      }
+      const result = await uploadWordsInBatches({ deckId, tabIndex, words });
+      toast({ title: `✅ Import ${result.added} từ thành công!` });
+      setWordJsonFile(null);
+      setWordJsonTarget(null);
     } catch (e: any) {
       toast({ title: getClientErrorMessage(e, "Import thất bại"), variant: "destructive" });
+    } finally {
+      setWordImporting(false);
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
     }
   }
 
   // ── Import nhiều tabs (bulk) ──────────────────────────────────────────────
   async function handleBulkTabsImport(deckId: string) {
+    if (bulkImporting) return;
     let jsonStr = bulkTabsText.trim();
 
     // Nếu dùng file thì đọc file
@@ -356,25 +363,25 @@ export default function AdminDecksPage() {
     try { parsed = JSON.parse(jsonStr); }
     catch { toast({ title: "JSON không hợp lệ — kiểm tra cú pháp", variant: "destructive" }); return; }
 
+    setBulkImporting(true);
+    setBulkImportProgress(null);
     try {
-      const res = await fetch(`/api/admin/decks/${deckId}/tabs`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
+      const result = await uploadBulkTabsInBatches({
+        deckId,
+        parsed,
+        onProgress: (p) => setBulkImportProgress(p),
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const tabsAdded = data.tabsAdded ?? 1;
-        const totalWords = data.totalWords ?? 0;
-        toast({ title: `✅ Import ${tabsAdded} tab(s), tổng ${totalWords} từ!` });
-        loadDetail(deckId);
-        qc.invalidateQueries({ queryKey: ["admin-decks"] });
-        setShowBulkTabsDlg(null);
-        setBulkTabsText(""); setBulkTabsFile(null);
-      } else {
-        toast({ title: parseApiErrorMessage(data, "Import thất bại"), variant: "destructive" });
-      }
+      toast({ title: `✅ Import ${result.tabsAdded} tab(s), tổng ${result.totalWords} từ!` });
+      setShowBulkTabsDlg(null);
+      setBulkTabsText("");
+      setBulkTabsFile(null);
     } catch (e: any) {
       toast({ title: getClientErrorMessage(e, "Import thất bại"), variant: "destructive" });
+    } finally {
+      setBulkImporting(false);
+      setBulkImportProgress(null);
+      loadDetail(deckId);
+      qc.invalidateQueries({ queryKey: ["admin-decks"] });
     }
   }
 
@@ -436,6 +443,7 @@ export default function AdminDecksPage() {
   }
   function openBulkImport(deckId: string) {
     setBulkTabsText(""); setBulkTabsFile(null); setBulkTabsMode("file");
+    setBulkImportProgress(null);
     setShowBulkTabsDlg(deckId);
   }
   function openCreateWord(deckId: string, tabIndex: number) {
@@ -446,7 +454,7 @@ export default function AdminDecksPage() {
     setEditingWord(card);
     const v = card.content;
     setWordForm({
-      word: v.word, phonetic: v.phonetic ?? "", meaning: v.meaning, type: v.type ?? "Noun",
+      word: v.word, phonetic: v.phonetic ?? "", meaning: v.meaning, type: normalizeWordType(v.type),
       example: v.example ?? "", translation: v.translation ?? "",
       synonyms: Array.isArray(v.synonyms) ? v.synonyms.join(", ") : (v.synonyms ?? ""),
       antonyms: Array.isArray(v.antonyms) ? v.antonyms.join(", ") : (v.antonyms ?? ""),
@@ -566,18 +574,21 @@ export default function AdminDecksPage() {
                                       {/* Import words vào tab này */}
                                       <label className="cursor-pointer">
                                         <input type="file" accept=".json" className="hidden"
+                                          disabled={wordImporting}
                                           onChange={e => {
                                             setWordJsonFile(e.target.files?.[0] ?? null);
                                             setWordJsonTarget({ deckId: deck.id, tabIndex: tabIdx });
+                                            e.target.value = "";
                                           }} />
                                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#f0e0e7] text-xs font-semibold hover:border-brand hover:text-brand cursor-pointer transition-all">
                                           <Upload className="w-3 h-3" /> Import từ
                                         </span>
                                       </label>
                                       {wordJsonFile && wordJsonTarget?.deckId === deck.id && wordJsonTarget?.tabIndex === tabIdx && (
-                                        <Button size="sm" variant="brand" className="h-7 text-xs px-2"
+                                        <Button size="sm" variant="brand" className="h-7 text-xs px-2 gap-1"
+                                          disabled={wordImporting}
                                           onClick={() => handleImportWords(deck.id, tabIdx)}>
-                                          Upload
+                                          {wordImporting && <Loader2 className="w-3 h-3 animate-spin" />} Upload
                                         </Button>
                                       )}
                                       <Button size="sm" variant="brand" className="h-7 text-xs gap-1"
@@ -872,7 +883,18 @@ export default function AdminDecksPage() {
       </Dialog>
 
       {/* ════ Dialog: Import nhiều tabs (Bulk) ════ */}
-      <Dialog open={!!showBulkTabsDlg} onOpenChange={() => { setShowBulkTabsDlg(null); setBulkTabsText(""); setBulkTabsFile(null); }}>
+      <Dialog
+        open={!!showBulkTabsDlg}
+        onOpenChange={(open) => {
+          if (bulkImporting && !open) return;
+          if (!open) {
+            setShowBulkTabsDlg(null);
+            setBulkTabsText("");
+            setBulkTabsFile(null);
+            setBulkImportProgress(null);
+          }
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>📥 Import JSON — Nhiều Tabs / Units</DialogTitle>
@@ -888,6 +910,7 @@ export default function AdminDecksPage() {
                   size="sm"
                   variant="outline"
                   className="h-7 text-xs gap-1.5 bg-white"
+                  disabled={bulkImporting}
                   onClick={downloadDeckTabsSampleJson}
                 >
                   <Download className="w-3.5 h-3.5" /> Tải JSON mẫu
@@ -902,11 +925,15 @@ export default function AdminDecksPage() {
             {/* Chọn cách import */}
             <div className="flex gap-2">
               <button
+                type="button"
+                disabled={bulkImporting}
                 onClick={() => setBulkTabsMode("file")}
                 className={`flex-1 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${bulkTabsMode === "file" ? "border-brand bg-brand-light text-brand" : "border-[#f0e0e7] text-muted-foreground"}`}>
                 📁 Upload file .json
               </button>
               <button
+                type="button"
+                disabled={bulkImporting}
                 onClick={() => setBulkTabsMode("paste")}
                 className={`flex-1 py-2 rounded-lg text-sm font-semibold border-2 transition-all ${bulkTabsMode === "paste" ? "border-brand bg-brand-light text-brand" : "border-[#f0e0e7] text-muted-foreground"}`}>
                 📋 Dán JSON trực tiếp
@@ -918,8 +945,12 @@ export default function AdminDecksPage() {
                 <Label>Chọn file JSON</Label>
                 <div className="mt-1 border-2 border-dashed border-[#f0e0e7] rounded-xl p-6 text-center hover:border-brand transition-colors">
                   <input type="file" accept=".json" id="bulk-json-file"
+                    disabled={bulkImporting}
                     className="hidden"
-                    onChange={e => setBulkTabsFile(e.target.files?.[0] ?? null)} />
+                    onChange={e => {
+                      setBulkTabsFile(e.target.files?.[0] ?? null);
+                      e.target.value = "";
+                    }} />
                   <label htmlFor="bulk-json-file" className="cursor-pointer">
                     <FileJson className="w-10 h-10 mx-auto mb-2 text-brand opacity-60" />
                     {bulkTabsFile ? (
@@ -934,6 +965,7 @@ export default function AdminDecksPage() {
               <div>
                 <Label>Dán JSON vào đây</Label>
                 <Textarea
+                  disabled={bulkImporting}
                   value={bulkTabsText}
                   onChange={e => setBulkTabsText(e.target.value)}
                   placeholder={'[\n  {\n    "id": "de1",\n    "label": "Đề 1",\n    "desc": "Mô tả",\n    "vocabulary": [\n      { "word": "...", "meaning": "..." }\n    ]\n  }\n]'}
@@ -941,16 +973,32 @@ export default function AdminDecksPage() {
                 />
               </div>
             )}
+
+            {bulkImporting && bulkImportProgress && (
+              <div className="bg-[#f8f9fa] rounded-xl p-3 border border-[#f0e0e7] space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[#1a1a2e]">
+                  <span>
+                    Đang import gói {bulkImportProgress.currentBatch}/{bulkImportProgress.totalBatches} ({bulkImportProgress.processedTabs}/{bulkImportProgress.totalTabs} tab)
+                  </span>
+                  <span className="text-brand">{bulkImportProgress.percent}%</span>
+                </div>
+                <Progress value={bulkImportProgress.percent} className="h-2" />
+              </div>
+            )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowBulkTabsDlg(null); setBulkTabsText(""); setBulkTabsFile(null); }}>
+            <Button
+              variant="outline"
+              disabled={bulkImporting}
+              onClick={() => { setShowBulkTabsDlg(null); setBulkTabsText(""); setBulkTabsFile(null); setBulkImportProgress(null); }}>
               Hủy
             </Button>
             <Button variant="brand"
-              disabled={bulkTabsMode === "file" ? !bulkTabsFile : !bulkTabsText.trim()}
+              disabled={bulkImporting || (bulkTabsMode === "file" ? !bulkTabsFile : !bulkTabsText.trim())}
               onClick={() => showBulkTabsDlg && handleBulkTabsImport(showBulkTabsDlg)}>
-              <Upload className="w-4 h-4" /> Import
+              {bulkImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {bulkImporting ? " Đang import..." : " Import"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1009,6 +1057,9 @@ export default function AdminDecksPage() {
               <Select value={wordForm.type} onValueChange={v => setWordForm({ ...wordForm, type: v })}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
+                  {wordForm.type && !WORD_TYPES.includes(wordForm.type as any) && (
+                    <SelectItem value={wordForm.type}>{wordForm.type}</SelectItem>
+                  )}
                   {WORD_TYPES.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                 </SelectContent>
               </Select>
