@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus, Pencil, Trash2, ChevronDown, ChevronRight,
   Loader2, FolderPlus, BookOpen, MoreVertical,
-  ArrowRightLeft, FileJson, Upload
+  ArrowRightLeft, FileJson, Upload, Download
 } from "lucide-react";
 import { CEFR_LEVELS } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
+import { downloadDeckTabsSampleJson } from "@/lib/import-utils";
 import { PaginationControls } from "@/components/common/PaginationControls";
 import type { Deck, DeckGroup } from "@/types";
 
@@ -619,7 +620,20 @@ export default function GroupDecksPage() {
       {/* ════ Dialog: Import JSON ════ */}
       <Dialog open={!!showBulkTabsDlg} onOpenChange={() => setShowBulkTabsDlg(null)}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Import JSON (Nhiều Tabs)</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <div className="flex items-center justify-between gap-2 pr-6">
+              <DialogTitle>Import JSON (Nhiều Tabs)</DialogTitle>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1.5"
+                onClick={downloadDeckTabsSampleJson}
+              >
+                <Download className="w-3.5 h-3.5" /> Tải JSON mẫu
+              </Button>
+            </div>
+          </DialogHeader>
           <div className="space-y-4">
             <div className="flex gap-2">
               <Button variant={bulkTabsMode === "file" ? "brand" : "outline"} className="flex-1" onClick={() => setBulkTabsMode("file")}>File</Button>

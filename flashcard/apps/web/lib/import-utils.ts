@@ -99,3 +99,129 @@ export function csvToObjects(csv: string): any[] {
 
   return results;
 }
+
+export const DECK_TABS_SAMPLE_JSON = [
+  {
+    id: "unit-1-environment",
+    label: "Unit 1 - Environment & Climate",
+    desc: "Từ vựng chủ đề môi trường và biến đổi khí hậu",
+    vocabulary: [
+      {
+        word: "sustainable",
+        phonetic: "/səˈsteɪnəbl/",
+        type: "Adjective",
+        meaning: "bền vững, có thể duy trì lâu dài",
+        example: "Governments should invest more in sustainable energy sources.",
+        translation: "Chính phủ nên đầu tư nhiều hơn vào các nguồn năng lượng bền vững.",
+        synonyms: ["eco-friendly", "viable", "renewable"],
+        antonyms: ["unsustainable", "destructive"],
+        cefr: "B2",
+      },
+      {
+        word: "mitigate",
+        phonetic: "/ˈmɪtɪɡeɪt/",
+        type: "Verb",
+        meaning: "giảm nhẹ, làm dịu bớt (tác động xấu)",
+        example: "Planting urban trees helps mitigate the effects of air pollution.",
+        translation: "Trồng cây xanh đô thị giúp giảm nhẹ tác động của ô nhiễm không khí.",
+        synonyms: ["alleviate", "reduce", "lessen"],
+        antonyms: ["aggravate", "intensify"],
+        cefr: "C1",
+      },
+      {
+        word: "emission",
+        phonetic: "/ɪˈmɪʃn/",
+        type: "Noun",
+        meaning: "khí thải, sự phát thải",
+        example: "Strict regulations were introduced to cut carbon emissions.",
+        translation: "Các quy định nghiêm ngặt đã được ban hành để cắt giảm lượng khí thải carbon.",
+        synonyms: ["discharge", "release"],
+        antonyms: ["absorption"],
+        cefr: "B2",
+      },
+    ],
+  },
+  {
+    id: "unit-2-technology",
+    label: "Unit 2 - Technology & Innovation",
+    desc: "Từ vựng chủ đề công nghệ và đổi mới sáng tạo",
+    vocabulary: [
+      {
+        word: "breakthrough",
+        phonetic: "/ˈbreɪkθruː/",
+        type: "Noun",
+        meaning: "bước đột phá",
+        example: "Scientists announced a major breakthrough in battery storage.",
+        translation: "Các nhà khoa học đã công bố một bước đột phá lớn trong lưu trữ pin.",
+        synonyms: ["advancement", "innovation", "milestone"],
+        antonyms: ["setback", "stagnation"],
+        cefr: "B2",
+      },
+      {
+        word: "automate",
+        phonetic: "/ˈɔːtəmeɪt/",
+        type: "Verb",
+        meaning: "tự động hóa",
+        example: "Many factories automate repetitive assembly tasks.",
+        translation: "Nhiều nhà máy tự động hóa các công đoạn lắp ráp lặp đi lặp lại.",
+        synonyms: ["mechanize", "computerize"],
+        antonyms: ["do manually"],
+        cefr: "B2",
+      },
+      {
+        word: "obsolete",
+        phonetic: "/ˌɒbsəˈliːt/",
+        type: "Adjective",
+        meaning: "lỗi thời, không còn được dùng nữa",
+        example: "Floppy disks quickly became obsolete in the 2000s.",
+        translation: "Đĩa mềm nhanh chóng trở nên lỗi thời vào những năm 2000.",
+        synonyms: ["outdated", "antiquated"],
+        antonyms: ["modern", "cutting-edge"],
+        cefr: "C1",
+      },
+    ],
+  },
+  {
+    id: "unit-3-education",
+    label: "Unit 3 - Education & Work",
+    desc: "Từ vựng và cụm động từ về học tập, nghề nghiệp",
+    vocabulary: [
+      {
+        word: "catch up on",
+        phonetic: "/kætʃ ʌp ɒn/",
+        type: "Phrasal verb",
+        meaning: "học bù, làm bù phần còn thiếu",
+        example: "I need to catch up on my reading after being away for a week.",
+        translation: "Tôi cần đọc bù tài liệu sau một tuần vắng mặt.",
+        synonyms: ["make up for"],
+        antonyms: ["fall behind on"],
+        cefr: "B1",
+      },
+      {
+        word: "proficiency",
+        phonetic: "/prəˈfɪʃnsi/",
+        type: "Noun",
+        meaning: "sự thành thạo, trình độ thông thạo",
+        example: "The job requires a high level of proficiency in English.",
+        translation: "Công việc đòi hỏi trình độ thông thạo tiếng Anh cao.",
+        synonyms: ["competence", "mastery", "fluency"],
+        antonyms: ["incompetence"],
+        cefr: "C1",
+      },
+    ],
+  },
+];
+
+/**
+ * Triggers a browser download of a valid multi-tab deck sample JSON file.
+ */
+export function downloadDeckTabsSampleJson(): void {
+  const content = JSON.stringify(DECK_TABS_SAMPLE_JSON, null, 2);
+  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "flashcard_tabs_sample.json";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

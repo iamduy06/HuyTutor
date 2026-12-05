@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus, Pencil, Trash2, ChevronDown, ChevronRight,
-  Loader2, Upload, FolderPlus, BookOpen, ListPlus, FileJson
+  Loader2, Upload, Download, FolderPlus, BookOpen, ListPlus, FileJson
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
+import { downloadDeckTabsSampleJson } from "@/lib/import-utils";
 import { DECK_LEVELS } from "@/lib/constants";
 import { PaginationControls } from "@/components/common/PaginationControls";
 import type { PaginationMeta } from "@huytutor/shared";
@@ -880,7 +881,18 @@ export default function AdminDecksPage() {
           <div className="space-y-4">
             {/* Format hướng dẫn */}
             <div className="bg-[#f8f9fa] rounded-xl p-4 text-xs text-muted-foreground space-y-2">
-              <p className="font-semibold text-[#1a1a2e]">📋 Format JSON hỗ trợ:</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-[#1a1a2e]">📋 Format JSON hỗ trợ:</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs gap-1.5 bg-white"
+                  onClick={downloadDeckTabsSampleJson}
+                >
+                  <Download className="w-3.5 h-3.5" /> Tải JSON mẫu
+                </Button>
+              </div>
               <p>✅ <strong>Array nhiều tabs:</strong> <code>{"[ {id, label, desc, vocabulary:[...]}, ... ]"}</code></p>
               <p>✅ <strong>Object wrapper:</strong> <code>{'{ "tabs": [ {...}, {...} ] }'}</code></p>
               <p>✅ <strong>1 tab duy nhất:</strong> <code>{'{ "id":"de1", "label":"Đề 1", "vocabulary":[...] }'}</code></p>
