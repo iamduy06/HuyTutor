@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { getAdminClient } from '../config/supabase.js';
 import { optionalAuth } from '../middlewares/auth.js';
-import { getWordCountMap, computeLevelStr } from '../services/deckService.js';
+import { getWordCountMap, computeLevelStr, fetchAllFlashcardRowsForDeck } from '../services/deckService.js';
 import { validate } from '../middlewares/validate.js';
 import { 
   extractTabs, 
@@ -115,13 +115,9 @@ router.get('/decks/demo', validate({ query: getDeckDemoQuerySchema }), async (re
     return res.status(403).json({ error: 'Bộ đề này không hỗ trợ chế độ xem thử công khai' });
   }
 
-  const { data: rows } = await admin
-    .from('flashcards')
-    .select('id, deck_id, content, created_at')
-    .eq('deck_id', deckId)
-    .order('created_at', { ascending: true });
+  const rows = await fetchAllFlashcardRowsForDeck(deckId);
 
-  const allTabs: Tab[] = (rows ?? []).flatMap(r =>
+  const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
   );
 
@@ -178,13 +174,9 @@ router.get('/decks/:id/content', validate({ params: deckIdParamSchema }), option
     return res.status(403).json({ error: 'Forbidden: Access required' });
   }
 
-  const { data: rows } = await admin
-    .from('flashcards')
-    .select('content, created_at')
-    .eq('deck_id', id)
-    .order('created_at', { ascending: true });
+  const rows = await fetchAllFlashcardRowsForDeck(id);
 
-  const allTabs: Tab[] = (rows ?? []).flatMap(r =>
+  const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
   );
 
@@ -243,13 +235,9 @@ router.get('/decks/:id/preview', validate({ params: deckIdParamSchema }), async 
     ? levels.preview_word_limit
     : 10;
 
-  const { data: rows } = await admin
-    .from('flashcards')
-    .select('content, created_at')
-    .eq('deck_id', id)
-    .order('created_at', { ascending: true });
+  const rows = await fetchAllFlashcardRowsForDeck(id);
 
-  const allTabs: Tab[] = (rows ?? []).flatMap(r =>
+  const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
   );
 

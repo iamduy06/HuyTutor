@@ -1,9 +1,15 @@
 import { Router } from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../../middlewares/auth.js';
 import { requireRole } from '../../middlewares/roleGuard.js';
 import { getAdminClient } from '../../config/supabase.js';
-import { getWordCountMap, computeLevelStr, invalidateWordCountCache } from '../../services/deckService.js';
+import {
+  getWordCountMap,
+  computeLevelStr,
+  invalidateWordCountCache,
+  syncDeckWordCount,
+  fetchAllFlashcardRowsForDeck,
+} from '../../services/deckService.js';
 import { validate } from '../../middlewares/validate.js';
 import { 
   extractTabs, 
@@ -16,25 +22,17 @@ import {
   vocabItemSchema,
   bulkWordsInputSchema
 } from '@huytutor/shared';
-import { syncDeckWordCount } from '../../services/deckService.js';
 import type { FlashcardRow, Tab, VocabItem } from '@huytutor/shared';
 
 const router = Router();
 router.use('/admin', requireAuth, requireRole('ADMIN'));
 
 // Helper to load tabs from single or multiple flashcard rows
-async function loadCurrentTabs(supabase: ReturnType<typeof getAdminClient>, deckId: string) {
-  const { data: rows } = await supabase
-    .from('flashcards')
-    .select('id, content')
-    .eq('deck_id', deckId)
-    .order('created_at', { ascending: true });
-
-  const tabs: Tab[] = (rows ?? []).flatMap(r =>
-    extractTabs((r as unknown as FlashcardRow).content)
-  );
-  const rowId = (rows?.[0]?.id as string) ?? null;
-  const extraIds = (rows ?? []).slice(1).map(r => r.id as string);
+async function loadCurrentTabs(deckId: string) {
+  const rows = await fetchAllFlashcardRowsForDeck(deckId);
+  const tabs: Tab[] = rows.flatMap(r => extractTabs(r.content));
+  const rowId = (rows[0]?.id as string) ?? null;
+  const extraIds = rows.slice(1).map(r => r.id as string);
   return { rowId, tabs, extraIds };
 }
 
@@ -45,22 +43,65 @@ async function persistTabs(
   rowId: string | null,
   tabs: Tab[],
   extraIds: string[]
-) {
+): Promise<number> {
   const content = { tabs };
   if (rowId) {
-    await supabase.from('flashcards').update({ content }).eq('id', rowId);
+    const { error } = await supabase.from('flashcards').update({ content }).eq('id', rowId);
+    if (error) throw new Error(error.message);
   } else {
-    await supabase.from('flashcards').insert({ deck_id: deckId, content });
+    const { error } = await supabase.from('flashcards').insert({ deck_id: deckId, content });
+    if (error) throw new Error(error.message);
   }
   if (extraIds.length) {
-    await supabase.from('flashcards').delete().in('id', extraIds);
+    const { error } = await supabase.from('flashcards').delete().in('id', extraIds);
+    if (error) throw new Error(error.message);
   }
 
   // SEC-011: Synchronize word_count to deck directly
-  const totalWords = tabs.reduce((sum, tab) => sum + (tab.vocabulary?.length ?? 0), 0);
-  await supabase.from('decks').update({ word_count: totalWords }).eq('id', deckId);
+  const totalWords = tabs.reduce(
+    (sum, tab) => sum + (Array.isArray(tab.vocabulary) ? tab.vocabulary.length : 0),
+    0
+  );
+  const { error: deckErr } = await supabase
+    .from('decks')
+    .update({ word_count: totalWords })
+    .eq('id', deckId);
+  if (deckErr) throw new Error(deckErr.message);
 
   invalidateWordCountCache();
+  return totalWords;
+}
+
+function mergeBulkTabs(current: Tab[], incoming: Tab[]): { merged: Tab[]; addedCount: number } {
+  const merged: Tab[] = [...current];
+  let addedCount = 0;
+
+  incoming.forEach((rawTab, index) => {
+    const cleanId = rawTab.id?.trim() || '';
+    const cleanLabel = rawTab.label?.trim() || '';
+    if (!cleanId && !cleanLabel) return;
+
+    const tabId = cleanId || `tab-${Date.now()}-${index}`;
+    const tabLabel = cleanLabel || cleanId;
+    const vocab = Array.isArray(rawTab.vocabulary) ? rawTab.vocabulary : [];
+    const existing = cleanId ? merged.find(t => t.id === cleanId) : undefined;
+
+    if (existing) {
+      existing.label = tabLabel;
+      existing.desc = rawTab.desc ?? existing.desc ?? '';
+      existing.vocabulary = vocab;
+    } else {
+      merged.push({
+        id: tabId,
+        label: tabLabel,
+        desc: rawTab.desc || '',
+        vocabulary: vocab,
+      });
+    }
+    addedCount++;
+  });
+
+  return { merged, addedCount };
 }
 
 // GET /admin/decks
@@ -133,15 +174,17 @@ router.get('/admin/decks', async (req: Request, res: Response) => {
 // POST /admin/decks
 router.post('/admin/decks', validate({ body: createDeckSchema }), async (req: Request, res: Response) => {
   const body = req.body;
-  const { title, description, level_min, level_max, access_level, group_id } = body;
+  const { title, description, level, level_min, level_max, access_level, group_id } = body;
   if (!title) return res.status(400).json({ error: 'Title required' });
 
   const supabase = getAdminClient();
+  const computedLevel = computeLevelStr(level_min ?? null, level_max ?? null) ?? level ?? null;
   const { data, error } = await supabase
     .from('decks')
     .insert({
       title,
       description: description ?? null,
+      level: computedLevel,
       level_min: level_min ?? null,
       level_max: level_max ?? null,
       access_level: access_level ?? { public: false, auth: false, paid: false, preview: false },
@@ -167,13 +210,34 @@ router.get('/admin/decks/:id', validate({ params: idParamSchema }), async (req: 
     .single();
 
   if (error || !deck) return res.status(404).json({ error: 'Deck not found' });
-  return res.status(200).json({ deck });
+
+  const rows = await fetchAllFlashcardRowsForDeck(id);
+  const tabs: Tab[] = rows.flatMap(r => extractTabs(r.content));
+  const cards = tabs.flatMap((tab, tabIdx) =>
+    (tab.vocabulary ?? []).map(v => ({
+      _rowId: rows[0]?.id ?? '',
+      _tabIndex: tabIdx,
+      _tabLabel: tab.label ?? `Unit ${tabIdx + 1}`,
+      content: v,
+    }))
+  );
+
+  const normalizedDeck = {
+    ...deck,
+    level: computeLevelStr(deck.level_min, deck.level_max) ?? deck.level,
+    word_count: cards.length,
+  };
+
+  return res.status(200).json({ deck: normalizedDeck, tabs, cards });
 });
 
 // PATCH & PUT /admin/decks/:id
 const updateDeckHandler = async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const body = req.body;
+  const body = { ...req.body };
+  if ('level_min' in body && 'level_max' in body && body.level === undefined) {
+    body.level = computeLevelStr(body.level_min ?? null, body.level_max ?? null);
+  }
   const supabase = getAdminClient();
 
   const { data, error } = await supabase
@@ -202,18 +266,10 @@ router.delete('/admin/decks/:id', validate({ params: idParamSchema }), async (re
 });
 
 // GET /admin/decks/:id/cards
-router.get('/admin/decks/:id/cards', async (req: Request, res: Response) => {
+router.get('/admin/decks/:id/cards', validate({ params: idParamSchema }), async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const supabase = getAdminClient();
-
-  const { data: cards, error } = await supabase
-    .from('flashcards')
-    .select('*')
-    .eq('deck_id', id)
-    .order('created_at', { ascending: true });
-
-  if (error) return res.status(500).json({ error: error.message });
-  return res.status(200).json({ cards: cards ?? [] });
+  const cards = await fetchAllFlashcardRowsForDeck(id);
+  return res.status(200).json({ cards });
 });
 
 // POST /admin/decks/:id/cards
@@ -235,6 +291,7 @@ router.post('/admin/decks/:id/cards', validate({ body: saveFlashcardContentSchem
 
 // PATCH /admin/decks/:id/cards/:cardId
 router.patch('/admin/decks/:id/cards/:cardId', validate({ body: saveFlashcardContentSchema }), async (req: Request, res: Response) => {
+  const deckId = req.params.id as string;
   const cardId = req.params.cardId as string;
   const { content } = req.body;
   const supabase = getAdminClient();
@@ -247,7 +304,7 @@ router.patch('/admin/decks/:id/cards/:cardId', validate({ body: saveFlashcardCon
     .single();
 
   if (error) return res.status(500).json({ error: error.message });
-  invalidateWordCountCache();
+  if (deckId) await syncDeckWordCount(deckId);
   return res.status(200).json({ card: data });
 });
 
@@ -269,50 +326,74 @@ router.post('/admin/decks/:id/tabs', validate({ params: idParamSchema, body: bul
   const body = req.body;
   const supabase = getAdminClient();
 
-  const { rowId, tabs: current, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs: current, extraIds } = await loadCurrentTabs(id);
 
-  // Bulk import
+  // Bulk import: array or { tabs: [...] }
   if (Array.isArray(body) || Array.isArray(body.tabs)) {
     const incoming: Tab[] = Array.isArray(body) ? body : body.tabs;
-    const merged: Tab[] = [...current];
-
-    for (const tab of incoming) {
-      if (!tab.id || !tab.label) continue;
-      const existing = merged.find(t => t.id === tab.id);
-      if (existing) {
-        existing.label = tab.label;
-        existing.desc = tab.desc;
-        existing.vocabulary = tab.vocabulary || [];
-      } else {
-        merged.push({
-          id: tab.id,
-          label: tab.label,
-          desc: tab.desc || '',
-          vocabulary: tab.vocabulary || [],
-        });
-      }
+    if (incoming.length === 0) {
+      return res.status(400).json({ error: 'Không có tab nào trong JSON' });
     }
 
-    await persistTabs(supabase, id, rowId, merged, extraIds);
-    return res.status(200).json({ success: true, count: merged.length });
+    const { merged, addedCount } = mergeBulkTabs(current, incoming);
+    if (addedCount === 0) {
+      return res.status(400).json({ error: 'Mỗi tab cần có label hoặc id' });
+    }
+
+    const totalWords = await persistTabs(supabase, id, rowId, merged, extraIds);
+    return res.status(200).json({
+      success: true,
+      count: merged.length,
+      tabsAdded: addedCount,
+      totalTabs: merged.length,
+      totalWords,
+    });
   }
 
-  // Single tab
-  const { id: tabId, label, desc } = body;
-  if (!tabId || !label) {
-    return res.status(400).json({ error: 'tabId and label are required' });
+  // Single tab JSON import with vocabulary field present
+  if (Array.isArray(body.vocabulary)) {
+    const { merged, addedCount } = mergeBulkTabs(current, [body as Tab]);
+    if (addedCount === 0) {
+      return res.status(400).json({ error: 'Tab cần có label hoặc id' });
+    }
+
+    const totalWords = await persistTabs(supabase, id, rowId, merged, extraIds);
+    return res.status(200).json({
+      success: true,
+      tab: merged[merged.length - 1],
+      tabsAdded: addedCount,
+      totalTabs: merged.length,
+      totalWords,
+    });
+  }
+
+  // Single empty tab creation
+  const tabLabel = body.label?.trim() || '';
+  const tabId = body.id?.trim() || `tab-${Date.now()}`;
+  if (!tabLabel) {
+    return res.status(400).json({ error: 'label là bắt buộc' });
+  }
+  if (current.some(t => t.id === tabId)) {
+    return res.status(400).json({ error: 'Tab ID đã tồn tại' });
   }
 
   const newTab: Tab = {
     id: tabId,
-    label,
-    desc: desc || '',
+    label: tabLabel,
+    desc: body.desc?.trim() || '',
     vocabulary: [],
   };
 
   const updatedTabs = [...current, newTab];
-  await persistTabs(supabase, id, rowId, updatedTabs, extraIds);
-  return res.status(200).json({ success: true, tab: newTab });
+  const totalWords = await persistTabs(supabase, id, rowId, updatedTabs, extraIds);
+  return res.status(200).json({
+    success: true,
+    tab: newTab,
+    tabIndex: updatedTabs.length - 1,
+    tabsAdded: 1,
+    totalTabs: updatedTabs.length,
+    totalWords,
+  });
 });
 
 // PATCH /admin/decks/:id/tabs/:tabIndex (SEC-010 validated)
@@ -322,13 +403,14 @@ const patchTabHandler = async (req: Request, res: Response) => {
   const body = req.body;
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
   }
 
   if (body.action === 'rename') {
+    if (body.id !== undefined && body.id.trim()) tabs[tabIndex].id = body.id.trim();
     tabs[tabIndex].label = body.label ?? tabs[tabIndex].label;
     tabs[tabIndex].desc = body.desc ?? tabs[tabIndex].desc;
   } else if (body.action === 'reorder') {
@@ -337,6 +419,7 @@ const patchTabHandler = async (req: Request, res: Response) => {
       tabs.sort((a, b) => newOrder.indexOf(a.id) - newOrder.indexOf(b.id));
     }
   } else {
+    if (body.id !== undefined && body.id.trim()) tabs[tabIndex].id = body.id.trim();
     if (body.label !== undefined) tabs[tabIndex].label = body.label;
     if (body.desc !== undefined) tabs[tabIndex].desc = body.desc;
   }
@@ -353,7 +436,7 @@ router.delete('/admin/decks/:id/tabs/:tabIndex', validate({ params: idParamSchem
   const tabIndex = parseInt(req.params.tabIndex as string, 10);
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
@@ -371,7 +454,7 @@ router.post('/admin/decks/:id/tabs/:tabIndex/words', validate({ params: idParamS
   const word: VocabItem = req.body;
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
@@ -392,7 +475,7 @@ const patchWordHandler = async (req: Request, res: Response) => {
   const updatedWord: VocabItem = req.body;
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
@@ -419,7 +502,7 @@ router.delete('/admin/decks/:id/tabs/:tabIndex/words/:wordIndex', validate({ par
   const wordIndex = parseInt(req.params.wordIndex as string, 10);
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
@@ -444,7 +527,7 @@ router.post('/admin/decks/:id/tabs/:tabIndex/words/bulk', validate({ params: idP
   const { words } = req.body;
   const supabase = getAdminClient();
 
-  const { rowId, tabs, extraIds } = await loadCurrentTabs(supabase, id);
+  const { rowId, tabs, extraIds } = await loadCurrentTabs(id);
 
   if (isNaN(tabIndex) || tabIndex < 0 || tabIndex >= tabs.length) {
     return res.status(400).json({ error: 'Invalid tabIndex' });
@@ -458,6 +541,11 @@ router.post('/admin/decks/:id/tabs/:tabIndex/words/bulk', validate({ params: idP
 
   await persistTabs(supabase, id, rowId, tabs, extraIds);
   return res.status(200).json({ success: true, count: tabs[tabIndex].vocabulary.length });
+});
+
+router.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  const status = typeof err?.status === 'number' ? err.status : 500;
+  return res.status(status).json({ error: err?.message || 'Internal server error' });
 });
 
 export default router;

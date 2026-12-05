@@ -5,11 +5,45 @@ import type { FlashcardRow } from '@huytutor/shared';
 
 const WORD_COUNT_CACHE_KEY = 'deck_word_count_map';
 const CACHE_TTL_SECONDS = 900; // 15 minutes
+const FLASHCARD_BATCH_SIZE = 1000;
 
 export function computeLevelStr(min: string | null, max: string | null): string | null {
   if (!min && !max) return null;
   if (min && max && min !== max) return `${min} - ${max}`;
   return min ?? max;
+}
+
+/**
+ * Fetches all flashcard rows for a given deck without hitting PostgREST's 1000-row cap.
+ */
+export async function fetchAllFlashcardRowsForDeck(deckId: string): Promise<FlashcardRow[]> {
+  const supabase = getAdminClient();
+  const rows: FlashcardRow[] = [];
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('flashcards')
+      .select('id, deck_id, content, created_at')
+      .eq('deck_id', deckId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + FLASHCARD_BATCH_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const batch = (data ?? []) as unknown as FlashcardRow[];
+    rows.push(...batch);
+
+    if (batch.length < FLASHCARD_BATCH_SIZE) {
+      break;
+    }
+    offset += FLASHCARD_BATCH_SIZE;
+  }
+
+  return rows;
 }
 
 /**
@@ -42,22 +76,33 @@ export async function getWordCountMap(): Promise<Record<string, number>> {
     }
   }
 
-  // 2. Fallback: If word_count is not yet migrated or populated, scan flashcards
-  const { data: cards, error } = await supabase
-    .from('flashcards')
-    .select('deck_id, content');
-
-  if (error) {
-    console.error('[DECK_SERVICE] Failed to fetch flashcard counts:', error);
-    return {};
-  }
-
+  // 2. Fallback: If word_count is not yet migrated or populated, scan flashcards in batches
   const map: Record<string, number> = {};
-  (cards ?? []).forEach((c: any) => {
-    const tabs = extractTabs((c as unknown as FlashcardRow).content);
-    const count = tabs.reduce((s: number, t: any) => s + (t.vocabulary?.length ?? 0), 0);
-    map[c.deck_id] = (map[c.deck_id] ?? 0) + count;
-  });
+  let offset = 0;
+
+  while (true) {
+    const { data: cards, error } = await supabase
+      .from('flashcards')
+      .select('deck_id, content')
+      .range(offset, offset + FLASHCARD_BATCH_SIZE - 1);
+
+    if (error) {
+      console.error('[DECK_SERVICE] Failed to fetch flashcard counts:', error);
+      return {};
+    }
+
+    const batch = cards ?? [];
+    batch.forEach((c: any) => {
+      const tabs = extractTabs((c as unknown as FlashcardRow).content);
+      const count = tabs.reduce((s: number, t: any) => s + (Array.isArray(t.vocabulary) ? t.vocabulary.length : 0), 0);
+      map[c.deck_id] = (map[c.deck_id] ?? 0) + count;
+    });
+
+    if (batch.length < FLASHCARD_BATCH_SIZE) {
+      break;
+    }
+    offset += FLASHCARD_BATCH_SIZE;
+  }
 
   memoryCache.set(WORD_COUNT_CACHE_KEY, map, CACHE_TTL_SECONDS);
   return map;
@@ -68,15 +113,12 @@ export async function getWordCountMap(): Promise<Record<string, number>> {
  */
 export async function syncDeckWordCount(deckId: string): Promise<number> {
   const supabase = getAdminClient();
-  const { data: rows } = await supabase
-    .from('flashcards')
-    .select('content')
-    .eq('deck_id', deckId);
+  const rows = await fetchAllFlashcardRowsForDeck(deckId);
 
   let totalWords = 0;
-  for (const row of rows ?? []) {
-    const tabs = extractTabs((row as unknown as FlashcardRow).content);
-    totalWords += tabs.reduce((s: number, t: any) => s + (t.vocabulary?.length ?? 0), 0);
+  for (const row of rows) {
+    const tabs = extractTabs(row.content);
+    totalWords += tabs.reduce((s: number, t: any) => s + (Array.isArray(t.vocabulary) ? t.vocabulary.length : 0), 0);
   }
 
   // Update decks row with new count
