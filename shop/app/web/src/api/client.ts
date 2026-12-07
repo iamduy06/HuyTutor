@@ -11,6 +11,9 @@ import {
   GoogleFormSyncResult,
   ManualPaymentPayload,
   ManualPaymentResponse,
+  RejectOrderPayload,
+  RejectOrderResponse,
+  ReopenOrderResponse,
   MenuItem,
   OrderRecord,
   OrderStatsBreakdown,
@@ -44,6 +47,9 @@ export type {
   GoogleFormSyncResult,
   ManualPaymentPayload,
   ManualPaymentResponse,
+  RejectOrderPayload,
+  RejectOrderResponse,
+  ReopenOrderResponse,
   OrderStatsBreakdown,
   MediaItem,
   MediaFolder,
@@ -616,6 +622,36 @@ export const apiClient = {
       {
         method: 'POST',
         body: JSON.stringify(payload || {}),
+      }
+    );
+  },
+
+  /**
+   * Từ chối đơn hàng pending (Admin Order Reject Mode)
+   * POST /api/admin/orders/:orderCode/reject
+   */
+  async rejectAdminOrder(
+    orderCode: string,
+    payload: RejectOrderPayload
+  ): Promise<RejectOrderResponse> {
+    return requestJson<RejectOrderResponse>(
+      `/api/admin/orders/${encodeURIComponent(orderCode)}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  /**
+   * Khôi phục đơn hàng đã từ chối về trạng thái pending (Reopen)
+   * POST /api/admin/orders/:orderCode/reopen
+   */
+  async reopenAdminOrder(orderCode: string): Promise<ReopenOrderResponse> {
+    return requestJson<ReopenOrderResponse>(
+      `/api/admin/orders/${encodeURIComponent(orderCode)}/reopen`,
+      {
+        method: 'POST',
       }
     );
   },

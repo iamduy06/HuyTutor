@@ -9,6 +9,7 @@ export interface ManualPaymentConfirmModalProps {
   order: OrderRecord | null;
   onConfirmSuccess: () => Promise<void>;
   showToast: (message: string) => void;
+  onSwitchToReject?: (order: OrderRecord) => void;
 }
 
 /**
@@ -39,6 +40,7 @@ export const ManualPaymentConfirmModal: React.FC<ManualPaymentConfirmModalProps>
   order,
   onConfirmSuccess,
   showToast,
+  onSwitchToReject,
 }) => {
   const [step, setStep] = useState<1 | 2>(1);
   const [paidAt, setPaidAt] = useState<string>('');
@@ -246,16 +248,30 @@ export const ManualPaymentConfirmModal: React.FC<ManualPaymentConfirmModalProps>
         </div>
 
         {/* Footer Buttons */}
-        <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
+        <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
           {step === 1 ? (
             <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs rounded-sm transition cursor-pointer"
-              >
-                Hủy bỏ
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs rounded-sm transition cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                {onSwitchToReject && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSwitchToReject(order);
+                    }}
+                    className="px-3.5 py-1.5 bg-white border border-rose-600 text-rose-700 hover:bg-rose-50 font-bold text-xs rounded-sm transition cursor-pointer"
+                  >
+                    ✕ Từ chối đơn này (Reject)
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {

@@ -1022,9 +1022,13 @@ export interface OrderRecord {
   total_amount: number;
   final_amount?: number;
   payment_method: 'sepay' | 'paypal';
-  payment_status: 'pending' | 'paid' | 'failed';
+  payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
+  status?: string;
   payment_ref_id?: string;
   paid_at?: string;
+  rejected_reason?: string;
+  rejected_at?: string;
+  rejected_by?: string;
   view_token?: string;
   google_form_submitted: boolean;
   consent_order_processing?: boolean;
@@ -1071,6 +1075,22 @@ export interface ManualPaymentResponse {
   order: OrderRecord;
   googleFormSync?: GoogleFormSyncResult;
   syncResult?: GoogleFormSyncResult;
+}
+
+export interface RejectOrderPayload {
+  reason: string;
+}
+
+export interface RejectOrderResponse {
+  ok: boolean;
+  message: string;
+  order: OrderRecord;
+}
+
+export interface ReopenOrderResponse {
+  ok: boolean;
+  message: string;
+  order: OrderRecord;
 }
 
 /**
@@ -1121,9 +1141,11 @@ export interface VatBreakdown {
 export interface OrderStatsBreakdown {
   paidRevenue: number;
   pendingRevenue: number;
+  rejectedRevenue: number;
   totalOrdersCount: number;
   paidOrdersCount: number;
   pendingOrdersCount: number;
+  rejectedOrdersCount: number;
   conversionRate: number;
   syncedFormCount: number;
   formDeliveryRate: number;
@@ -1144,8 +1166,10 @@ export interface AdminOverviewStats {
   // Expanded fields (Tier 1 & Tier 2)
   paidRevenue?: number;
   pendingRevenue?: number;
+  rejectedRevenue?: number;
   paidOrdersCount?: number;
   pendingOrdersCount?: number;
+  rejectedOrdersCount?: number;
   conversionRate?: number;
   formDeliveryRate?: number;
   paymentMethodBreakdown?: PaymentMethodBreakdown;
@@ -1206,13 +1230,16 @@ export function computeOrderStats(
 
   const paidOrders = filteredOrders.filter((o) => o.payment_status === 'paid');
   const pendingOrders = filteredOrders.filter((o) => o.payment_status === 'pending');
+  const rejectedOrders = filteredOrders.filter((o) => o.payment_status === 'rejected');
 
   const paidRevenue = paidOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
   const pendingRevenue = pendingOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
+  const rejectedRevenue = rejectedOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
 
   const totalOrdersCount = filteredOrders.length;
   const paidOrdersCount = paidOrders.length;
   const pendingOrdersCount = pendingOrders.length;
+  const rejectedOrdersCount = rejectedOrders.length;
 
   const conversionRate =
     totalOrdersCount > 0 ? Math.round((paidOrdersCount / totalOrdersCount) * 1000) / 10 : 0;
@@ -1307,9 +1334,11 @@ export function computeOrderStats(
   return {
     paidRevenue,
     pendingRevenue,
+    rejectedRevenue,
     totalOrdersCount,
     paidOrdersCount,
     pendingOrdersCount,
+    rejectedOrdersCount,
     conversionRate,
     syncedFormCount,
     formDeliveryRate,

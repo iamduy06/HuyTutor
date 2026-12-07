@@ -19,6 +19,7 @@ import { AdminProductDetailBuilder } from '../components/AdminProductDetailBuild
 import { buildInitialDetailBlocksFromProduct } from '../components/DynamicProductDetailBlocks';
 import { ProductDeleteReportModal } from '../components/ProductDeleteReportModal';
 import { ManualPaymentConfirmModal } from '../components/admin/ManualPaymentConfirmModal';
+import { ManualOrderRejectModal } from '../components/admin/ManualOrderRejectModal';
 import { AdminUserPurchasedModal } from '../components/admin/AdminUserPurchasedModal';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import {
@@ -161,9 +162,14 @@ export const AdminPage: React.FC = () => {
   const [inspectedPayload, setInspectedPayload] = useState<Record<string, string> | null>(null);
   const [selectedUserForPurchased, setSelectedUserForPurchased] = useState<AdminUserRecord | null>(null);
 
-  // State cho Bộ lọc thời gian & Duyệt thanh toán thủ công đơn hàng
+  // State cho Bộ lọc thời gian & Duyệt thanh toán thủ công / Từ chối / Khôi phục đơn hàng
   const [orderTimeFilter, setOrderTimeFilter] = useState<'ALL' | 'TODAY' | '7DAYS' | 'THIS_MONTH'>('ALL');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | 'pending' | 'paid' | 'rejected'>('ALL');
   const [selectedOrderForPayment, setSelectedOrderForPayment] = useState<OrderRecord | null>(null);
+  const [selectedOrderForReject, setSelectedOrderForReject] = useState<OrderRecord | null>(null);
+  const [orderToReopen, setOrderToReopen] = useState<OrderRecord | null>(null);
+  const [isReopeningOrder, setIsReopeningOrder] = useState<boolean>(false);
+  const [reopenErrorMsg, setReopenErrorMsg] = useState<string | null>(null);
   const [resyncingOrderCode, setResyncingOrderCode] = useState<string | null>(null);
 
   // State cho Tab 5: Cấu hình Trang cấp 2 (Chi tiết tài liệu)
@@ -795,6 +801,27 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handleConfirmReopenOrder = async () => {
+    if (!orderToReopen || isReopeningOrder) return;
+    setIsReopeningOrder(true);
+    setReopenErrorMsg(null);
+    try {
+      const res = await apiClient.reopenAdminOrder(orderToReopen.order_code);
+      showToast(
+        res?.message ||
+          `Đã khôi phục đơn hàng ${orderToReopen.order_code} về trạng thái chờ duyệt (pending).`
+      );
+      setOrderToReopen(null);
+      await loadOverview();
+    } catch (err: any) {
+      const detailed = getClientErrorMessage(err, true);
+      setReopenErrorMsg(detailed);
+      showToast(detailed);
+    } finally {
+      setIsReopeningOrder(false);
+    }
+  };
+
   const handleUpdateUserRole = async (
     u: AdminUserRecord,
     nextRole: 'admin' | 'subadmin' | 'user'
@@ -899,8 +926,10 @@ export const AdminPage: React.FC = () => {
     const total = filteredOrders.length;
     let paidRev = 0;
     let pendingRev = 0;
+    let rejectedRev = 0;
     let paidCount = 0;
     let pendingCount = 0;
+    let rejectedCount = 0;
     let syncedPaidCount = 0;
 
     const paymentBreakdown = {
@@ -930,6 +959,9 @@ export const AdminPage: React.FC = () => {
       } else if (ord.payment_status === 'pending') {
         pendingRev += amount;
         pendingCount++;
+      } else if (ord.payment_status === 'rejected') {
+        rejectedRev += amount;
+        rejectedCount++;
       }
 
       const method = ord.payment_method === 'paypal' ? 'paypal' : 'sepay';
@@ -956,8 +988,10 @@ export const AdminPage: React.FC = () => {
       total,
       paidRev,
       pendingRev,
+      rejectedRev,
       paidCount,
       pendingCount,
+      rejectedCount,
       syncedPaidCount,
       conversionRate,
       deliveryRate,
@@ -968,6 +1002,28 @@ export const AdminPage: React.FC = () => {
       vatNotRequestedCount: total - vatRequestedCount,
     };
   }, [filteredOrders]);
+
+  const orderStatusCounts = useMemo(() => {
+    let pending = 0;
+    let paid = 0;
+    let rejected = 0;
+    for (const ord of filteredOrders) {
+      if (ord.payment_status === 'pending') pending++;
+      else if (ord.payment_status === 'paid') paid++;
+      else if (ord.payment_status === 'rejected') rejected++;
+    }
+    return {
+      all: filteredOrders.length,
+      pending,
+      paid,
+      rejected,
+    };
+  }, [filteredOrders]);
+
+  const displayedOrders = useMemo(() => {
+    if (orderStatusFilter === 'ALL') return filteredOrders;
+    return filteredOrders.filter((ord) => ord.payment_status === orderStatusFilter);
+  }, [filteredOrders, orderStatusFilter]);
 
   const handleToggleDeck = (deckId: string) => {
     setEditingProduct((prev) => {
@@ -2420,7 +2476,7 @@ export const AdminPage: React.FC = () => {
                     {orderStats.total} đơn
                   </div>
                   <div className="text-[10px] font-semibold text-blue-600">
-                    Tỷ lệ TT: {orderStats.conversionRate}%
+                    Tỷ lệ TT: {orderStats.conversionRate}% • Từ chối: {orderStats.rejectedCount} đơn
                   </div>
                 </div>
 
@@ -2601,12 +2657,48 @@ export const AdminPage: React.FC = () => {
                       QUẢN LÝ ĐƠN HÀNG
                     </span>
                     <h2 className="text-xs sm:text-sm font-black text-gray-900 uppercase">
-                      [DANH SÁCH ĐƠN HÀNG] - [THEO DÕI KHÁCH HÀNG, DUYỆT THANH TOÁN THỦ CÔNG VÀ ĐỒNG BỘ 14 ENTRY GOOGLE FORM]
+                      [DANH SÁCH ĐƠN HÀNG] - [THEO DÕI KHÁCH HÀNG, DUYỆT THANH TOÁN THỦ CÔNG, TỪ CHỐI ĐƠN VÀ ĐỒNG BỘ 14 ENTRY GOOGLE FORM]
                     </h2>
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    Theo dõi danh sách khách hàng đặt mua ({filteredOrders.length} đơn hiển thị), trạng thái thanh toán VietQR / PayPal và đồng bộ dữ liệu vào Google Sheet.
+                    Theo dõi danh sách khách hàng đặt mua ({displayedOrders.length} đơn hiển thị), trạng thái thanh toán VietQR / PayPal và đồng bộ dữ liệu vào Google Sheet.
                   </p>
+                </div>
+
+                {/* Status Filter Pills */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1 rounded-sm border border-gray-200">
+                  {(
+                    [
+                      { key: 'ALL', label: 'Tất cả', count: orderStatusCounts.all },
+                      { key: 'pending', label: 'Chờ duyệt (Pending)', count: orderStatusCounts.pending },
+                      { key: 'paid', label: 'Đã TT (Paid)', count: orderStatusCounts.paid },
+                      { key: 'rejected', label: 'Đã từ chối (Rejected)', count: orderStatusCounts.rejected },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      onClick={() => setOrderStatusFilter(pill.key)}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-sm transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        orderStatusFilter === pill.key
+                          ? pill.key === 'rejected'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'bg-[#e60049] text-white shadow-xs'
+                          : 'text-gray-700 hover:text-gray-900 hover:bg-gray-200'
+                      }`}
+                    >
+                      <span>{pill.label}</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-sm text-[10px] font-extrabold ${
+                          orderStatusFilter === pill.key
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white text-gray-700 border border-gray-300'
+                        }`}
+                      >
+                        {pill.count}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -2627,14 +2719,14 @@ export const AdminPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredOrders.length === 0 ? (
+                    {displayedOrders.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="border border-gray-200 p-6 text-center text-gray-400 italic">
-                          Không có đơn hàng nào trong khoảng thời gian đã chọn.
+                          Không có đơn hàng nào phù hợp với bộ lọc đã chọn.
                         </td>
                       </tr>
                     ) : (
-                      filteredOrders.map((ord) => (
+                      displayedOrders.map((ord) => (
                         <tr key={ord.id} className="hover:bg-gray-50">
                           <td className="border border-gray-200 p-2.5 font-extrabold text-[#e60049]">
                             {ord.order_code}
@@ -2670,6 +2762,8 @@ export const AdminPage: React.FC = () => {
                               className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-bold ${
                                 ord.payment_status === 'paid'
                                   ? 'bg-emerald-100 text-emerald-800'
+                                  : ord.payment_status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800 border border-rose-200'
                                   : 'bg-amber-100 text-amber-800'
                               }`}
                             >
@@ -2686,13 +2780,22 @@ export const AdminPage: React.FC = () => {
                           {/* CỘT 7: CHUYỂN TRẠNG THÁI */}
                           <td className="border border-gray-200 p-2.5 text-center">
                             {ord.payment_status === 'pending' ? (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedOrderForPayment(ord)}
-                                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] px-2.5 py-1 rounded-sm shadow-xs transition flex items-center justify-center gap-1 mx-auto cursor-pointer"
-                              >
-                                <span>⚡</span> Duyệt Thanh Toán
-                              </button>
+                              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedOrderForPayment(ord)}
+                                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] px-2.5 py-1 rounded-sm shadow-xs transition inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <span>⚡</span> Duyệt TT
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedOrderForReject(ord)}
+                                  className="bg-white border border-rose-600 text-rose-700 hover:bg-rose-600 hover:text-white font-bold text-[11px] px-2.5 py-1 rounded-sm shadow-xs transition inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  ✕ Từ chối
+                                </button>
+                              </div>
                             ) : ord.payment_status === 'paid' ? (
                               <div className="flex flex-col items-center">
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -2703,6 +2806,37 @@ export const AdminPage: React.FC = () => {
                                     {new Date(ord.paid_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                                   </span>
                                 )}
+                              </div>
+                            ) : ord.payment_status === 'rejected' ? (
+                              <div className="flex flex-col items-center gap-1 max-w-[210px] mx-auto">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
+                                  ✕ Đã từ chối
+                                </span>
+                                {ord.rejected_reason && (
+                                  <span
+                                    className="text-[10px] text-rose-700 truncate max-w-full block"
+                                    title={ord.rejected_reason}
+                                  >
+                                    {ord.rejected_reason}
+                                  </span>
+                                )}
+                                {ord.rejected_at && (
+                                  <span className="text-[9px] text-gray-500" title={ord.rejected_at}>
+                                    {new Date(ord.rejected_at).toLocaleString('vi-VN', {
+                                      timeZone: 'Asia/Ho_Chi_Minh',
+                                    })}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReopenErrorMsg(null);
+                                    setOrderToReopen(ord);
+                                  }}
+                                  className="mt-0.5 px-2 py-0.5 bg-white border border-gray-300 hover:border-[#e60049] hover:text-[#e60049] text-gray-700 font-bold text-[10px] rounded-sm transition cursor-pointer"
+                                >
+                                  Khôi phục về Pending
+                                </button>
                               </div>
                             ) : (
                               <span className="text-gray-400 text-xs italic">-</span>
@@ -3619,7 +3753,114 @@ export const AdminPage: React.FC = () => {
         onClose={() => setSelectedOrderForPayment(null)}
         onConfirmSuccess={loadOverview}
         showToast={showToast}
+        onSwitchToReject={(ord) => {
+          setSelectedOrderForPayment(null);
+          setSelectedOrderForReject(ord);
+        }}
       />
+
+      {/* Modal Từ Chối Đơn Hàng (Reject) */}
+      <ManualOrderRejectModal
+        isOpen={Boolean(selectedOrderForReject)}
+        order={selectedOrderForReject}
+        onClose={() => setSelectedOrderForReject(null)}
+        onRejectSuccess={loadOverview}
+        showToast={showToast}
+      />
+
+      {/* Modal Xác Nhận Khôi Phục Đơn Hàng Đã Từ Chối Về Pending */}
+      {orderToReopen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-fade-in"
+          onClick={() => {
+            if (!isReopeningOrder) setOrderToReopen(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-sm border border-gray-300 shadow-2xl max-w-md w-full overflow-hidden text-gray-800"
+          >
+            <div className="px-5 py-3.5 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-sm bg-amber-600 text-white shrink-0">
+                  KHÔI PHỤC ĐƠN HÀNG
+                </span>
+                <h3 className="text-xs font-black text-gray-900 truncate">
+                  [KHÔI PHỤC ĐƠN HÀNG VỀ PENDING] - [MÃ ĐƠN {orderToReopen.order_code}]
+                </h3>
+              </div>
+              {!isReopeningOrder && (
+                <button
+                  type="button"
+                  onClick={() => setOrderToReopen(null)}
+                  className="text-gray-400 hover:text-gray-700 text-base font-bold px-1.5 py-0.5 rounded-sm cursor-pointer shrink-0"
+                  aria-label="Đóng cửa sổ khôi phục đơn hàng"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="p-5 space-y-3 text-xs leading-relaxed">
+              {reopenErrorMsg && (
+                <div className="bg-red-50 border border-red-300 text-red-800 p-3 rounded-sm font-mono text-[11px] break-words">
+                  <strong>Lỗi thực thi:</strong> {reopenErrorMsg}
+                </div>
+              )}
+
+              <div className="border border-gray-200 rounded-sm p-3 bg-gray-50 space-y-1.5 text-[11px]">
+                <div>
+                  <span className="text-gray-500">Khách hàng:</span>{' '}
+                  <strong className="text-gray-900">{orderToReopen.customer_name}</strong> ({orderToReopen.customer_email})
+                </div>
+                <div>
+                  <span className="text-gray-500">Tổng tiền:</span>{' '}
+                  <strong className="text-[#e60049]">{formatVnd(orderToReopen.total_amount)}</strong>
+                </div>
+                {orderToReopen.rejected_reason && (
+                  <div>
+                    <span className="text-gray-500">Lý do từ chối hiện tại:</span>{' '}
+                    <span className="text-rose-700 font-semibold">{orderToReopen.rejected_reason}</span>
+                  </div>
+                )}
+                {orderToReopen.rejected_at && (
+                  <div>
+                    <span className="text-gray-500">Thời điểm từ chối:</span>{' '}
+                    <span className="text-gray-700">
+                      {new Date(orderToReopen.rejected_at).toLocaleString('vi-VN', {
+                        timeZone: 'Asia/Ho_Chi_Minh',
+                      })}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-gray-700">
+                Thao tác này sẽ chuyển đơn hàng về trạng thái <strong>PENDING</strong> và xóa lý do từ chối trước đó để bạn có thể duyệt thanh toán thủ công hoặc chờ đối soát lại. Không tự động cấp quyền tủ sách hay gửi form.
+              </p>
+            </div>
+
+            <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setOrderToReopen(null)}
+                disabled={isReopeningOrder}
+                className="px-3.5 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs rounded-sm transition cursor-pointer disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReopenOrder}
+                disabled={isReopeningOrder}
+                className="px-4 py-1.5 bg-[#e60049] hover:bg-[#cc0041] disabled:bg-gray-300 text-white font-bold text-xs rounded-sm transition cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              >
+                {isReopeningOrder ? 'Đang khôi phục...' : 'Xác nhận Khôi phục về Pending'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Tủ sách thành viên: Xem danh sách tài liệu */}
       <AdminUserPurchasedModal

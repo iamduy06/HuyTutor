@@ -1,4 +1,4 @@
-import { getClientErrorMessage } from '../utils/errorHandler';
+import { getClientErrorMessage, sanitizeClientRejectionReason } from '../utils/errorHandler';
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
@@ -430,16 +430,37 @@ export const MyLibraryPage: React.FC = () => {
                           {formatVnd(ord.total_amount)}
                         </td>
                         <td className="p-2.5 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-sm text-[10px] font-bold ${ord.payment_status === 'paid'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                              }`}
-                          >
-                            {ord.payment_status === 'paid'
-                              ? 'ĐÃ THANH TOÁN'
-                              : 'CHỜ THANH TOÁN'}
-                          </span>
+                          {(() => {
+                            const isPaid = ord.payment_status === 'paid';
+                            const isRejected = ord.payment_status === 'rejected';
+                            const safeReason = isRejected
+                              ? sanitizeClientRejectionReason(ord.rejected_reason)
+                              : '';
+                            return (
+                              <div className="flex flex-col items-center gap-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded-sm text-[10px] font-bold ${
+                                    isPaid
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : isRejected
+                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {isPaid
+                                    ? 'ĐÃ THANH TOÁN'
+                                    : isRejected
+                                    ? 'ĐÃ TỪ CHỐI'
+                                    : 'CHỜ THANH TOÁN'}
+                                </span>
+                                {isRejected && safeReason && (
+                                  <span className="text-[10px] text-rose-700 font-medium max-w-[220px] break-words">
+                                    Lý do: {safeReason}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="p-2.5 text-gray-500">
                           {new Date(ord.created_at).toLocaleString('vi-VN')}

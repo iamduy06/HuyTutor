@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { getClientErrorMessage } from '../utils/errorHandler';
+import { getClientErrorMessage, sanitizeClientRejectionReason } from '../utils/errorHandler';
 import { trackBeginCheckout, trackPurchase } from '../utils/analytics';
 import {
   createFallbackCartEvaluation,
@@ -191,7 +191,7 @@ export const CheckoutModal: React.FC = () => {
     if (!createdOrder) return true;
     if (!user) return false;
     if (createdOrder.user_id && createdOrder.user_id !== user.id) return false;
-    if (createdOrder.payment_status === 'paid') return true;
+    if (createdOrder.payment_status === 'paid' || createdOrder.payment_status === 'rejected') return true;
     if (!isCheckoutOpen) return true;
     return (
       Boolean(currentCheckoutSignature) &&
@@ -221,7 +221,10 @@ export const CheckoutModal: React.FC = () => {
       return;
     }
 
-    if (!isCheckoutOpen && createdOrder?.payment_status === 'paid') {
+    if (
+      !isCheckoutOpen &&
+      (createdOrder?.payment_status === 'paid' || createdOrder?.payment_status === 'rejected')
+    ) {
       resetOrderState();
       return;
     }
@@ -263,7 +266,14 @@ export const CheckoutModal: React.FC = () => {
 
   // Tự động kiểm tra trạng thái đơn hàng định kỳ khi modal đang mở ở màn hình thanh toán
   useEffect(() => {
-    if (!isCheckoutOpen || !activeOrderCode || activeOrderPaymentStatus === 'paid') return;
+    if (
+      !isCheckoutOpen ||
+      !activeOrderCode ||
+      activeOrderPaymentStatus === 'paid' ||
+      activeOrderPaymentStatus === 'rejected'
+    ) {
+      return;
+    }
 
     let isCancelled = false;
     const capturedVersion = orderSessionVersionRef.current;
@@ -282,6 +292,14 @@ export const CheckoutModal: React.FC = () => {
           setCreatedOrder(res.order);
           clearSelectedCartItemsRef.current(pendingOrderItemsRef.current);
           showToastRef.current(`Thanh toán đơn hàng ${activeOrderCode} thành công!`);
+        } else if (
+          res.order.order_code === activeOrderCode &&
+          res.order.payment_status === 'rejected'
+        ) {
+          setCreatedOrder(res.order);
+          showToastRef.current(
+            `Đơn hàng ${activeOrderCode} đã bị từ chối. Vui lòng kiểm tra lý do.`
+          );
         }
       } catch {
         // silent polling
@@ -375,7 +393,10 @@ export const CheckoutModal: React.FC = () => {
     setIsCheckoutOpen(false);
     setFormError(null);
     setVerifyingPayment(false);
-    if (createdOrder?.payment_status === 'paid') {
+    if (
+      createdOrder?.payment_status === 'paid' ||
+      createdOrder?.payment_status === 'rejected'
+    ) {
       resetOrderState();
     }
   };
@@ -545,6 +566,11 @@ export const CheckoutModal: React.FC = () => {
         setCreatedOrder(res.order);
         clearSelectedCartItemsRef.current(pendingOrderItemsRef.current);
         showToastRef.current(`Đơn hàng ${targetOrderCode} đã được thanh toán thành công!`);
+      } else if (res.order.payment_status === 'rejected') {
+        setCreatedOrder(res.order);
+        showToastRef.current(
+          `Đơn hàng ${targetOrderCode} đã bị từ chối. Vui lòng kiểm tra lý do.`
+        );
       } else {
         showToastRef.current('Hệ thống đang kiểm tra giao dịch từ ngân hàng, vui lòng đợi trong giây lát...');
       }
@@ -1025,16 +1051,22 @@ export const CheckoutModal: React.FC = () => {
                   className={`px-2.5 py-1 text-[11px] font-bold rounded-sm ${
                     activeOrder.payment_status === 'paid'
                       ? 'bg-emerald-600 text-white'
+                      : activeOrder.payment_status === 'rejected'
+                      ? 'bg-rose-600 text-white'
                       : 'bg-amber-500 text-white'
                   }`}
                 >
                   {activeOrder.payment_status === 'paid'
                     ? 'ĐÃ THANH TOÁN THÀNH CÔNG'
+                    : activeOrder.payment_status === 'rejected'
+                    ? 'ĐƠN HÀNG ĐÃ BỊ TỪ CHỐI'
                     : 'ĐANG CHỜ THANH TOÁN'}
                 </span>
               </div>
 
-              {activeOrder.payment_status !== 'paid' && activePaymentInfo && (
+              {activeOrder.payment_status !== 'paid' &&
+                activeOrder.payment_status !== 'rejected' &&
+                activePaymentInfo && (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center border border-gray-200 rounded-sm p-4">
                   {activePaymentInfo.method === 'sepay' && activePaymentInfo.sepay ? (
                     <>
@@ -1093,7 +1125,8 @@ export const CheckoutModal: React.FC = () => {
               )}
 
               {/* Nút kiểm tra trạng thái & Tạo đơn mới dành cho khách hàng */}
-              {activeOrder.payment_status !== 'paid' && (
+              {activeOrder.payment_status !== 'paid' &&
+                activeOrder.payment_status !== 'rejected' && (
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-gray-50 border border-gray-200 rounded-sm">
                   <div className="text-[11px] text-gray-600">
                     Sau khi hoàn tất chuyển khoản, hệ thống sẽ tự động xác nhận trong vòng 1-2 phút.
@@ -1117,6 +1150,48 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Màn hình thông báo đơn hàng bị từ chối */}
+              {activeOrder.payment_status === 'rejected' &&
+                (() => {
+                  const safeReason = sanitizeClientRejectionReason(activeOrder.rejected_reason);
+                  return (
+                    <div className="bg-rose-50 border border-rose-200 rounded-sm p-5 text-center space-y-3">
+                      <div className="text-sm font-extrabold text-rose-800 uppercase">
+                        Đơn hàng đã bị từ chối / hủy
+                      </div>
+                      <p className="text-xs text-rose-700">
+                        {safeReason ? (
+                          <>
+                            Lý do: <strong>{safeReason}</strong>
+                          </>
+                        ) : (
+                          'Đơn hàng không đủ điều kiện xác nhận thanh toán. Vui lòng kiểm tra lại thông tin hoặc liên hệ hỗ trợ.'
+                        )}
+                      </p>
+                      {activeOrder.rejected_at && (
+                        <p className="text-[11px] text-gray-500">
+                          Thời gian xử lý:{' '}
+                          {new Date(activeOrder.rejected_at).toLocaleString('vi-VN', {
+                            timeZone: 'Asia/Ho_Chi_Minh',
+                          })}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-gray-600">
+                        Nếu bạn cần hỗ trợ đối soát lại giao dịch, vui lòng tạo đơn mới hoặc liên hệ bộ phận hỗ trợ của Huy Tutor.
+                      </p>
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={resetOrderState}
+                          className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-5 py-2 rounded-sm transition cursor-pointer"
+                        >
+                          ← Tạo đơn mới
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Màn hình thông báo thanh toán thành công */}
               {activeOrder.payment_status === 'paid' && (

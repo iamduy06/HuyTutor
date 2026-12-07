@@ -72,3 +72,17 @@ export function getClientErrorMessage(
 
   return fallbackMessage;
 }
+
+const TECHNICAL_REASON_LEAK_PATTERN =
+  /supabase|pgrst|postgres|database|syntax|column|relation|table|uuid|stack|jwt|token|bearer|crypto|sha3|sha256|sql|select\s|insert\s|update\s|delete\s|exception|error:|http:\/\/|https:\/\//i;
+
+export function sanitizeClientRejectionReason(rawReason?: string | null): string {
+  const trimmed = typeof rawReason === 'string' ? rawReason.trim() : '';
+  if (!trimmed) return '';
+
+  if (TECHNICAL_REASON_LEAK_PATTERN.test(trimmed)) {
+    return 'Đơn hàng không đủ điều kiện xác nhận thanh toán. Vui lòng kiểm tra lại hoặc liên hệ hỗ trợ.';
+  }
+
+  return trimmed.slice(0, 500);
+}
