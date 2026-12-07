@@ -24,6 +24,7 @@ import {
 } from './DynamicCategoryBlocks';
 import { normalizeTargetUrl } from './SmartLink';
 import { R2ImageUploader } from './R2ImageUploader';
+import { RichTextBlockInput } from './RichTextBlockInput';
 import { UniversalBlockCardRepeater } from './UniversalBlockCardRepeater';
 import { UniversalBlockRenderer } from './UniversalBlockRenderer';
 
@@ -96,6 +97,7 @@ export const AdminCategoryCms: React.FC = () => {
     name: '',
     slug: '',
     description: '',
+    description_format: 'plain',
     sort_order: 1,
     is_active: true,
     blocks: [],
@@ -153,6 +155,7 @@ export const AdminCategoryCms: React.FC = () => {
         config: {
           title: 'Danh mục tài liệu mới',
           subtitle: '',
+          subtitle_format: 'plain',
           show_pink_glow: true,
           anchor_mode: 'auto_from_sections',
           custom_anchors: [],
@@ -180,6 +183,7 @@ export const AdminCategoryCms: React.FC = () => {
       name: '',
       slug: '',
       description: '',
+      description_format: 'plain',
       sort_order: categories.length + 1,
       is_active: true,
       blocks: defaultBlocks,
@@ -199,6 +203,7 @@ export const AdminCategoryCms: React.FC = () => {
           config: {
             title: editingCategory.name || 'Danh mục tài liệu',
             subtitle: editingCategory.description || '',
+            subtitle_format: editingCategory.description_format,
             show_pink_glow: true,
             anchor_mode: 'auto_from_sections',
             custom_anchors: [],
@@ -363,7 +368,11 @@ export const AdminCategoryCms: React.FC = () => {
 
     setSaving(true);
     try {
-      const res = await apiClient.upsertCategory(editingCategory);
+      const payloadToSave: Partial<CategoryItem> = {
+        ...editingCategory,
+        description_format: editingCategory.description_format || 'plain',
+      };
+      const res = await apiClient.upsertCategory(payloadToSave);
       showToast(res.message);
       await refreshCatalog();
       setSelectedCatSlug(res.category.slug);
@@ -560,17 +569,34 @@ export const AdminCategoryCms: React.FC = () => {
             </div>
 
             <div className="sm:col-span-12">
-              <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                Mô tả phụ đầu trang (Tuỳ chọn)
-              </label>
-              <textarea
-                rows={2}
+              <RichTextBlockInput
+                label="Mô tả phụ đầu trang (Tuỳ chọn)"
                 value={editingCategory.description || ''}
-                onChange={(e) =>
-                  setEditingCategory((prev) => ({ ...prev, description: e.target.value }))
+                format={editingCategory.description_format}
+                onChangeValue={(val) =>
+                  setEditingCategory((prev) => ({
+                    ...prev,
+                    description: val,
+                    blocks: (prev.blocks || []).map((b) =>
+                      b.type === 'category_hero'
+                        ? { ...b, config: { ...b.config, subtitle: val } }
+                        : b
+                    ),
+                  }))
                 }
+                onChangeFormat={(fmt) =>
+                  setEditingCategory((prev) => ({
+                    ...prev,
+                    description_format: fmt,
+                    blocks: (prev.blocks || []).map((b) =>
+                      b.type === 'category_hero'
+                        ? { ...b, config: { ...b.config, subtitle_format: fmt } }
+                        : b
+                    ),
+                  }))
+                }
+                rows={2}
                 placeholder="Giới thiệu ngắn về các tài liệu thuộc cấp này..."
-                className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs"
               />
             </div>
           </div>
@@ -581,7 +607,28 @@ export const AdminCategoryCms: React.FC = () => {
           pageTitle={`Trang Cấp 1 (${editingCategory.name || 'Danh mục'})`}
           pageRouteLabel={`/${editingCategory.slug || 'category'}`}
           blocks={blocks}
-          onBlocksChange={(newBlocks) => setEditingCategory((prev) => ({ ...prev, blocks: newBlocks }))}
+          onBlocksChange={(newBlocks) =>
+            setEditingCategory((prev) => {
+              const prevHero = (prev.blocks || []).find((b) => b.type === 'category_hero');
+              const nextHero = newBlocks.find((b) => b.type === 'category_hero');
+              let nextDesc = prev.description;
+              let nextDescFmt = prev.description_format;
+              if (nextHero && prevHero) {
+                if (nextHero.config?.subtitle !== prevHero.config?.subtitle) {
+                  nextDesc = nextHero.config?.subtitle ?? '';
+                }
+                if (nextHero.config?.subtitle_format !== prevHero.config?.subtitle_format) {
+                  nextDescFmt = nextHero.config?.subtitle_format;
+                }
+              }
+              return {
+                ...prev,
+                description: nextDesc,
+                description_format: nextDescFmt,
+                blocks: newBlocks,
+              };
+            })
+          }
           allProducts={products}
           context={{
             pageType: 'category',

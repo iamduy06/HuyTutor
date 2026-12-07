@@ -21,6 +21,7 @@ import {
 } from '../types';
 
 import { R2ImageUploader } from './R2ImageUploader';
+import { FormatModeSwitcher, RichTextBlockInput } from './RichTextBlockInput';
 import { UniversalBlockCardRepeater } from './UniversalBlockCardRepeater';
 import { UniversalBlockRenderer } from './UniversalBlockRenderer';
 
@@ -458,33 +459,28 @@ const HeroBlockEditor: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-            Tiêu đề chính
-          </label>
-          <input
-            type="text"
-            value={config.title}
-            onChange={(e) => onUpdate({ ...config, title: e.target.value })}
-            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-            placeholder="Flashcard Huy Tutor"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-            Slogan / Phụ đề
-          </label>
-          <input
-            type="text"
-            value={config.subtitle || ''}
-            onChange={(e) => onUpdate({ ...config, subtitle: e.target.value })}
-            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-            placeholder="Chủ động - Mọi lúc - Mọi nơi"
-          />
-        </div>
+      <div>
+        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+          Tiêu đề chính
+        </label>
+        <input
+          type="text"
+          value={config.title}
+          onChange={(e) => onUpdate({ ...config, title: e.target.value })}
+          className="w-full text-xs border border-gray-200 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+          placeholder="Flashcard Huy Tutor"
+        />
       </div>
+
+      <RichTextBlockInput
+        label="Slogan / Phụ đề"
+        value={config.subtitle || ''}
+        format={config.subtitle_format}
+        onChangeValue={(val) => onUpdate({ ...config, subtitle: val })}
+        onChangeFormat={(fmt) => onUpdate({ ...config, subtitle_format: fmt })}
+        rows={2}
+        placeholder="Chủ động - Mọi lúc - Mọi nơi"
+      />
 
       <div>
         <label className="block text-[11px] font-bold text-gray-700 mb-1">
@@ -585,7 +581,7 @@ const FeaturesBlockEditor: React.FC<{
   const handleRemoveFeature = (idx: number) => {
     onUpdate({
       ...config,
-      features: features.filter((_, i) => i !== idx),
+      features: (features || []).filter((_, i) => i !== idx),
     });
   };
 
@@ -722,21 +718,27 @@ const FeaturesBlockEditor: React.FC<{
       </div>
 
       {/* DANH SÁCH TÍNH NĂNG NỔI BẬT */}
-      <div className="p-3 bg-gray-50 border border-gray-200 rounded-md space-y-3">
-        <span className="text-xs font-bold text-gray-800 block">
-          3. Danh sách gạch đầu dòng tính năng ({features?.length || 0})
-        </span>
+      <div className="p-3 bg-gray-50 border border-gray-200 rounded-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-gray-800">
+            3. Danh sách gạch đầu dòng tính năng ({features?.length || 0})
+          </span>
+          <FormatModeSwitcher
+            value={config.features_format}
+            onChange={(fmt) => onUpdate({ ...config, features_format: fmt })}
+          />
+        </div>
 
         <div className="space-y-1.5">
           {(features || []).map((feat, idx) => (
-            <div key={idx} className="flex items-center gap-2 bg-white p-1.5 border border-gray-200 rounded">
+            <div key={idx} className="flex items-center gap-2 bg-white p-1.5 border border-gray-200 rounded-sm">
               <span className="text-[10px] font-bold text-gray-400 w-4 text-center">{idx + 1}</span>
               <input
                 type="text"
                 value={feat}
                 onChange={(e) => {
                   const val = e.target.value;
-                  const next = [...features];
+                  const next = [...(features || [])];
                   next[idx] = val;
                   onUpdate({ ...config, features: next });
                 }}
@@ -759,8 +761,13 @@ const FeaturesBlockEditor: React.FC<{
             type="text"
             value={newFeatureText}
             onChange={(e) => setNewFeatureText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleAddFeature()}
-            className="flex-1 text-xs border border-gray-200 rounded px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddFeature();
+              }
+            }}
+            className="flex-1 text-xs border border-gray-200 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
             placeholder="Nhập tính năng mới rồi nhấn Thêm..."
           />
           <button
@@ -795,7 +802,7 @@ const FreeTierBlockEditor: React.FC<{
   const handleRemoveRule = (idx: number) => {
     onUpdate({
       ...config,
-      rules: config.rules.filter((_, i) => i !== idx),
+      rules: (config.rules || []).filter((_, i) => i !== idx),
     });
   };
 
@@ -809,21 +816,18 @@ const FreeTierBlockEditor: React.FC<{
           type="text"
           value={config.title}
           onChange={(e) => onUpdate({ ...config, title: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+          className="w-full text-xs border border-gray-200 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] outline-none"
         />
       </div>
 
-      <div>
-        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-          Mô tả điều kiện áp dụng
-        </label>
-        <textarea
-          rows={2}
-          value={config.description}
-          onChange={(e) => onUpdate({ ...config, description: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-        />
-      </div>
+      <RichTextBlockInput
+        label="Mô tả điều kiện áp dụng"
+        value={config.description || ''}
+        format={config.content_format}
+        onChangeValue={(val) => onUpdate({ ...config, description: val })}
+        onChangeFormat={(fmt) => onUpdate({ ...config, content_format: fmt })}
+        rows={3}
+      />
 
       <div>
         <label className="block text-[11px] font-bold text-gray-700 mb-1">
@@ -833,25 +837,31 @@ const FreeTierBlockEditor: React.FC<{
           type="text"
           value={config.rules_title || ''}
           onChange={(e) => onUpdate({ ...config, rules_title: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+          className="w-full text-xs border border-gray-200 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] outline-none"
         />
       </div>
 
       <div className="space-y-2">
-        <label className="block text-[11px] font-bold text-gray-700">
-          Các điều khoản quy định số lượng tài khoản:
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="block text-[11px] font-bold text-gray-700">
+            Các điều khoản quy định số lượng tài khoản:
+          </label>
+          <FormatModeSwitcher
+            value={config.rules_format}
+            onChange={(fmt) => onUpdate({ ...config, rules_format: fmt })}
+          />
+        </div>
         {(config.rules || []).map((rule, idx) => (
-          <div key={idx} className="flex items-start gap-2 bg-gray-50 p-2 border border-gray-200 rounded">
+          <div key={idx} className="flex items-start gap-2 bg-gray-50 p-2 border border-gray-200 rounded-sm">
             <textarea
               rows={2}
               value={rule}
               onChange={(e) => {
-                const next = [...config.rules];
+                const next = [...(config.rules || [])];
                 next[idx] = e.target.value;
                 onUpdate({ ...config, rules: next });
               }}
-              className="flex-1 text-xs border border-gray-200 rounded p-1 outline-none"
+              className="flex-1 text-xs border border-gray-200 rounded-sm p-1 outline-none bg-white"
             />
             <button
               type="button"
@@ -912,31 +922,26 @@ const PricingBlockEditor: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-            Tiêu đề phần
-          </label>
-          <input
-            type="text"
-            value={config.title}
-            onChange={(e) => onUpdate({ ...config, title: e.target.value })}
-            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-            Mô tả quyền lợi
-          </label>
-          <input
-            type="text"
-            value={config.benefit_text}
-            onChange={(e) => onUpdate({ ...config, benefit_text: e.target.value })}
-            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-          />
-        </div>
+      <div>
+        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+          Tiêu đề phần
+        </label>
+        <input
+          type="text"
+          value={config.title}
+          onChange={(e) => onUpdate({ ...config, title: e.target.value })}
+          className="w-full text-xs border border-gray-200 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+        />
       </div>
+
+      <RichTextBlockInput
+        label="Mô tả quyền lợi"
+        value={config.benefit_text || ''}
+        format={config.benefit_format}
+        onChangeValue={(val) => onUpdate({ ...config, benefit_text: val })}
+        onChangeFormat={(fmt) => onUpdate({ ...config, benefit_format: fmt })}
+        rows={2}
+      />
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
@@ -1155,31 +1160,25 @@ const ContactNoticeBlockEditor: React.FC<{
 }> = ({ config, onUpdate }) => {
   return (
     <div className="space-y-4">
-      <div>
-        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-          Hướng dẫn đặt số lượng lớn (Dành cho Thầy/Cô)
-        </label>
-        <textarea
-          rows={3}
-          value={config.bulk_order_text}
-          onChange={(e) => onUpdate({ ...config, bulk_order_text: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-        />
-      </div>
+      <RichTextBlockInput
+        label="Hướng dẫn đặt số lượng lớn (Dành cho Thầy/Cô)"
+        value={config.bulk_order_text || ''}
+        format={config.bulk_order_format}
+        onChangeValue={(val) => onUpdate({ ...config, bulk_order_text: val })}
+        onChangeFormat={(fmt) => onUpdate({ ...config, bulk_order_format: fmt })}
+        rows={3}
+      />
 
-      <div>
-        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-          Thông báo sau khi đăng ký &amp; kiểm tra hộp thư
-        </label>
-        <textarea
-          rows={3}
-          value={config.delivery_notice_text}
-          onChange={(e) => onUpdate({ ...config, delivery_notice_text: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-        />
-      </div>
+      <RichTextBlockInput
+        label="Thông báo sau khi đăng ký & kiểm tra hộp thư"
+        value={config.delivery_notice_text || ''}
+        format={config.delivery_notice_format}
+        onChangeValue={(val) => onUpdate({ ...config, delivery_notice_text: val })}
+        onChangeFormat={(fmt) => onUpdate({ ...config, delivery_notice_format: fmt })}
+        rows={3}
+      />
 
-      <div className="p-3 bg-pink-50 border border-pink-100 rounded text-[11px] text-pink-800 space-y-1">
+      <div className="p-3 bg-pink-50 border border-pink-100 rounded-sm text-[11px] text-pink-800 space-y-1">
         <div className="font-bold">Lưu ý tuân thủ quy chuẩn bảo mật:</div>
         <div>
           Đường link Fanpage và Email hỗ trợ được tự động kế thừa từ mục <strong>Cài đặt hệ thống (SiteConfigs)</strong>. Bạn không cần nhập cứng link hoặc email để tránh lộ hoặc sai lệch thông tin.

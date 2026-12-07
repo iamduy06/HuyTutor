@@ -706,11 +706,11 @@ export const AdminPage: React.FC = () => {
       const introBlock = blocks.find((b) => b.type === 'product_intro');
       if (introBlock?.config) {
         const iCfg = introBlock.config as ProductIntroBlockConfig;
-        if (Array.isArray(iCfg.paragraphs) && iCfg.paragraphs.length > 0) {
-          payloadToSave.short_desc = iCfg.paragraphs[0];
+        if (Array.isArray(iCfg.paragraphs)) {
+          payloadToSave.short_desc = iCfg.paragraphs.filter((p) => p && p.trim()).join('\n\n');
         }
-        if (Array.isArray(iCfg.bullets) && iCfg.bullets.length > 0) {
-          payloadToSave.features = iCfg.bullets.map((b) => b.text).filter(Boolean);
+        if (Array.isArray(iCfg.bullets)) {
+          payloadToSave.features = iCfg.bullets.map((b) => (b.text || '').trim()).filter(Boolean);
         }
       }
 

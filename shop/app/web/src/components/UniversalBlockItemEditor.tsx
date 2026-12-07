@@ -52,6 +52,7 @@ import {
 import { R2ImageUploader } from './R2ImageUploader';
 import { R2MultiImageUploader } from './R2MultiImageUploader';
 import { CustomHtmlBlockEditor } from './CustomHtmlBlockEditor';
+import { FormatModeSwitcher, RichTextBlockInput } from './RichTextBlockInput';
 
 // =========================================================================
 // CategoriesGridBlockEditor: Trình soạn thảo Lưới Danh Mục Trang Chủ
@@ -1112,16 +1113,22 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
         </div>
 
         <div>
-          <label className="block font-bold text-gray-700 mb-1">Các gạch đầu dòng cam kết (mỗi dòng một ý)</label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="font-bold text-gray-700">Các gạch đầu dòng cam kết (mỗi dòng một ý)</label>
+            <FormatModeSwitcher
+              value={heroCfg.bullets_format}
+              onChange={(fmt) => onUpdateConfig({ bullets_format: fmt })}
+            />
+          </div>
           <textarea
             rows={4}
             value={(heroCfg.bullets || []).join('\n')}
             onChange={(e) =>
               onUpdateConfig({
-                bullets: e.target.value.split('\n').filter((l) => l.trim().length > 0),
+                bullets: e.target.value.split('\n'),
               })
             }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none text-xs"
             placeholder="150+ đề thi thử, 9+ tài liệu bổ sung&#10;Hệ thống flashcard trực tuyến..."
           />
         </div>
@@ -1505,16 +1512,15 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
           </div>
         </div>
 
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Mô tả phụ</label>
-          <textarea
-            rows={2}
-            value={fcHeroCfg.subtitle || ''}
-            onChange={(e) => onUpdateConfig({ subtitle: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-            placeholder="Phương pháp lặp lại ngắt quãng khoa học..."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Mô tả phụ"
+          value={fcHeroCfg.subtitle || ''}
+          format={fcHeroCfg.subtitle_format}
+          onChangeValue={(val) => onUpdateConfig({ subtitle: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ subtitle_format: fmt })}
+          rows={2}
+          placeholder="Phương pháp lặp lại ngắt quãng khoa học..."
+        />
       </div>
     );
   }
@@ -1526,28 +1532,26 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
     const catHeroCfg = cfg as CategoryHeroBlockConfig;
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Tiêu đề danh mục (Đỏ đậm)</label>
-            <input
-              type="text"
-              value={catHeroCfg.title || ''}
-              onChange={(e) => onUpdateConfig({ title: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-              placeholder="Tài liệu Tiếng Anh Chuẩn Mực"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Mô tả phụ</label>
-            <input
-              type="text"
-              value={catHeroCfg.subtitle || ''}
-              onChange={(e) => onUpdateConfig({ subtitle: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-              placeholder="Tuyển tập tài liệu chất lượng cao..."
-            />
-          </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Tiêu đề danh mục (Đỏ đậm)</label>
+          <input
+            type="text"
+            value={catHeroCfg.title || ''}
+            onChange={(e) => onUpdateConfig({ title: e.target.value })}
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049]"
+            placeholder="Tài liệu Tiếng Anh Chuẩn Mực"
+          />
         </div>
+
+        <RichTextBlockInput
+          label="Mô tả phụ"
+          value={catHeroCfg.subtitle || ''}
+          format={catHeroCfg.subtitle_format}
+          onChangeValue={(val) => onUpdateConfig({ subtitle: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ subtitle_format: fmt })}
+          rows={2}
+          placeholder="Tuyển tập tài liệu chất lượng cao..."
+        />
 
         <div className="flex items-center gap-2">
           <input
@@ -1773,45 +1777,30 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
   }
 
   // ==========================================
-  // 8. HỘP GHI CHÚ / THÔNG BÁO (notice_text, category_notice, combo_notice, flashcard_contact_notice)
+  // 8. HỘP GHI CHÚ / THÔNG BÁO (Tách riêng từng loại khối Notice)
   // ==========================================
-  if (
-    block.type === 'notice_text' ||
-    block.type === 'category_notice' ||
-    block.type === 'combo_notice' ||
-    block.type === 'flashcard_contact_notice'
-  ) {
-    const textContent = cfg.text || cfg.content || cfg.bulk_order_text || '';
-    const ctaText = cfg.cta_button_text || '';
-    const ctaLink = cfg.cta_button_link || '';
-
+  if (block.type === 'notice_text') {
+    const noticeCfg = cfg as HomepageNoticeTextConfig;
     return (
       <div className="space-y-4">
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Nội dung thông báo / Ghi chú</label>
-          <textarea
-            rows={3}
-            value={textContent}
-            onChange={(e) =>
-              onUpdateConfig({
-                text: e.target.value,
-                content: e.target.value,
-                bulk_order_text: e.target.value,
-              })
-            }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-            placeholder="Nội dung thông báo..."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Nội dung thông báo / Ghi chú"
+          value={noticeCfg.text || ''}
+          format={noticeCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={3}
+          placeholder="Nội dung thông báo..."
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block font-bold text-gray-700 mb-1">Chữ trên nút CTA (nếu có)</label>
             <input
               type="text"
-              value={ctaText}
+              value={noticeCfg.cta_button_text || ''}
               onChange={(e) => onUpdateConfig({ cta_button_text: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049]"
               placeholder="Tham gia ngay / Đăng ký"
             />
           </div>
@@ -1819,10 +1808,160 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
             <label className="block font-bold text-gray-700 mb-1">Link nút CTA</label>
             <input
               type="text"
-              value={ctaLink}
+              value={noticeCfg.cta_button_link || ''}
               onChange={(e) => onUpdateConfig({ cta_button_link: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-              placeholder="https://... hoặc /combo-thpt"
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049]"
+              placeholder="/combo-thpt"
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === 'category_notice') {
+    const catNoticeCfg = cfg as CategoryNoticeBlockConfig;
+    return (
+      <div className="space-y-4">
+        <div>
+          <label className="block font-bold text-gray-700 mb-1 text-xs">
+            Màu nền hộp thông báo
+          </label>
+          <select
+            value={catNoticeCfg.bg_style || 'pink'}
+            onChange={(e) =>
+              onUpdateConfig({ bg_style: e.target.value as 'pink' | 'gray' | 'white' })
+            }
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+          >
+            <option value="pink">Hồng nhạt (Nổi bật chuẩn Shop)</option>
+            <option value="gray">Xám nhạt (Trung tính)</option>
+            <option value="white">Trắng (Viền mảnh)</option>
+          </select>
+        </div>
+
+        <RichTextBlockInput
+          label="Tiêu đề thông báo (tùy chọn)"
+          value={catNoticeCfg.title || ''}
+          format={catNoticeCfg.title_format}
+          onChangeValue={(val) => onUpdateConfig({ title: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ title_format: fmt })}
+          rows={2}
+          allowInlinePreview={true}
+          placeholder="Lưu ý dành cho Quý Thầy/Cô..."
+        />
+
+        <RichTextBlockInput
+          label="Nội dung thông báo / Ghi chú"
+          value={catNoticeCfg.content || ''}
+          format={catNoticeCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ content: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={4}
+          placeholder="Nội dung thông báo..."
+        />
+      </div>
+    );
+  }
+
+  if (block.type === 'combo_notice') {
+    const comboNoticeCfg = cfg as ComboNoticeBlockConfig;
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block font-bold text-gray-700 mb-1 text-xs">
+              Nhãn huy hiệu (Badge label)
+            </label>
+            <input
+              type="text"
+              value={comboNoticeCfg.badge_label || ''}
+              onChange={(e) => onUpdateConfig({ badge_label: e.target.value })}
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+              placeholder="LƯU Ý / QUAN TRỌNG"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1 text-xs">
+              Màu sắc chủ đề (Theme)
+            </label>
+            <select
+              value={comboNoticeCfg.theme || 'pink'}
+              onChange={(e) =>
+                onUpdateConfig({
+                  theme: e.target.value as 'pink' | 'amber' | 'sky' | 'emerald',
+                })
+              }
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+            >
+              <option value="pink">Hồng (Pink - Mặc định)</option>
+              <option value="amber">Vàng cam (Amber)</option>
+              <option value="sky">Xanh dương (Sky)</option>
+              <option value="emerald">Xanh ngọc (Emerald)</option>
+            </select>
+          </div>
+        </div>
+
+        <RichTextBlockInput
+          label="Nội dung thông báo / Ghi chú"
+          value={comboNoticeCfg.content || ''}
+          format={comboNoticeCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ content: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={3}
+          placeholder="Nội dung thông báo..."
+        />
+      </div>
+    );
+  }
+
+  if (block.type === 'flashcard_contact_notice') {
+    const contactCfg = cfg as FlashcardContactNoticeBlockConfig;
+    return (
+      <div className="space-y-4">
+        <RichTextBlockInput
+          label="Nội dung liên hệ đặt mua số lượng lớn"
+          value={contactCfg.bulk_order_text || ''}
+          format={contactCfg.bulk_order_format}
+          onChangeValue={(val) => onUpdateConfig({ bulk_order_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ bulk_order_format: fmt })}
+          rows={3}
+          placeholder="Với giáo viên, trường học hoặc trung tâm muốn mua số lượng lớn, vui lòng liên hệ..."
+        />
+
+        <RichTextBlockInput
+          label="Thông báo thời gian giao nhận / kích hoạt"
+          value={contactCfg.delivery_notice_text || ''}
+          format={contactCfg.delivery_notice_format}
+          onChangeValue={(val) => onUpdateConfig({ delivery_notice_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ delivery_notice_format: fmt })}
+          rows={3}
+          placeholder="Hệ thống tự động kích hoạt tài khoản ngay sau khi thanh toán..."
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block font-bold text-gray-700 mb-1 text-xs">
+              Email liên hệ tùy chỉnh (tùy chọn)
+            </label>
+            <input
+              type="text"
+              value={contactCfg.custom_email || ''}
+              onChange={(e) => onUpdateConfig({ custom_email: e.target.value })}
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+              placeholder="Để trống sẽ dùng email hệ thống"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1 text-xs">
+              Link Fanpage tùy chỉnh (tùy chọn)
+            </label>
+            <input
+              type="text"
+              value={contactCfg.custom_fanpage_url || ''}
+              onChange={(e) => onUpdateConfig({ custom_fanpage_url: e.target.value })}
+              className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+              placeholder="Để trống sẽ dùng Fanpage trong Footer"
             />
           </div>
         </div>
@@ -1835,22 +1974,22 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
   // ==========================================
   if (block.type === 'product_intro') {
     const introCfg = cfg as ProductIntroBlockConfig;
+    const currentBullets = Array.isArray(introCfg.bullets) ? introCfg.bullets : [];
     return (
       <div className="space-y-4">
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Đoạn văn giới thiệu tổng quan</label>
-          <textarea
-            rows={3}
-            value={(introCfg.paragraphs || []).join('\n\n')}
-            onChange={(e) =>
-              onUpdateConfig({
-                paragraphs: e.target.value.split('\n\n').filter((p) => p.trim().length > 0),
-              })
-            }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-            placeholder="Tài liệu được biên soạn kỹ lưỡng..."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Đoạn văn giới thiệu tổng quan"
+          value={(introCfg.paragraphs || []).join('\n\n')}
+          format={introCfg.content_format}
+          onChangeValue={(val) =>
+            onUpdateConfig({
+              paragraphs: val.length > 0 ? [val] : [],
+            })
+          }
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={4}
+          placeholder="Tài liệu được biên soạn kỹ lưỡng..."
+        />
 
         <div>
           <label className="block font-bold text-gray-700 mb-1">Tiêu đề danh sách điểm nổi bật</label>
@@ -1858,25 +1997,32 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
             type="text"
             value={introCfg.bullets_title || ''}
             onChange={(e) => onUpdateConfig({ bullets_title: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049]"
             placeholder="ĐIỂM NỔI BẬT CỦA TÀI LIỆU:"
           />
         </div>
 
         <div>
-          <label className="block font-bold text-gray-700 mb-1">Các gạch đầu dòng (mỗi dòng một ý)</label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="font-bold text-gray-700">Các gạch đầu dòng (mỗi dòng một ý)</label>
+            <FormatModeSwitcher
+              value={introCfg.bullets_format}
+              onChange={(fmt) => onUpdateConfig({ bullets_format: fmt })}
+            />
+          </div>
           <textarea
             rows={4}
-            value={(introCfg.bullets || []).map((b) => b.text).join('\n')}
+            value={currentBullets.map((b) => b.text).join('\n')}
             onChange={(e) =>
               onUpdateConfig({
-                bullets: e.target.value
-                  .split('\n')
-                  .filter((l) => l.trim().length > 0)
-                  .map((t, idx) => ({ id: `b_${idx}`, text: t, is_highlight: idx === 0 })),
+                bullets: e.target.value.split('\n').map((t, idx) => ({
+                  id: currentBullets[idx]?.id || `b_${idx}`,
+                  text: t,
+                  is_highlight: currentBullets[idx]?.is_highlight ?? idx === 0,
+                })),
               })
             }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none text-xs"
             placeholder="Đáp án chi tiết, dịch nghĩa toàn bộ...&#10;File Word chuẩn font..."
           />
         </div>
@@ -1971,15 +2117,21 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
         </div>
 
         <div>
-          <label className="block font-bold text-gray-700 mb-1">Các đề / chủ đề liệt kê (mỗi dòng một mục)</label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="font-bold text-gray-700">Các đề / chủ đề liệt kê (mỗi dòng một mục)</label>
+            <FormatModeSwitcher
+              value={accCfg.items_format}
+              onChange={(fmt) => onUpdateConfig({ items_format: fmt })}
+            />
+          </div>
           <textarea
             rows={6}
             value={(currentAcc.items || []).join('\n')}
             onChange={(e) => {
-              const items = e.target.value.split('\n').filter((l) => l.trim().length > 0);
+              const items = e.target.value.split('\n');
               updateAccordion({ items });
             }}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs leading-relaxed"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none bg-white text-xs leading-relaxed"
             placeholder="Đề 01: Khởi động cơ bản&#10;Đề 02: Tăng tốc nâng cao&#10;Đề 03: Về đích điểm 10..."
           />
         </div>
@@ -2184,27 +2336,27 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
             </div>
 
             {/* Các trường cấu hình nhóm */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-gray-700 mb-1">Tiêu đề nhóm đọc thử</label>
                 <input
                   type="text"
                   value={group.title || ''}
                   onChange={(e) => handleUpdateGroup(groupIdx, { title: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white font-bold"
+                  className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white font-bold"
                   placeholder="Demo Đề thi / Demo Đáp án chi tiết"
                 />
               </div>
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">Mô tả ngắn (tùy chọn)</label>
-                <input
-                  type="text"
-                  value={group.description || ''}
-                  onChange={(e) => handleUpdateGroup(groupIdx, { description: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white"
-                  placeholder="Bao gồm 5 câu trắc nghiệm đầu tiên..."
-                />
-              </div>
+              <RichTextBlockInput
+                label="Mô tả ngắn (tùy chọn)"
+                value={group.description || ''}
+                format={group.description_format}
+                onChangeValue={(val) => handleUpdateGroup(groupIdx, { description: val })}
+                onChangeFormat={(fmt) => handleUpdateGroup(groupIdx, { description_format: fmt })}
+                rows={2}
+                allowInlinePreview={true}
+                placeholder="Bao gồm 5 câu trắc nghiệm đầu tiên..."
+              />
             </div>
 
             {/* Trạng thái mở rộng / thu gọn riêng cho nhóm này */}
@@ -2348,28 +2500,26 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Mô tả ngắn</label>
-            <input
-              type="text"
-              value={cfg.subtitle || ''}
-              onChange={(e) => onUpdateConfig({ subtitle: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white"
-              placeholder="Nhấn nút bên dưới để tải về miễn phí trọn bộ file Word/PDF."
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Link tải về trực tiếp (Google Drive)</label>
-            <input
-              type="text"
-              value={cfg.download_url || ''}
-              onChange={(e) => onUpdateConfig({ download_url: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white"
-              placeholder="https://drive.google.com/..."
-            />
-          </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Link tải về trực tiếp (Google Drive)</label>
+          <input
+            type="text"
+            value={cfg.download_url || ''}
+            onChange={(e) => onUpdateConfig({ download_url: e.target.value })}
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white"
+            placeholder="Link Google Drive hoặc URL tải về..."
+          />
         </div>
+
+        <RichTextBlockInput
+          label="Mô tả ngắn"
+          value={cfg.subtitle || ''}
+          format={cfg.content_format ?? cfg.subtitle_format}
+          onChangeValue={(val) => onUpdateConfig({ subtitle: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={2}
+          placeholder="Nhấn nút bên dưới để tải về miễn phí trọn bộ file Word/PDF."
+        />
 
         {/* Danh sách ảnh đọc thử A4 cho quà tặng */}
         <R2MultiImageUploader
@@ -2391,18 +2541,25 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
     const bottomCfg = cfg as BottomCtaBlockConfig;
     return (
       <div className="space-y-4 text-xs">
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">
-            Dòng chữ cảm ơn chân trang (hiển thị màu đen căn trái)
-          </label>
-          <input
-            type="text"
-            value={bottomCfg.thank_you_text !== undefined ? bottomCfg.thank_you_text : 'Cảm ơn Quý Thầy/Cô và các bạn đã tham khảo tài liệu này!'}
-            onChange={(e) => onUpdateConfig({ thank_you_text: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white font-medium"
-            placeholder="Cảm ơn Quý Thầy/Cô và các bạn đã tham khảo tài liệu này!"
-          />
-        </div>
+        <RichTextBlockInput
+          label="Dòng chữ cảm ơn chân trang (hiển thị màu đen căn trái)"
+          value={bottomCfg.thank_you_text !== undefined ? bottomCfg.thank_you_text : 'Cảm ơn Quý Thầy/Cô và các bạn đã tham khảo tài liệu này!'}
+          format={bottomCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ thank_you_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={2}
+          placeholder="Cảm ơn Quý Thầy/Cô và các bạn đã tham khảo tài liệu này!"
+        />
+
+        <RichTextBlockInput
+          label="Dòng chữ phụ bên dưới lời cảm ơn (tùy chọn)"
+          value={bottomCfg.sub_text || ''}
+          format={bottomCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ sub_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={2}
+          placeholder="Thông tin bổ sung trước nút đặt hàng..."
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -2489,16 +2646,15 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
           </div>
         </div>
 
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Dòng ghi chú / Cảm ơn chân trang</label>
-          <input
-            type="text"
-            value={cfg.note_text || cfg.thank_you_text || ''}
-            onChange={(e) => onUpdateConfig({ note_text: e.target.value, thank_you_text: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-            placeholder="Cảm ơn Quý Thầy/Cô đã đồng hành cùng Huy Tutor."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Dòng ghi chú / Cảm ơn chân trang"
+          value={cfg.note_text || cfg.thank_you_text || ''}
+          format={cfg.note_format}
+          onChangeValue={(val) => onUpdateConfig({ note_text: val, thank_you_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ note_format: fmt })}
+          rows={2}
+          placeholder="Cảm ơn Quý Thầy/Cô đã đồng hành cùng Huy Tutor."
+        />
       </div>
     );
   }
@@ -2798,16 +2954,15 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
     const donateCfg = cfg as GiftDonateCtaConfig;
     return (
       <div className="space-y-4">
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Lời kêu gọi ủng hộ (Prompt text)</label>
-          <textarea
-            rows={3}
-            value={donateCfg.prompt_text || ''}
-            onChange={(e) => onUpdateConfig({ prompt_text: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-            placeholder="Nếu tài liệu này hữu ích, bạn có thể ủng hộ tác giả ly cà phê..."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Lời kêu gọi ủng hộ (Prompt text)"
+          value={donateCfg.prompt_text || ''}
+          format={donateCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ prompt_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={3}
+          placeholder="Nếu tài liệu này hữu ích, bạn có thể ủng hộ tác giả ly cà phê..."
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -2908,28 +3063,26 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
 
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Tiêu đề chính</label>
-            <input
-              type="text"
-              value={ancCfg.title || ''}
-              onChange={(e) => onUpdateConfig({ title: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-              placeholder="Tài liệu & Quà tặng miễn phí"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Mô tả phụ</label>
-            <input
-              type="text"
-              value={ancCfg.subtitle || ''}
-              onChange={(e) => onUpdateConfig({ subtitle: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-              placeholder="Chọn mục tài liệu bạn muốn nhận..."
-            />
-          </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Tiêu đề chính</label>
+          <input
+            type="text"
+            value={ancCfg.title || ''}
+            onChange={(e) => onUpdateConfig({ title: e.target.value })}
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+            placeholder="Tài liệu & Quà tặng miễn phí"
+          />
         </div>
+
+        <RichTextBlockInput
+          label="Mô tả phụ"
+          value={ancCfg.subtitle || ''}
+          format={ancCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ subtitle: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={2}
+          placeholder="Chọn mục tài liệu bạn muốn nhận..."
+        />
 
         <div className="border border-gray-200 rounded-md p-3 bg-gray-50 space-y-2">
           <div className="flex items-center justify-between">
@@ -3011,28 +3164,26 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
 
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Tiêu đề bảng giá</label>
-            <input
-              type="text"
-              value={priceCfg.title || ''}
-              onChange={(e) => onUpdateConfig({ title: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-              placeholder="BẢNG GIÁ FLASHCARD CÁ NHÂN"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Mô tả quyền lợi chung</label>
-            <input
-              type="text"
-              value={priceCfg.benefit_text || ''}
-              onChange={(e) => onUpdateConfig({ benefit_text: e.target.value })}
-              className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-              placeholder="Đầy đủ tính năng học thông minh Spaced Repetition"
-            />
-          </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Tiêu đề bảng giá</label>
+          <input
+            type="text"
+            value={priceCfg.title || ''}
+            onChange={(e) => onUpdateConfig({ title: e.target.value })}
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+            placeholder="BẢNG GIÁ FLASHCARD CÁ NHÂN"
+          />
         </div>
+
+        <RichTextBlockInput
+          label="Mô tả quyền lợi chung"
+          value={priceCfg.benefit_text || ''}
+          format={priceCfg.benefit_format}
+          onChangeValue={(val) => onUpdateConfig({ benefit_text: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ benefit_format: fmt })}
+          rows={2}
+          placeholder="Đầy đủ tính năng học thông minh Spaced Repetition"
+        />
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -3297,18 +3448,24 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
 
         {/* Danh sách các tính năng nổi bật */}
         <div>
-          <label className="block font-bold text-gray-700 mb-1">
-            Danh sách tính năng nổi bật (mỗi dòng một tính năng)
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="font-bold text-gray-700">
+              Danh sách tính năng nổi bật (mỗi dòng một tính năng)
+            </label>
+            <FormatModeSwitcher
+              value={featCfg.features_format}
+              onChange={(fmt) => onUpdateConfig({ features_format: fmt })}
+            />
+          </div>
           <textarea
             rows={5}
             value={features.join('\n')}
             onChange={(e) =>
               onUpdateConfig({
-                features: e.target.value.split('\n').filter((l) => l.trim().length > 0),
+                features: e.target.value.split('\n'),
               })
             }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none bg-white text-xs"
             placeholder="Thuật toán lặp lại ngắt quãng Spaced Repetition&#10;Phát âm chuẩn giọng bản xứ Anh - Mỹ&#10;Theo dõi tiến độ học tập hàng ngày..."
           />
         </div>
@@ -3347,30 +3504,35 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
           </div>
         </div>
 
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Mô tả chi tiết</label>
-          <textarea
-            rows={3}
-            value={freeCfg.description || ''}
-            onChange={(e) => onUpdateConfig({ description: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
-            placeholder="Bạn có thể học thử miễn phí các bộ từ vựng căn bản trước khi nâng cấp gói PRO..."
-          />
-        </div>
+        <RichTextBlockInput
+          label="Mô tả chi tiết"
+          value={freeCfg.description || ''}
+          format={freeCfg.content_format}
+          onChangeValue={(val) => onUpdateConfig({ description: val })}
+          onChangeFormat={(fmt) => onUpdateConfig({ content_format: fmt })}
+          rows={3}
+          placeholder="Bạn có thể học thử miễn phí các bộ từ vựng căn bản trước khi nâng cấp gói PRO..."
+        />
 
         <div>
-          <label className="block font-bold text-gray-700 mb-1">
-            Các điều khoản / gạch đầu dòng (mỗi dòng một ý)
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="font-bold text-gray-700">
+              Các điều khoản / gạch đầu dòng (mỗi dòng một ý)
+            </label>
+            <FormatModeSwitcher
+              value={freeCfg.rules_format}
+              onChange={(fmt) => onUpdateConfig({ rules_format: fmt })}
+            />
+          </div>
           <textarea
             rows={4}
             value={rules.join('\n')}
             onChange={(e) =>
               onUpdateConfig({
-                rules: e.target.value.split('\n').filter((l) => l.trim().length > 0),
+                rules: e.target.value.split('\n'),
               })
             }
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none bg-white text-xs"
             placeholder="Miễn phí trọn đời cho 2 bộ từ vựng đầu tiên&#10;Được truy cập đầy đủ âm thanh và ví dụ..."
           />
         </div>

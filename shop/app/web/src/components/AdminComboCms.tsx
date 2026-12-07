@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { R2ImageUploader } from './R2ImageUploader';
+import { RichTextBlockInput } from './RichTextBlockInput';
 import {
   ComboBannerBlockConfig,
   ComboBlockType,
@@ -1317,37 +1318,38 @@ export const EditComboBottomCtaConfig: React.FC<{
   onUpdate: (cfg: Partial<ComboBottomCtaBlockConfig>) => void;
 }> = ({ config, onUpdate }) => {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      <div>
-        <label className="block font-bold text-gray-700 mb-1">Chữ trên nút đỏ</label>
-        <input
-          type="text"
-          value={config.btn_title || ''}
-          onChange={(e) => onUpdate({ btn_title: e.target.value })}
-          placeholder="Mua ngay"
-          className="w-full border border-gray-300 rounded px-2.5 py-1.5"
-        />
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Chữ trên nút đỏ</label>
+          <input
+            type="text"
+            value={config.btn_title || ''}
+            onChange={(e) => onUpdate({ btn_title: e.target.value })}
+            placeholder="Mua ngay"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5"
+          />
+        </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Nhãn ưu đãi vàng</label>
+          <input
+            type="text"
+            value={config.discount_text || ''}
+            onChange={(e) => onUpdate({ discount_text: e.target.value })}
+            placeholder="Giảm tới 25%"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5"
+          />
+        </div>
       </div>
-      <div>
-        <label className="block font-bold text-gray-700 mb-1">Nhãn ưu đãi vàng</label>
-        <input
-          type="text"
-          value={config.discount_text || ''}
-          onChange={(e) => onUpdate({ discount_text: e.target.value })}
-          placeholder="Giảm tới 25%"
-          className="w-full border border-gray-300 rounded px-2.5 py-1.5"
-        />
-      </div>
-      <div>
-        <label className="block font-bold text-gray-700 mb-1">Dòng ghi chú chân trang</label>
-        <input
-          type="text"
-          value={config.note_text || ''}
-          onChange={(e) => onUpdate({ note_text: e.target.value })}
-          placeholder="* Điểm thành viên được tích lũy..."
-          className="w-full border border-gray-300 rounded px-2.5 py-1.5"
-        />
-      </div>
+      <RichTextBlockInput
+        label="Dòng ghi chú chân trang"
+        value={config.note_text || ''}
+        format={config.note_format}
+        onChangeValue={(val) => onUpdate({ note_text: val })}
+        onChangeFormat={(fmt) => onUpdate({ note_format: fmt })}
+        rows={2}
+        placeholder="* Điểm thành viên được tích lũy..."
+      />
     </div>
   );
 };
@@ -1392,25 +1394,41 @@ export const EditComboNoticeConfig: React.FC<{
 }> = ({ config, onUpdate }) => {
   return (
     <div className="space-y-3">
-      <div>
-        <label className="block font-bold text-gray-700 mb-1">Nhãn thẻ</label>
-        <input
-          type="text"
-          value={config.badge_label || ''}
-          onChange={(e) => onUpdate({ badge_label: e.target.value })}
-          placeholder="LƯU Ý"
-          className="w-full border border-gray-300 rounded px-2.5 py-1.5"
-        />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Nhãn thẻ</label>
+          <input
+            type="text"
+            value={config.badge_label || ''}
+            onChange={(e) => onUpdate({ badge_label: e.target.value })}
+            placeholder="LƯU Ý"
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5"
+          />
+        </div>
+        <div>
+          <label className="block font-bold text-gray-700 mb-1">Tông màu hộp thông báo</label>
+          <select
+            value={config.theme || 'pink'}
+            onChange={(e) =>
+              onUpdate({ theme: e.target.value as ComboNoticeBlockConfig['theme'] })
+            }
+            className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 bg-white text-xs font-semibold"
+          >
+            <option value="pink">Hồng (Mặc định)</option>
+            <option value="amber">Vàng hổ phách (Lưu ý)</option>
+            <option value="sky">Xanh dương (Thông tin)</option>
+            <option value="emerald">Xanh lá (Khuyến nghị)</option>
+          </select>
+        </div>
       </div>
-      <div>
-        <label className="block font-bold text-gray-700 mb-1">Nội dung thông báo</label>
-        <textarea
-          rows={3}
-          value={config.content || ''}
-          onChange={(e) => onUpdate({ content: e.target.value })}
-          className="w-full border border-gray-300 rounded px-2.5 py-1.5"
-        />
-      </div>
+      <RichTextBlockInput
+        label="Nội dung thông báo"
+        value={config.content || ''}
+        format={config.content_format}
+        onChangeValue={(val) => onUpdate({ content: val })}
+        onChangeFormat={(fmt) => onUpdate({ content_format: fmt })}
+        rows={3}
+      />
     </div>
   );
 };

@@ -6,9 +6,12 @@ import {
   FooterBrandConfig,
   FooterSocialLink,
   FooterPolicyLink,
+  TextContentFormat,
 } from '../types';
 import { apiClient } from '../api/client';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import { RichTextBlockInput } from './RichTextBlockInput';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 
 interface AdminFooterBusinessInfoCmsProps {
   showToast?: (msg: string) => void;
@@ -18,6 +21,7 @@ const EMPTY_BRAND: FooterBrandConfig = {
   logo_url: '',
   logo_alt: '',
   slogan: '',
+  slogan_format: 'plain',
   home_url: '',
 };
 
@@ -99,6 +103,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
         logo_url: siteConfigs.footer_brand.logo_url || '',
         logo_alt: siteConfigs.footer_brand.logo_alt || '',
         slogan: siteConfigs.footer_brand.slogan || '',
+        slogan_format: siteConfigs.footer_brand.slogan_format,
         home_url: siteConfigs.footer_brand.home_url || '',
       });
     }
@@ -109,7 +114,11 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
       const firstSec = siteConfigs.footer_info_sections[0];
       setHeader(firstSec.header || '');
       setHeaderUrl(firstSec.header_url || '');
-      setItems(Array.isArray(firstSec.items) ? firstSec.items : []);
+      setItems(
+        Array.isArray(firstSec.items)
+          ? firstSec.items.map((it) => ({ ...it }))
+          : []
+      );
     }
     if (Array.isArray(siteConfigs?.footer_policy_links)) {
       setPolicies(siteConfigs.footer_policy_links);
@@ -201,6 +210,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
     const newItem: FooterContentItem = {
       id: `item_${Date.now()}`,
       text: '',
+      text_format: 'plain',
       url: '',
     };
     setItems((prev) => [...prev, newItem]);
@@ -213,8 +223,8 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
 
   const handleUpdateItem = (
     iIdx: number,
-    field: 'text' | 'url',
-    value: string
+    field: 'text' | 'url' | 'text_format',
+    value: string | TextContentFormat
   ) => {
     setItems((prev) =>
       prev.map((it, idx) => (idx === iIdx ? { ...it, [field]: value } : it))
@@ -365,6 +375,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
         logo_url: (brandConfig.logo_url || '').trim(),
         logo_alt: (brandConfig.logo_alt || '').trim(),
         slogan: (brandConfig.slogan || '').trim(),
+        slogan_format: brandConfig.slogan_format || 'plain',
         home_url: (brandConfig.home_url || '').trim() || '/',
       };
 
@@ -376,6 +387,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
           items: items.map((it, idx) => ({
             id: it.id || `item_${idx + 1}`,
             text: (it.text || '').trim(),
+            text_format: it.text_format || 'plain',
             url: (it.url || '').trim(),
           })),
         },
@@ -551,9 +563,11 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                       <div className="text-[10px] text-gray-400 italic">(Chưa có Logo)</div>
                     )}
                     {brandConfig.slogan ? (
-                      <div className="text-[10px] text-gray-500 font-medium">
-                        {brandConfig.slogan}
-                      </div>
+                      <FormattedTextRenderer
+                        content={brandConfig.slogan}
+                        format={brandConfig.slogan_format}
+                        className="text-[10px] text-gray-500 font-medium"
+                      />
                     ) : null}
                   </div>
 
@@ -593,7 +607,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
 
                         if (item.url?.trim()) {
                           return (
-                            <div key={item.id || iIdx} className="flex items-center gap-1.5">
+                            <div key={item.id || iIdx} className="flex items-center gap-1.5 flex-wrap">
                               <a
                                 href={item.url.trim()}
                                 target={item.url.startsWith('http') ? '_blank' : undefined}
@@ -601,14 +615,26 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                                 className="text-blue-700 hover:text-[#e60049] hover:underline transition font-medium"
                                 title={`Liên kết tới: ${item.url}`}
                               >
-                                {item.text}
+                                <FormattedTextRenderer
+                                  content={item.text}
+                                  format={item.text_format}
+                                  variant="inline"
+                                  disableLinks={true}
+                                  inheritTextColor={true}
+                                />
                               </a>
                               <span className="text-[9px] text-gray-400 font-mono">({item.url.trim()})</span>
                             </div>
                           );
                         }
 
-                        return <p key={item.id || iIdx}>{item.text}</p>;
+                        return (
+                          <FormattedTextRenderer
+                            key={item.id || iIdx}
+                            content={item.text}
+                            format={item.text_format}
+                          />
+                        );
                       })
                     )}
                   </div>
@@ -732,7 +758,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
               <div className="p-4 bg-gray-50/50">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-white p-4 border border-gray-200 rounded-sm">
                   {/* Ảnh Logo */}
-                  <div className="md:col-span-5 space-y-2">
+                  <div className="md:col-span-7 space-y-2">
                     <label className="block text-xs font-bold text-gray-800">
                       Ảnh Logo Footer
                     </label>
@@ -781,38 +807,41 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                     </p>
                   </div>
 
-                  {/* Dòng chữ Slogan */}
-                  <div className="md:col-span-4 space-y-1.5">
-                    <label className="block text-xs font-bold text-gray-800">
-                      Dòng chữ Slogan (Phụ đề dưới Logo)
-                    </label>
-                    <input
-                      type="text"
-                      value={brandConfig.slogan || ''}
-                      onChange={(e) => setBrandConfig({ ...brandConfig, slogan: e.target.value })}
-                      placeholder="Nhập slogan thương hiệu (nếu có)..."
-                      className="w-full text-xs border border-gray-300 rounded-sm px-3 py-2 focus:outline-none focus:border-[#e60049]"
-                    />
-                    <p className="text-[10px] text-gray-500">
-                      Hiển thị ngay dưới ảnh Logo ở Cột 1 Footer.
-                    </p>
-                  </div>
-
                   {/* Đường dẫn khi click Logo */}
-                  <div className="md:col-span-3 space-y-1.5">
+                  <div className="md:col-span-5 space-y-1.5">
                     <label className="block text-xs font-bold text-gray-800">
                       Link khi bấm vào Logo
                     </label>
                     <input
                       type="text"
                       value={brandConfig.home_url || '/'}
-                      onChange={(e) => setBrandConfig({ ...brandConfig, home_url: e.target.value })}
+                      onChange={(e) =>
+                        setBrandConfig((prev) => ({ ...prev, home_url: e.target.value }))
+                      }
                       placeholder="/"
                       className="w-full text-xs border border-gray-300 rounded-sm px-3 py-2 font-mono text-gray-700 focus:outline-none focus:border-[#e60049]"
                     />
                     <p className="text-[10px] text-gray-500">
                       Mặc định là trang chủ (&quot;/&quot;).
                     </p>
+                  </div>
+
+                  {/* Dòng chữ Slogan */}
+                  <div className="md:col-span-12">
+                    <RichTextBlockInput
+                      label="Dòng chữ Slogan (Phụ đề dưới Logo)"
+                      value={brandConfig.slogan || ''}
+                      format={brandConfig.slogan_format}
+                      onChangeValue={(val) =>
+                        setBrandConfig((prev) => ({ ...prev, slogan: val }))
+                      }
+                      onChangeFormat={(fmt) =>
+                        setBrandConfig((prev) => ({ ...prev, slogan_format: fmt }))
+                      }
+                      rows={2}
+                      placeholder="Nhập slogan thương hiệu (nếu có)..."
+                      helperText="Hiển thị ngay dưới ảnh Logo ở Cột 1 Footer."
+                    />
                   </div>
                 </div>
               </div>
@@ -914,67 +943,55 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                     </button>
                   </div>
 
-                  <div className="overflow-x-auto border border-gray-200 rounded-sm bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[#fff0f3] text-gray-900 font-extrabold uppercase text-[10px]">
-                        <tr>
-                          <th className="border-b border-gray-200 p-2 w-12 text-center">STT</th>
-                          <th className="border-b border-gray-200 p-2">Nội dung hiển thị (Văn bản thuần)</th>
-                          <th className="border-b border-gray-200 p-2 w-72">
-                            Đường dẫn liên kết (URL - Để trống nếu là plain text)
-                          </th>
-                          <th className="border-b border-gray-200 p-2 w-16 text-center">Xóa</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="p-4 text-center text-gray-400 italic">
-                              Chưa có dòng nội dung nào. Bấm &quot;+ Thêm dòng Content&quot; để thêm.
-                            </td>
-                          </tr>
-                        ) : (
-                          items.map((item, iIdx) => (
-                            <tr
-                              key={item.id || iIdx}
-                              className="hover:bg-gray-50/80 border-b border-gray-100 last:border-b-0"
+                  <div className="border border-gray-200 rounded-sm bg-white divide-y divide-gray-200">
+                    {items.length === 0 ? (
+                      <div className="p-4 text-center text-gray-400 italic text-xs">
+                        Chưa có dòng nội dung nào. Bấm &quot;+ Thêm dòng Content&quot; để thêm.
+                      </div>
+                    ) : (
+                      items.map((item, iIdx) => (
+                        <div key={item.id || iIdx} className="p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-gray-600 font-mono">
+                              Dòng #{iIdx + 1}
+                            </span>
+
+                            <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md">
+                              <label className="text-[10px] font-bold text-gray-500 shrink-0">
+                                URL:
+                              </label>
+                              <input
+                                type="text"
+                                value={item.url || ''}
+                                onChange={(e) => handleUpdateItem(iIdx, 'url', e.target.value)}
+                                placeholder="Để trống nếu không gắn link (VD: /lien-he hoặc mailto:...)"
+                                className="w-full border border-gray-300 rounded-sm px-2 py-1 text-xs font-mono text-gray-700 focus:outline-none focus:border-[#e60049]"
+                              />
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(iIdx)}
+                              title="Xóa dòng này"
+                              className="w-5 h-5 bg-red-100 hover:bg-red-600 text-red-600 hover:text-white rounded-full inline-flex items-center justify-center font-bold text-[10px] transition cursor-pointer shrink-0"
                             >
-                              <td className="p-2 text-center text-gray-500 font-mono text-[11px]">
-                                {iIdx + 1}
-                              </td>
-                              <td className="p-2">
-                                <input
-                                  type="text"
-                                  value={item.text}
-                                  onChange={(e) => handleUpdateItem(iIdx, 'text', e.target.value)}
-                                  placeholder="VD: Địa chỉ: Phường An Khánh... hoặc Zalo: 0358999147"
-                                  className="w-full border border-gray-300 rounded-sm px-2 py-1 text-xs focus:outline-none focus:border-[#e60049]"
-                                />
-                              </td>
-                              <td className="p-2">
-                                <input
-                                  type="text"
-                                  value={item.url || ''}
-                                  onChange={(e) => handleUpdateItem(iIdx, 'url', e.target.value)}
-                                  placeholder="VD: https://zalo.me/0358999147 hoặc mailto:..."
-                                  className="w-full border border-gray-300 rounded-sm px-2 py-1 text-xs font-mono text-gray-700 focus:outline-none focus:border-[#e60049]"
-                                />
-                              </td>
-                              <td className="p-2 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveItem(iIdx)}
-                                  title="Xóa dòng này"
-                                  className="w-5 h-5 bg-red-100 hover:bg-red-600 text-red-600 hover:text-white rounded-full inline-flex items-center justify-center font-bold text-[10px] transition cursor-pointer"
-                                >
-                                  ✕
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                              ✕
+                            </button>
+                          </div>
+
+                          <RichTextBlockInput
+                            label="Nội dung hiển thị"
+                            value={item.text}
+                            format={item.text_format}
+                            onChangeValue={(val) => handleUpdateItem(iIdx, 'text', val)}
+                            onChangeFormat={(fmt) => handleUpdateItem(iIdx, 'text_format', fmt)}
+                            rows={2}
+                            allowInlinePreview={Boolean(item.url?.trim())}
+                            placeholder="VD: Địa chỉ: Phường An Khánh... hoặc Zalo: ..."
+                          />
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>

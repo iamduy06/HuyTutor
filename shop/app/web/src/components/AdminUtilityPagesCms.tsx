@@ -9,6 +9,7 @@ import {
 import { CustomPageRenderer } from '../pages/UtilityPages';
 import { R2ImageUploader } from './R2ImageUploader';
 import { CustomHtmlBlockEditor } from './CustomHtmlBlockEditor';
+import { RichTextBlockInput } from './RichTextBlockInput';
 import { getClientErrorMessage } from '../utils/errorHandler';
 
 const STRICT_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -455,32 +456,31 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Chú thích hình ảnh (Caption)
+                              Liên kết khi bấm vào ảnh (tùy chọn)
                             </label>
                             <input
                               type="text"
-                              value={block.caption || ''}
+                              value={block.link_url || ''}
                               onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'caption', e.target.value)
+                                handleUpdateBlockField(bIdx, 'link_url', e.target.value)
                               }
                               className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                              placeholder="/combo-thpt hoặc https://..."
                             />
                           </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                            Liên kết khi bấm vào ảnh (tùy chọn)
-                          </label>
-                          <input
-                            type="text"
-                            value={block.link_url || ''}
-                            onChange={(e) =>
-                              handleUpdateBlockField(bIdx, 'link_url', e.target.value)
-                            }
-                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            placeholder="/combo-thpt hoặc https://..."
-                          />
-                        </div>
+                        <RichTextBlockInput
+                          label="Chú thích hình ảnh (Caption)"
+                          value={block.caption || ''}
+                          format={block.caption_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'caption', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'caption_format', fmt)
+                          }
+                          rows={2}
+                        />
                       </div>
                     )}
 
@@ -516,19 +516,18 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                             />
                           </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                            Mô tả phụ
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={block.subtitle || ''}
-                            onChange={(e) =>
-                              handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
-                            }
-                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                          />
-                        </div>
+                        <RichTextBlockInput
+                          label="Mô tả phụ"
+                          value={block.subtitle || ''}
+                          format={block.subtitle_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'subtitle', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'subtitle_format', fmt)
+                          }
+                          rows={2}
+                        />
                         <R2ImageUploader
                           label="Ảnh nền Banner (tùy chọn)"
                           helperText="Tải ảnh lên R2 làm banner phụ"
@@ -544,82 +543,75 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                     {/* 3. RICH_TEXT */}
                     {block.type === 'rich_text' && (
                       <div className="space-y-2.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Tiêu đề khối
-                            </label>
-                            <input
-                              type="text"
-                              value={block.title || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'title', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Tiêu đề phụ
-                            </label>
-                            <input
-                              type="text"
-                              value={block.subtitle || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
-                        </div>
                         <div>
                           <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                            Nội dung văn bản
+                            Tiêu đề khối
                           </label>
-                          <textarea
-                            rows={5}
-                            value={block.content || ''}
+                          <input
+                            type="text"
+                            value={block.title || ''}
                             onChange={(e) =>
-                              handleUpdateBlockField(bIdx, 'content', e.target.value)
+                              handleUpdateBlockField(bIdx, 'title', e.target.value)
                             }
                             className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            placeholder="Nhập nội dung văn bản..."
                           />
                         </div>
+                        <RichTextBlockInput
+                          label="Tiêu đề phụ"
+                          value={block.subtitle || ''}
+                          format={block.subtitle_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'subtitle', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'subtitle_format', fmt)
+                          }
+                          rows={2}
+                        />
+                        <RichTextBlockInput
+                          label="Nội dung văn bản"
+                          value={block.content || ''}
+                          format={block.content_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'content', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'content_format', fmt)
+                          }
+                          rows={5}
+                          placeholder="Nhập nội dung văn bản..."
+                        />
                       </div>
                     )}
 
                     {/* 4. CARDS_GRID */}
                     {block.type === 'cards_grid' && (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Tiêu đề lưới thẻ
-                            </label>
-                            <input
-                              type="text"
-                              value={block.title || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'title', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Mô tả phụ
-                            </label>
-                            <input
-                              type="text"
-                              value={block.subtitle || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Tiêu đề lưới thẻ
+                          </label>
+                          <input
+                            type="text"
+                            value={block.title || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'title', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                          />
                         </div>
+                        <RichTextBlockInput
+                          label="Mô tả phụ"
+                          value={block.subtitle || ''}
+                          format={block.subtitle_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'subtitle', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'subtitle_format', fmt)
+                          }
+                          rows={2}
+                        />
 
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
@@ -650,7 +642,7 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                           {(block.items || []).map((item, itIdx) => (
                             <div
                               key={item.id || itIdx}
-                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-1.5"
+                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-2"
                             >
                               <div className="flex items-center justify-between">
                                 <span className="text-[10px] font-bold text-gray-700">
@@ -699,19 +691,28 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                                   className="col-span-3 text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
                                 />
                               </div>
-                              <textarea
-                                rows={2}
-                                placeholder="Mô tả thẻ"
+                              <RichTextBlockInput
+                                label="Mô tả thẻ"
                                 value={item.desc || ''}
-                                onChange={(e) => {
+                                format={item.desc_format}
+                                onChangeValue={(val) => {
                                   const updated = [...(block.items || [])];
                                   updated[itIdx] = {
                                     ...updated[itIdx],
-                                    desc: e.target.value,
+                                    desc: val,
                                   };
                                   handleUpdateBlockField(bIdx, 'items', updated);
                                 }}
-                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                                onChangeFormat={(fmt) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    desc_format: fmt,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                rows={2}
+                                placeholder="Mô tả thẻ"
                               />
                               <input
                                 type="text"
@@ -736,34 +737,31 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                     {/* 5. ACCORDION_FAQ */}
                     {block.type === 'accordion_faq' && (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Tiêu đề khối FAQ
-                            </label>
-                            <input
-                              type="text"
-                              value={block.title || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'title', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                              Mô tả phụ
-                            </label>
-                            <input
-                              type="text"
-                              value={block.subtitle || ''}
-                              onChange={(e) =>
-                                handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
-                              }
-                              className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                            />
-                          </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                            Tiêu đề khối FAQ
+                          </label>
+                          <input
+                            type="text"
+                            value={block.title || ''}
+                            onChange={(e) =>
+                              handleUpdateBlockField(bIdx, 'title', e.target.value)
+                            }
+                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                          />
                         </div>
+                        <RichTextBlockInput
+                          label="Mô tả phụ"
+                          value={block.subtitle || ''}
+                          format={block.subtitle_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'subtitle', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'subtitle_format', fmt)
+                          }
+                          rows={2}
+                        />
 
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
@@ -792,7 +790,7 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                           {(block.items || []).map((item, itIdx) => (
                             <div
                               key={item.id || itIdx}
-                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-1.5"
+                              className="bg-gray-50 border border-gray-200 p-2.5 rounded-sm space-y-2"
                             >
                               <div className="flex items-center justify-between">
                                 <span className="text-[10px] font-bold text-gray-700">
@@ -825,19 +823,28 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                                 }}
                                 className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
                               />
-                              <textarea
-                                rows={2}
-                                placeholder="Câu trả lời"
+                              <RichTextBlockInput
+                                label="Câu trả lời"
                                 value={item.desc || ''}
-                                onChange={(e) => {
+                                format={item.desc_format}
+                                onChangeValue={(val) => {
                                   const updated = [...(block.items || [])];
                                   updated[itIdx] = {
                                     ...updated[itIdx],
-                                    desc: e.target.value,
+                                    desc: val,
                                   };
                                   handleUpdateBlockField(bIdx, 'items', updated);
                                 }}
-                                className="w-full text-xs border border-gray-300 rounded-sm px-2 py-1 outline-none bg-white"
+                                onChangeFormat={(fmt) => {
+                                  const updated = [...(block.items || [])];
+                                  updated[itIdx] = {
+                                    ...updated[itIdx],
+                                    desc_format: fmt,
+                                  };
+                                  handleUpdateBlockField(bIdx, 'items', updated);
+                                }}
+                                rows={3}
+                                placeholder="Câu trả lời"
                               />
                             </div>
                           ))}
@@ -877,19 +884,18 @@ const CustomPageBlocksManager: React.FC<CustomPageBlocksManagerProps> = ({
                             />
                           </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
-                            Thông điệp phụ
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={block.subtitle || ''}
-                            onChange={(e) =>
-                              handleUpdateBlockField(bIdx, 'subtitle', e.target.value)
-                            }
-                            className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                          />
-                        </div>
+                        <RichTextBlockInput
+                          label="Thông điệp phụ"
+                          value={block.subtitle || ''}
+                          format={block.subtitle_format}
+                          onChangeValue={(val) =>
+                            handleUpdateBlockField(bIdx, 'subtitle', val)
+                          }
+                          onChangeFormat={(fmt) =>
+                            handleUpdateBlockField(bIdx, 'subtitle_format', fmt)
+                          }
+                          rows={2}
+                        />
                       </div>
                     )}
 
