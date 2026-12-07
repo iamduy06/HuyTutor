@@ -67,6 +67,7 @@ export interface SeedCategory {
   name: string;
   slug: string;
   description: string;
+  description_format?: 'plain' | 'markdown' | 'html';
   sort_order: number;
   is_active: boolean;
   blocks?: any[];
@@ -960,16 +961,29 @@ export const dbService = {
 
         const { data, error } = await query;
         if (!error && data) {
-          // Lấy cấu hình blocks dự phòng từ site_configs nếu cột blocks trong DB chưa có hoặc null
-          const { data: configRows } = await supabaseAdmin
-            .from('site_configs')
-            .select('key, value')
-            .like('key', 'category_blocks:%');
+          // Lấy cấu hình blocks và metadata (description_format) dự phòng từ site_configs
+          const [{ data: configRows }, { data: metaRows }] = await Promise.all([
+            supabaseAdmin
+              .from('site_configs')
+              .select('key, value')
+              .like('key', 'category_blocks:%'),
+            supabaseAdmin
+              .from('site_configs')
+              .select('key, value')
+              .like('key', 'category_meta:%'),
+          ]);
           const configMap = new Map<string, any[]>();
           if (Array.isArray(configRows)) {
             for (const r of configRows) {
               const slug = r.key.replace('category_blocks:', '');
               configMap.set(slug, r.value);
+            }
+          }
+          const metaMap = new Map<string, any>();
+          if (Array.isArray(metaRows)) {
+            for (const r of metaRows) {
+              const slug = r.key.replace('category_meta:', '');
+              metaMap.set(slug, r.value);
             }
           }
 
@@ -978,6 +992,8 @@ export const dbService = {
             name: row.name,
             slug: row.slug,
             description: row.description || '',
+            description_format:
+              row.description_format || metaMap.get(row.slug)?.description_format,
             sort_order: row.sort_order ?? 0,
             is_active: row.is_active ?? true,
             blocks:
@@ -1650,6 +1666,10 @@ export const dbService = {
       name: payload.name || existing?.name || 'Danh mục mới',
       slug: cleanSlug,
       description: payload.description !== undefined ? payload.description : (existing?.description || ''),
+      description_format:
+        payload.description_format !== undefined
+          ? payload.description_format
+          : existing?.description_format,
       sort_order: payload.sort_order !== undefined ? payload.sort_order : (existing?.sort_order ?? (db.categories.length + 1)),
       is_active: payload.is_active !== undefined ? payload.is_active : (existing?.is_active ?? true),
       blocks: Array.isArray(payload.blocks) ? payload.blocks : (existing?.blocks || []),
@@ -1664,18 +1684,36 @@ export const dbService = {
         is_active: categoryRecord.is_active,
       };
 
-      // Thử lưu trực tiếp cột blocks vào bảng categories
+      // Thử lưu trực tiếp cột blocks và description_format vào bảng categories
       let { data: upsertedCat, error: catErr } = await supabaseAdmin
         .from('categories')
         .upsert(
           {
             ...baseDbRow,
             blocks: categoryRecord.blocks || [],
+            description_format: categoryRecord.description_format || 'plain',
           },
           { onConflict: 'slug' }
         )
         .select('*')
         .single();
+
+      // Nếu bảng categories chưa có cột description_format, thử lưu với blocks
+      if (catErr) {
+        const blocksOnlyRes = await supabaseAdmin
+          .from('categories')
+          .upsert(
+            {
+              ...baseDbRow,
+              blocks: categoryRecord.blocks || [],
+            },
+            { onConflict: 'slug' }
+          )
+          .select('*')
+          .single();
+        upsertedCat = blocksOnlyRes.data;
+        catErr = blocksOnlyRes.error;
+      }
 
       // Nếu bảng categories chưa chạy migration thêm cột blocks, tự động lưu baseDbRow
       if (catErr) {
@@ -1699,6 +1737,18 @@ export const dbService = {
           { onConflict: 'key' }
         );
       }
+
+      // Đồng bộ lưu description_format vào site_configs (category_meta:<slug>)
+      await supabaseAdmin.from('site_configs').upsert(
+        {
+          key: `category_meta:${categoryRecord.slug}`,
+          value: {
+            description_format: categoryRecord.description_format || 'plain',
+          },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
 
       if (!catErr && upsertedCat) {
         categoryRecord.id = upsertedCat.id;
@@ -1734,7 +1784,10 @@ export const dbService = {
       if (delErr) {
         console.error('[dbService] Error deleting category from Supabase:', delErr);
       }
-      await supabaseAdmin.from('site_configs').delete().eq('key', `category_blocks:${slugOrId}`);
+      await Promise.all([
+        supabaseAdmin.from('site_configs').delete().eq('key', `category_blocks:${slugOrId}`),
+        supabaseAdmin.from('site_configs').delete().eq('key', `category_meta:${slugOrId}`),
+      ]);
     }
     return true;
   },

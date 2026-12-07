@@ -234,8 +234,13 @@ export function cleanValueRecursive(
     if (isMatch(val)) {
       return { value: '', hasChanged: true, cleanedCount: 1 };
     }
-    // Large text or HTML containing embedded media URLs
-    if (val.includes('<') || val.length > 200) {
+    // Large text, HTML, or Markdown/URL strings containing embedded media URLs
+    if (
+      val.includes('<') ||
+      val.includes('](') ||
+      val.includes('http') ||
+      val.length > 200
+    ) {
       const rep = replaceInText(val);
       if (rep.count > 0) {
         return { value: rep.replaced, hasChanged: true, cleanedCount: rep.count };
@@ -263,7 +268,12 @@ export function cleanValueRecursive(
           cleanedCount += 1;
           continue;
         }
-        if (item.includes('<') || item.length > 200) {
+        if (
+          item.includes('<') ||
+          item.includes('](') ||
+          item.includes('http') ||
+          item.length > 200
+        ) {
           const rep = replaceInText(item);
           if (rep.count > 0) {
             hasChanged = true;
@@ -354,6 +364,7 @@ export async function cleanDatabaseReferences(keys: string[]): Promise<CleanupRe
             'r2_thumbnail_url',
             'sample_pdf_url',
             'custom_campaign_frame_url',
+            'short_desc',
           ]) {
             if (typeof prod[col] === 'string' && prod[col]) {
               const res = cleanValueRecursive(prod[col], isMatch, replaceInText);
