@@ -17,6 +17,7 @@ import {
 } from '../types';
 import { ensurePackageFormatPricings, getProductRetailPrice } from '../utils/comboPricingEngine';
 import { SmartLink } from './SmartLink';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 import { buildProductUrl } from '../utils/urlHelper';
 
 /**
@@ -527,7 +528,12 @@ export const ComboBottomCtaBlock: React.FC<{
         )}
 
         {config.note_text?.trim() && (
-          <p className="text-[10px] text-gray-500 mt-4 leading-relaxed">{config.note_text}</p>
+          <FormattedTextRenderer
+            content={config.note_text}
+            format={config.note_format}
+            align="center"
+            className="text-[10px] text-gray-500 mt-4 leading-relaxed"
+          />
         )}
       </div>
     </section>
@@ -570,19 +576,53 @@ export const ComboBannerBlock: React.FC<{
  * KHỐI PHỤ: THÔNG BÁO / GHI CHÚ (ComboNoticeBlock)
  * ============================================================================
  */
+const COMBO_NOTICE_THEME_MAP: Record<
+  NonNullable<ComboNoticeBlockConfig['theme']>,
+  { container: string; badge: string }
+> = {
+  pink: {
+    container: 'bg-[#fff5f7] border-pink-200 text-gray-700',
+    badge: 'bg-[#e60049] text-white',
+  },
+  amber: {
+    container: 'bg-amber-50 border-amber-200 text-amber-900',
+    badge: 'bg-amber-600 text-white',
+  },
+  sky: {
+    container: 'bg-sky-50 border-sky-200 text-sky-900',
+    badge: 'bg-sky-600 text-white',
+  },
+  emerald: {
+    container: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    badge: 'bg-emerald-600 text-white',
+  },
+};
+
 export const ComboNoticeBlock: React.FC<{
   config?: ComboNoticeBlockConfig | null;
 }> = ({ config }) => {
   if (!config || !config.content) return null;
 
+  const theme = config.theme && COMBO_NOTICE_THEME_MAP[config.theme] ? config.theme : 'pink';
+  const themeClasses = COMBO_NOTICE_THEME_MAP[theme];
+
   return (
-    <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-4 text-xs text-gray-700 leading-relaxed my-4 flex items-start gap-2.5">
+    <div
+      className={`border rounded-sm p-4 my-4 flex items-start gap-2.5 ${themeClasses.container}`}
+    >
       {config.badge_label && (
-        <span className="bg-[#e60049] text-white font-bold text-[10px] px-2 py-0.5 rounded shrink-0">
+        <span
+          className={`font-bold text-[10px] px-2 py-0.5 rounded-xs shrink-0 ${themeClasses.badge}`}
+        >
           {config.badge_label}
         </span>
       )}
-      <div className="flex-1 whitespace-pre-line">{config.content}</div>
+      <FormattedTextRenderer
+        content={config.content}
+        format={config.content_format}
+        inheritTextColor
+        className="flex-1 text-xs leading-relaxed"
+      />
     </div>
   );
 };

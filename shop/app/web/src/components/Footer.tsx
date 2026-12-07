@@ -1,6 +1,7 @@
 import React from 'react';
 import { useStore } from '../context/StoreContext';
 import { SmartLink } from './SmartLink';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 
 export const Footer: React.FC = () => {
   const { siteConfigs } = useStore();
@@ -30,9 +31,11 @@ export const Footer: React.FC = () => {
               </SmartLink>
             ) : null}
             {slogan && (
-              <div className="text-[10px] text-gray-500 font-medium">
-                {slogan}
-              </div>
+              <FormattedTextRenderer
+                content={slogan}
+                format={brand?.slogan_format}
+                className="text-[10px] text-gray-500 font-medium"
+              />
             )}
           </div>
 
@@ -68,13 +71,25 @@ export const Footer: React.FC = () => {
                             rel="noreferrer"
                             className="hover:text-[#e60049] transition hover:underline"
                           >
-                            {item.text}
+                            <FormattedTextRenderer
+                              content={item.text}
+                              format={item.text_format}
+                              variant="inline"
+                              disableLinks={true}
+                              inheritTextColor={true}
+                            />
                           </a>
                         </div>
                       );
                     }
 
-                    return <p key={item.id || iIdx}>{item.text}</p>;
+                    return (
+                      <FormattedTextRenderer
+                        key={item.id || iIdx}
+                        content={item.text}
+                        format={item.text_format}
+                      />
+                    );
                   })}
                 </div>
               ))}

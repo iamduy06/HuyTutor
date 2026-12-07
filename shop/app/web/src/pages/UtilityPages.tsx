@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { apiClient } from '../api/client';
 import { IsolatedHtmlBlock } from '../components/IsolatedHtmlBlock';
+import { FormattedTextRenderer } from '../components/FormattedTextRenderer';
 import { SmartLink } from '../components/SmartLink';
 import { CustomPageBlock, CustomPageItem } from '../types';
 
@@ -157,9 +158,12 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                         </h2>
                       )}
                       {block.subtitle && (
-                        <p className="text-xs opacity-90 max-w-xl leading-relaxed">
-                          {block.subtitle}
-                        </p>
+                        <FormattedTextRenderer
+                          content={block.subtitle}
+                          format={block.subtitle_format}
+                          inheritTextColor
+                          className="text-xs opacity-90 max-w-xl leading-relaxed"
+                        />
                       )}
                       {block.link_url && (
                         <div className="pt-2">
@@ -187,14 +191,18 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                       </h2>
                     )}
                     {block.subtitle && (
-                      <p className="text-xs text-gray-500 font-medium">
-                        {block.subtitle}
-                      </p>
+                      <FormattedTextRenderer
+                        content={block.subtitle}
+                        format={block.subtitle_format}
+                        className="text-xs text-gray-500 font-medium"
+                      />
                     )}
                     {block.content && (
-                      <div className="text-xs text-gray-700 leading-relaxed whitespace-pre-line">
-                        {block.content}
-                      </div>
+                      <FormattedTextRenderer
+                        content={block.content}
+                        format={block.content_format}
+                        className="text-xs text-gray-700 leading-relaxed"
+                      />
                     )}
                   </div>
                 );
@@ -208,7 +216,11 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                       </h2>
                     )}
                     {block.subtitle && (
-                      <p className="text-xs text-gray-500">{block.subtitle}</p>
+                      <FormattedTextRenderer
+                        content={block.subtitle}
+                        format={block.subtitle_format}
+                        className="text-xs text-gray-500"
+                      />
                     )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                       {(block.items || []).map((item, idx) => (
@@ -232,9 +244,11 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                             {item.title}
                           </div>
                           {item.desc && (
-                            <p className="text-[11px] text-gray-600 leading-relaxed">
-                              {item.desc}
-                            </p>
+                            <FormattedTextRenderer
+                              content={item.desc}
+                              format={item.desc_format}
+                              className="text-[11px] text-gray-600 leading-relaxed"
+                            />
                           )}
                           {item.link && (
                             <SmartLink
@@ -259,7 +273,11 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                       </h2>
                     )}
                     {block.subtitle && (
-                      <p className="text-xs text-gray-500">{block.subtitle}</p>
+                      <FormattedTextRenderer
+                        content={block.subtitle}
+                        format={block.subtitle_format}
+                        className="text-xs text-gray-500"
+                      />
                     )}
                     <div className="space-y-2">
                       {(block.items || []).map((item, idx) => {
@@ -280,9 +298,11 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                               </span>
                             </button>
                             {isOpen && item.desc && (
-                              <div className="p-3.5 pt-2 text-xs text-gray-600 border-t border-gray-100 bg-gray-50/50 leading-relaxed whitespace-pre-line">
-                                {item.desc}
-                              </div>
+                              <FormattedTextRenderer
+                                content={item.desc}
+                                format={item.desc_format}
+                                className="p-3.5 pt-2 text-xs text-gray-600 border-t border-gray-100 bg-gray-50/50 leading-relaxed"
+                              />
                             )}
                           </div>
                         );
@@ -303,9 +323,12 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                       </h2>
                     )}
                     {block.subtitle && (
-                      <p className="text-xs text-gray-600 max-w-md mx-auto leading-relaxed">
-                        {block.subtitle}
-                      </p>
+                      <FormattedTextRenderer
+                        content={block.subtitle}
+                        format={block.subtitle_format}
+                        align="center"
+                        className="text-xs text-gray-600 max-w-md mx-auto leading-relaxed"
+                      />
                     )}
                     {block.link_url && (
                       <div>
@@ -353,9 +376,12 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
                       </div>
                     )}
                     {block.caption && (
-                      <p className="text-[11px] text-gray-500 italic mt-1">
-                        {block.caption}
-                      </p>
+                      <FormattedTextRenderer
+                        content={block.caption}
+                        format={block.caption_format}
+                        align="center"
+                        className="text-[11px] text-gray-500 italic mt-1"
+                      />
                     )}
                   </div>
                 );

@@ -1,6 +1,7 @@
 import React from 'react';
 import { SmartLink } from './SmartLink';
 import { IsolatedHtmlBlock } from './IsolatedHtmlBlock';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 import {
   CategoryItem,
   HomepageBottomBannerConfig,
@@ -117,7 +118,12 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
                 {bullets.map((b, idx) => (
                   <li key={idx} className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 bg-gray-900 rounded-2xs mt-1.5 shrink-0 inline-block" />
-                    <span className="leading-relaxed">{b}</span>
+                    <FormattedTextRenderer
+                      content={b}
+                      format={config.bullets_format}
+                      variant="inline"
+                      className="leading-relaxed"
+                    />
                   </li>
                 ))}
               </ul>
@@ -424,9 +430,12 @@ export const NoticeTextBlock: React.FC<{
   return (
     <div className="max-w-[1100px] mx-auto px-4 space-y-3 text-center py-4">
       {config.text && (
-        <p className="text-sm sm:text-base font-bold text-[#e60049] leading-relaxed max-w-[850px] mx-auto whitespace-pre-line">
-          {config.text}
-        </p>
+        <FormattedTextRenderer
+          content={config.text}
+          format={config.content_format}
+          align="center"
+          className="text-sm sm:text-base font-bold text-[#e60049] leading-relaxed max-w-[850px] mx-auto"
+        />
       )}
       {config.cta_button_text && (
         <div className="pt-1">

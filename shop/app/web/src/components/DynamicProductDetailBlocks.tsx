@@ -15,6 +15,7 @@ import {
   UiFormatCode,
 } from '../types';
 import { SmartLink } from './SmartLink';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 import { buildProductUrl } from '../utils/urlHelper';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
@@ -534,6 +535,8 @@ export const ProductIntroBlock: React.FC<{
   if (paragraphs.length === 0 && bullets.length === 0) return null;
 
   const isGray = config.bg_style !== 'white';
+  const isPlainContent = !config.content_format || config.content_format === 'plain';
+  const mergedText = paragraphs.join('\n\n');
 
   return (
     <section
@@ -543,11 +546,24 @@ export const ProductIntroBlock: React.FC<{
           : 'py-2 space-y-3.5 text-xs sm:text-[13px] text-gray-800 leading-relaxed border-t border-gray-100 pt-5'
       }
     >
-      {paragraphs.map((para, idx) => (
-        <p key={idx} className="whitespace-pre-line leading-relaxed">
-          {para}
-        </p>
-      ))}
+      {paragraphs.length > 0 &&
+        (isPlainContent ? (
+          paragraphs.map((para, idx) => (
+            <FormattedTextRenderer
+              key={idx}
+              content={para}
+              format="plain"
+              className="leading-relaxed"
+            />
+          ))
+        ) : (
+          <FormattedTextRenderer
+            content={mergedText}
+            format={config.content_format}
+            variant="block"
+            className="leading-relaxed"
+          />
+        ))}
 
       {config.bullets_title?.trim() && (
         <p className="font-bold text-gray-900 pt-1">{config.bullets_title}</p>
@@ -558,13 +574,15 @@ export const ProductIntroBlock: React.FC<{
           {bullets.map((b) => (
             <li key={b.id} className="flex items-start gap-2.5">
               <span className="w-1.5 h-1.5 bg-gray-900 rounded-2xs mt-1.5 shrink-0 inline-block" />
-              <span
+              <FormattedTextRenderer
+                content={b.text}
+                format={config.bullets_format}
+                variant="inline"
+                inheritTextColor
                 className={
                   b.is_highlight ? 'font-bold text-[#e60049]' : 'font-medium text-gray-800'
                 }
-              >
-                {b.text}
-              </span>
+              />
             </li>
           ))}
         </ul>
@@ -643,7 +661,12 @@ export const TopicAccordionBlock: React.FC<{
                 {cleanItems.map((line, i) => (
                   <li key={i} className="flex items-start">
                     <span className="inline-block w-1.5 h-1.5 bg-black rounded-none shrink-0 mr-2.5 mt-1.5" />
-                    <span className="font-normal text-gray-900">{line}</span>
+                    <FormattedTextRenderer
+                      content={line}
+                      format={config.items_format}
+                      variant="inline"
+                      className="font-normal text-gray-900"
+                    />
                   </li>
                 ))}
               </ul>
@@ -834,7 +857,13 @@ export const SampleGroupsBlock: React.FC<{
                           {group.title}
                         </h3>
                         {group.description?.trim() && (
-                          <p className="text-xs text-gray-500 font-normal mt-0.5">{group.description}</p>
+                          <FormattedTextRenderer
+                            content={group.description}
+                            format={group.description_format}
+                            variant="inline"
+                            disableLinks={true}
+                            className="text-xs text-gray-500 font-normal mt-0.5 block"
+                          />
                         )}
                       </div>
                       <span className="text-gray-700 p-1 flex items-center justify-center">
@@ -935,12 +964,18 @@ export const BottomCtaBlock: React.FC<{
     <section className="space-y-2.5 pt-2">
       {/* Dòng chữ cảm ơn (Màu đen, font vừa, căn trái chuẩn Ảnh) */}
       {thankYouText && (
-        <p className="text-xs sm:text-sm font-semibold text-gray-900 text-left leading-normal">
-          {thankYouText}
-        </p>
+        <FormattedTextRenderer
+          content={thankYouText}
+          format={config.content_format}
+          className="text-xs sm:text-sm font-semibold text-gray-900 text-left leading-normal"
+        />
       )}
       {config.sub_text?.trim() && (
-        <p className="text-xs text-gray-600 leading-relaxed text-left">{config.sub_text}</p>
+        <FormattedTextRenderer
+          content={config.sub_text}
+          format={config.content_format}
+          className="text-xs text-gray-600 leading-relaxed text-left"
+        />
       )}
 
       {/* Nút 1: Đặt hàng (Đỏ hồng toàn chiều rộng, bo góc nhẹ chuẩn Ảnh) */}
@@ -1095,7 +1130,12 @@ export const GiftPreviewDownloadBlock: React.FC<{
           {title}
         </h1>
         {subtitle && (
-          <p className="text-xs text-gray-600 font-medium">{subtitle}</p>
+          <FormattedTextRenderer
+            content={subtitle}
+            format={config?.content_format || config?.subtitle_format}
+            align="center"
+            className="text-xs text-gray-600 font-medium"
+          />
         )}
       </div>
 

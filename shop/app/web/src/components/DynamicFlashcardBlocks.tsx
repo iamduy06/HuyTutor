@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 import {
   FlashcardBannerBlockConfig,
   FlashcardContactNoticeBlockConfig,
@@ -154,7 +155,12 @@ export const FlashcardHeroBlock: React.FC<{
         </h1>
       )}
       {hasSubtitle && (
-        <p className="text-[11px] text-gray-600 font-medium mb-5">{config.subtitle}</p>
+        <FormattedTextRenderer
+          content={config.subtitle}
+          format={config.subtitle_format}
+          align="center"
+          className="text-[11px] text-gray-600 font-medium mb-5"
+        />
       )}
 
       {hasMedia && (
@@ -294,7 +300,12 @@ export const FlashcardFeaturesBlock: React.FC<{
               {validFeatures.map((feat, idx) => (
                 <li key={idx} className="flex items-start gap-1.5">
                   <span className="text-white/80">•</span>
-                  <span>{feat}</span>
+                  <FormattedTextRenderer
+                    content={feat}
+                    format={config.features_format}
+                    variant="inline"
+                    inheritTextColor
+                  />
                 </li>
               ))}
             </ul>
@@ -327,9 +338,11 @@ export const FlashcardFreeTierBlock: React.FC<{
       )}
       <div className="text-[11px] text-gray-700 leading-relaxed space-y-1.5">
         {config.description?.trim() && (
-          <p>
-            <strong>{config.description}</strong>
-          </p>
+          <FormattedTextRenderer
+            content={config.description}
+            format={config.content_format}
+            className={!config.content_format || config.content_format === 'plain' ? 'font-bold' : undefined}
+          />
         )}
         {config.rules_title?.trim() && (
           <p className="font-bold text-gray-800 pt-1">{config.rules_title}</p>
@@ -339,7 +352,11 @@ export const FlashcardFreeTierBlock: React.FC<{
             {validRules.map((rule, idx) => (
               <li key={idx} className="flex items-start gap-1.5">
                 <span className="text-[#e60049]">•</span>
-                <span>{rule}</span>
+                <FormattedTextRenderer
+                  content={rule}
+                  format={config.rules_format}
+                  variant="inline"
+                />
               </li>
             ))}
           </ul>
@@ -370,7 +387,11 @@ export const FlashcardPricingBlock: React.FC<{
         <h2 className="text-[#e60049] font-extrabold text-sm mb-2">{config.title}</h2>
       )}
       {config.benefit_text?.trim() && (
-        <p className="text-[11px] text-gray-700 mb-5">{config.benefit_text}</p>
+        <FormattedTextRenderer
+          content={config.benefit_text}
+          format={config.benefit_format}
+          className="text-[11px] text-gray-700 mb-5"
+        />
       )}
 
       {validPackages.length > 0 && (
@@ -505,8 +526,12 @@ export const FlashcardContactNoticeBlock: React.FC<{
   return (
     <section className="text-[11px] text-gray-700 leading-relaxed space-y-4">
       {config.bulk_order_text?.trim() && (
-        <p>
-          {config.bulk_order_text}
+        <div>
+          <FormattedTextRenderer
+            content={config.bulk_order_text}
+            format={config.bulk_order_format}
+            variant={!config.bulk_order_format || config.bulk_order_format === 'plain' ? 'inline' : 'block'}
+          />
           {fanpage && (
             <>
               {' '}
@@ -526,13 +551,16 @@ export const FlashcardContactNoticeBlock: React.FC<{
               ({email})
             </>
           )}
-        </p>
+        </div>
       )}
       {config.bulk_order_text?.trim() && config.delivery_notice_text?.trim() && (
         <hr className="border-gray-200" />
       )}
       {config.delivery_notice_text?.trim() && (
-        <p>{config.delivery_notice_text}</p>
+        <FormattedTextRenderer
+          content={config.delivery_notice_text}
+          format={config.delivery_notice_format}
+        />
       )}
     </section>
   );

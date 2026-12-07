@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { Link } from 'react-router-dom';
 import { SmartLink } from './SmartLink';
+import { FormattedTextRenderer } from './FormattedTextRenderer';
 import { buildProductUrl, fixMalformedSlugUrl } from '../utils/urlHelper';
 
 /**
@@ -92,6 +93,7 @@ export function buildInitialCategoryBlocks(
       config: {
         title: category.name || '',
         subtitle: category.description || '',
+        subtitle_format: category.description_format,
         show_pink_glow: true,
         anchor_mode: 'auto_from_sections',
         custom_anchors: [],
@@ -173,9 +175,11 @@ export const CategoryHeroBlock: React.FC<{
         )}
 
         {displaySubtitle && (
-          <p className="text-xs sm:text-sm text-gray-600 leading-relaxed max-w-3xl whitespace-pre-line">
-            {displaySubtitle}
-          </p>
+          <FormattedTextRenderer
+            content={config.subtitle}
+            format={config.subtitle_format}
+            className="text-xs sm:text-sm text-gray-600 leading-relaxed max-w-3xl"
+          />
         )}
 
         {/* Danh sách Mục lục nhảy nhanh có gạch chân */}
@@ -457,9 +461,21 @@ export const CategoryNoticeBlock: React.FC<{
   return (
     <section className={`border rounded-lg p-4 sm:p-5 shadow-2xs space-y-2 ${bgClasses}`}>
       {config.title?.trim() && (
-        <h3 className="font-extrabold text-xs sm:text-sm">{config.title}</h3>
+        <h3 className="font-extrabold text-xs sm:text-sm">
+          <FormattedTextRenderer
+            content={config.title}
+            format={config.title_format}
+            variant="inline"
+            inheritTextColor
+          />
+        </h3>
       )}
-      <p className="text-xs sm:text-[13px] leading-relaxed whitespace-pre-line">{config.content}</p>
+      <FormattedTextRenderer
+        content={config.content}
+        format={config.content_format}
+        inheritTextColor
+        className="text-xs sm:text-[13px] leading-relaxed"
+      />
     </section>
   );
 };
@@ -488,7 +504,12 @@ export const GiftHeroAnchorsBlock: React.FC<{
         </h1>
       )}
       {config.subtitle?.trim() && (
-        <p className="text-xs text-gray-600 max-w-lg mx-auto">{config.subtitle}</p>
+        <FormattedTextRenderer
+          content={config.subtitle}
+          format={config.content_format}
+          align="center"
+          className="text-xs text-gray-600 max-w-lg mx-auto"
+        />
       )}
 
       {anchors.length > 0 && (
@@ -625,7 +646,12 @@ export const GiftDonateCtaBlock: React.FC<{
   return (
     <section className="text-center py-6 border-t border-gray-100 space-y-3">
       {config.prompt_text?.trim() && (
-        <p className="text-xs font-bold text-gray-800">{config.prompt_text}</p>
+        <FormattedTextRenderer
+          content={config.prompt_text}
+          format={config.content_format}
+          align="center"
+          className="text-xs font-bold text-gray-800"
+        />
       )}
       {config.button_text?.trim() && (
         <div>
