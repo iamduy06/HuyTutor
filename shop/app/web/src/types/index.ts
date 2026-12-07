@@ -1,3 +1,5 @@
+export type TextContentFormat = 'plain' | 'markdown' | 'html';
+
 export type UiFormatCode = 'Word' | 'PDF' | 'Flashcard' | 'Trang tính' | 'Thiết kế';
 
 export type GoogleFormNoteValue =
@@ -82,6 +84,7 @@ export interface HomepageHeroConfig {
   subtitle?: string;
   title?: string;
   bullets?: string[];
+  bullets_format?: TextContentFormat;
   image_url?: string;
   layout_direction?: 'text_left_image_right' | 'image_left_text_right';
   is_active?: boolean;
@@ -152,6 +155,7 @@ export interface HomepageSectionGroupsConfig {
 
 export interface HomepageNoticeTextConfig {
   text: string;
+  content_format?: TextContentFormat;
   cta_button_text?: string;
   cta_button_link?: string;
   is_active?: boolean;
@@ -250,6 +254,7 @@ export interface CampaignFrameConfig {
 export interface FooterContentItem {
   id: string;
   text: string;
+  text_format?: TextContentFormat;
   url?: string;
 }
 
@@ -264,6 +269,7 @@ export interface FooterBrandConfig {
   logo_url?: string;
   logo_alt?: string;
   slogan?: string;
+  slogan_format?: TextContentFormat;
   home_url?: string;
 }
 
@@ -310,6 +316,7 @@ export interface CategoryItem {
   name: string;
   slug: string;
   description: string;
+  description_format?: TextContentFormat;
   sort_order: number;
   is_active: boolean;
   blocks?: CategoryBlockItem[];
@@ -349,6 +356,7 @@ export interface CategoryHeroAnchorLink {
 export interface CategoryHeroBlockConfig {
   title?: string;
   subtitle?: string;
+  subtitle_format?: TextContentFormat;
   show_pink_glow?: boolean;
   anchor_mode?: 'auto_from_sections' | 'manual' | 'none';
   custom_anchors?: CategoryHeroAnchorLink[];
@@ -385,7 +393,9 @@ export interface CategoryBannerBlockConfig {
 
 export interface CategoryNoticeBlockConfig {
   title?: string;
+  title_format?: TextContentFormat;
   content: string;
+  content_format?: TextContentFormat;
   bg_style?: 'pink' | 'gray' | 'white';
   is_active?: boolean;
 }
@@ -473,8 +483,10 @@ export interface ProductIntroBulletItem {
 export interface ProductIntroBlockConfig {
   bg_style?: 'gray' | 'white';
   paragraphs?: string[];
+  content_format?: TextContentFormat;
   bullets_title?: string;
   bullets?: ProductIntroBulletItem[];
+  bullets_format?: TextContentFormat;
   is_active?: boolean;
 }
 
@@ -490,6 +502,7 @@ export interface TopicAccordionBlockConfig {
   section_heading?: string;
   show_quick_anchor_nav?: boolean;
   accordions?: TopicAccordionBox[];
+  items_format?: TextContentFormat;
   is_active?: boolean;
 }
 
@@ -498,6 +511,7 @@ export interface SamplePreviewGroup {
   id: string;
   title: string;
   description?: string;
+  description_format?: TextContentFormat;
   media_type: 'images' | 'pdf';
   images: string[];
   pdf_url?: string;
@@ -521,6 +535,7 @@ export interface SampleGroupsBlockConfig {
 export interface BottomCtaBlockConfig {
   thank_you_text?: string;
   sub_text?: string;
+  content_format?: TextContentFormat;
   primary_button_text?: string;
   primary_button_action?: 'buy_now' | 'add_to_cart' | 'custom_link';
   primary_button_link?: string;
@@ -638,6 +653,7 @@ export interface ComboBottomCtaBlockConfig {
   btn_title: string;
   discount_text: string;
   note_text: string;
+  note_format?: TextContentFormat;
   target_package_id?: string;
 }
 
@@ -649,6 +665,7 @@ export interface ComboBannerBlockConfig {
 
 export interface ComboNoticeBlockConfig {
   content: string;
+  content_format?: TextContentFormat;
   badge_label?: string;
   theme?: 'pink' | 'amber' | 'sky' | 'emerald';
 }
@@ -688,6 +705,7 @@ export type FlashcardBlockType =
 export interface FlashcardHeroBlockConfig {
   title: string;
   subtitle?: string;
+  subtitle_format?: TextContentFormat;
   badge_text?: string;
   video_type: 'youtube' | 'r2_video' | 'cover_only';
   youtube_url_or_id?: string;
@@ -713,13 +731,16 @@ export interface FlashcardFeaturesBlockConfig {
     package_title?: string;
   };
   features: string[];
+  features_format?: TextContentFormat;
 }
 
 export interface FlashcardFreeTierBlockConfig {
   title: string;
   description: string;
+  content_format?: TextContentFormat;
   rules_title?: string;
   rules: string[];
+  rules_format?: TextContentFormat;
 }
 
 export interface FlashcardIndividualPackageItem {
@@ -735,6 +756,7 @@ export interface FlashcardIndividualPackageItem {
 export interface FlashcardPricingBlockConfig {
   title: string;
   benefit_text: string;
+  benefit_format?: TextContentFormat;
   packages: FlashcardIndividualPackageItem[];
 }
 
@@ -753,7 +775,9 @@ export interface FlashcardGroupPricingBlockConfig {
 
 export interface FlashcardContactNoticeBlockConfig {
   bulk_order_text: string;
+  bulk_order_format?: TextContentFormat;
   delivery_notice_text: string;
+  delivery_notice_format?: TextContentFormat;
   custom_email?: string;
   custom_fanpage_url?: string;
 }
@@ -796,6 +820,7 @@ export interface GiftAnchorItem {
 export interface GiftHeroAnchorsConfig {
   title: string;
   subtitle?: string;
+  content_format?: TextContentFormat;
   anchors: GiftAnchorItem[];
 }
 
@@ -807,6 +832,7 @@ export interface GiftFormEmbedConfig {
 
 export interface GiftDonateCtaConfig {
   prompt_text: string;
+  content_format?: TextContentFormat;
   button_text: string;
   target_url: string;
   is_active: boolean;
@@ -843,6 +869,7 @@ export interface CustomPageBlockItem {
   id: string;
   title: string;
   desc?: string;
+  desc_format?: TextContentFormat;
   icon?: string;
   link?: string;
   image_url?: string;
@@ -853,10 +880,13 @@ export interface CustomPageBlock {
   type: CustomBlockType;
   title?: string;
   subtitle?: string;
+  subtitle_format?: TextContentFormat;
   content?: string;
+  content_format?: TextContentFormat;
   image_url?: string;
   link_url?: string;
   caption?: string;
+  caption_format?: TextContentFormat;
   items?: CustomPageBlockItem[];
   is_active?: boolean;
   html_content?: string;
