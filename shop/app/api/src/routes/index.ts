@@ -54,7 +54,7 @@ router.get('/pages/:slug', catalogController.getPageBySlug);
 // 4. Luồng Tạo Đơn hàng & Kiểm tra trạng thái thanh toán
 router.get('/orders/upgrade-quote', requireAuth, orderController.getUpgradeQuote);
 router.post('/orders', requireAuth, orderController.createOrder);
-router.get('/orders/:orderCode', orderController.getOrderStatus);
+router.get('/orders/:orderCode', optionalAuth, orderController.getOrderStatus);
 
 // 5. Luồng Webhook Thanh toán tự động (SePay VietQR, PayPal)
 router.post('/webhook/sepay', webhookController.handleSepayWebhook);
@@ -106,6 +106,16 @@ router.post(
   '/admin/orders/:orderCode/manual-payment',
   adminAuthMiddleware,
   adminController.manualConfirmPayment
+);
+router.post(
+  '/admin/orders/:orderCode/reject',
+  adminAuthMiddleware,
+  adminController.rejectOrder
+);
+router.post(
+  '/admin/orders/:orderCode/reopen',
+  adminAuthMiddleware,
+  adminController.reopenRejectedOrder
 );
 router.get('/admin/block-previews/:type', adminAuthMiddleware, adminController.getBlockPreviewImage);
 router.get('/admin/users', adminAuthMiddleware, adminController.getUsers);

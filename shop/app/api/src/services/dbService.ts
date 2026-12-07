@@ -159,9 +159,13 @@ export interface SeedOrder {
   total_amount: number;
   final_amount?: number;
   payment_method: 'sepay' | 'paypal';
-  payment_status: 'pending' | 'paid' | 'failed';
+  payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
+  status?: string;
   payment_ref_id?: string;
   paid_at?: string;
+  rejected_reason?: string;
+  rejected_at?: string;
+  rejected_by?: string;
   view_token?: string;
   google_form_submitted: boolean;
   consent_order_processing?: boolean;
@@ -689,6 +693,123 @@ async function writeSupabaseFallbackCustomPages(pages: CustomPageRecord[]): Prom
     },
     { onConflict: 'key' }
   );
+}
+
+export function extractRejectedReasonFromNote(note?: string | null): string {
+  if (!note || typeof note !== 'string') return '';
+  const regex = /\[REJECTED:\s*([^\]]*?)\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(note)) !== null) {
+    const candidate = (match[1] || '').trim();
+    if (candidate) return candidate;
+  }
+  return '';
+}
+
+export function stripRejectedTagFromNote(note?: string | null): string {
+  if (!note || typeof note !== 'string') return '';
+  return note.replace(/\s*\[REJECTED:\s*[^\]]*\]/g, '').trim();
+}
+
+export function appendRejectedTagToNote(
+  note: string | null | undefined,
+  reason: string
+): string {
+  const cleanBase = stripRejectedTagFromNote(note);
+  const sanitizedReason = String(reason || '')
+    .replace(/\]/g, ')')
+    .trim();
+  if (!sanitizedReason) return cleanBase;
+  const tag = `[REJECTED: ${sanitizedReason}]`;
+  return cleanBase ? `${cleanBase}\n${tag}` : tag;
+}
+
+function isMissingOrderColumnError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  if (code === 'PGRST204' || code === '42703') return true;
+  return (
+    (msg.includes('schema cache') || msg.includes('does not exist')) &&
+    (msg.includes('rejected_reason') ||
+      msg.includes('rejected_at') ||
+      msg.includes('rejected_by'))
+  );
+}
+
+function mapSupabaseOrderRow(row: any): SeedOrder {
+  const paymentStatus = (row?.payment_status || 'pending') as SeedOrder['payment_status'];
+  const isRejected = paymentStatus === 'rejected';
+  const rawNote = typeof row?.customer_note === 'string' ? row.customer_note : '';
+  const resolvedRejectedReason = isRejected
+    ? (row?.rejected_reason && String(row.rejected_reason).trim()) ||
+      extractRejectedReasonFromNote(rawNote) ||
+      ''
+    : '';
+
+  return {
+    id: row.id,
+    user_id: row.user_id || null,
+    order_code: row.order_code,
+    customer_name: row.customer_name,
+    customer_email: row.customer_email,
+    customer_phone: row.customer_phone,
+    customer_note: stripRejectedTagFromNote(rawNote),
+    customer_group: row.customer_group,
+    selected_format: row.selected_format as UiFormatCode,
+    flashcard_quantity: row.flashcard_quantity,
+    need_invoice: Boolean(row.need_invoice),
+    invoice_tax_or_cccd: row.invoice_tax_or_cccd || '',
+    invoice_address: row.invoice_address || '',
+    subtotal_amount: Number(row.subtotal_amount || row.total_amount || 0),
+    discount_percent: Number(row.discount_percent || 0),
+    discount_amount: Number(row.discount_amount || 0),
+    total_amount: Number(
+      row.final_amount !== undefined && row.final_amount !== null
+        ? row.final_amount
+        : row.total_amount
+    ),
+    payment_method: row.payment_method,
+    payment_status: paymentStatus,
+    status: row.status,
+    payment_ref_id: row.payment_ref_id,
+    paid_at: row.paid_at || undefined,
+    rejected_reason: resolvedRejectedReason,
+    rejected_at: isRejected ? row.rejected_at || undefined : undefined,
+    rejected_by: isRejected ? row.rejected_by || '' : '',
+    view_token: row.view_token || '',
+    google_form_submitted: Boolean(row.google_form_submitted),
+    created_at: row.created_at,
+    items: Array.isArray(row.order_items)
+      ? row.order_items.map((it: any) => ({
+          product_id: it.product_id || '',
+          product_title: it.product_title,
+          google_form_product_name: it.google_form_product_name,
+          format_code: it.format_code as UiFormatCode,
+          unit_price: Number(it.unit_price),
+          quantity: Number(it.quantity),
+          subtotal: Number(it.subtotal),
+        }))
+      : [],
+  };
+}
+
+function normalizeLocalOrder(order: SeedOrder): SeedOrder {
+  const isRejected = order.payment_status === 'rejected';
+  const rawNote = typeof order.customer_note === 'string' ? order.customer_note : '';
+  const resolvedRejectedReason = isRejected
+    ? (order.rejected_reason && String(order.rejected_reason).trim()) ||
+      extractRejectedReasonFromNote(rawNote) ||
+      ''
+    : '';
+
+  return {
+    ...order,
+    customer_note: stripRejectedTagFromNote(rawNote),
+    rejected_reason: resolvedRejectedReason,
+    rejected_at: isRejected ? order.rejected_at || undefined : undefined,
+    rejected_by: isRejected ? order.rejected_by || '' : '',
+  };
 }
 
 export interface CascadeDeleteProductReport {
@@ -1812,7 +1933,12 @@ export const dbService = {
         discount_amount: order.discount_amount || 0,
         total_amount: order.subtotal_amount || order.total_amount,
         final_amount: order.total_amount,
-        status: order.payment_status === 'paid' ? 'completed' : 'pending',
+        status:
+          order.payment_status === 'paid'
+            ? 'completed'
+            : order.payment_status === 'rejected'
+            ? 'cancelled'
+            : 'pending',
         payment_status: order.payment_status || 'pending',
         payment_method: order.payment_method || 'vietqr',
         payment_ref_id: order.payment_ref_id || '',
@@ -1870,47 +1996,13 @@ export const dbService = {
         .eq('order_code', normalized)
         .single();
       if (!error && data) {
-        return {
-          id: data.id,
-          user_id: data.user_id || null,
-          order_code: data.order_code,
-          customer_name: data.customer_name,
-          customer_email: data.customer_email,
-          customer_phone: data.customer_phone,
-          customer_group: data.customer_group,
-          selected_format: data.selected_format as UiFormatCode,
-          flashcard_quantity: data.flashcard_quantity,
-          need_invoice: Boolean(data.need_invoice),
-          invoice_tax_or_cccd: data.invoice_tax_or_cccd || '',
-          invoice_address: data.invoice_address || '',
-          subtotal_amount: Number(data.subtotal_amount || data.total_amount || 0),
-          discount_percent: Number(data.discount_percent || 0),
-          discount_amount: Number(data.discount_amount || 0),
-          total_amount: Number(data.final_amount !== undefined && data.final_amount !== null ? data.final_amount : data.total_amount),
-          payment_method: data.payment_method,
-          payment_status: data.payment_status,
-          payment_ref_id: data.payment_ref_id,
-          paid_at: data.paid_at,
-          view_token: data.view_token || '',
-          google_form_submitted: Boolean(data.google_form_submitted),
-          created_at: data.created_at,
-          items: Array.isArray(data.order_items)
-            ? data.order_items.map((it: any) => ({
-                product_id: it.product_id || '',
-                product_title: it.product_title,
-                google_form_product_name: it.google_form_product_name,
-                format_code: it.format_code as UiFormatCode,
-                unit_price: Number(it.unit_price),
-                quantity: Number(it.quantity),
-                subtotal: Number(it.subtotal),
-              }))
-            : [],
-        };
+        return mapSupabaseOrderRow(data);
       }
     }
 
     const db = loadLocalDb();
-    return db.orders.find((o) => o.order_code.toUpperCase() === normalized) || null;
+    const found = db.orders.find((o) => o.order_code.toUpperCase() === normalized);
+    return found ? normalizeLocalOrder(found) : null;
   },
 
   async getAllOrders(): Promise<SeedOrder[]> {
@@ -1920,55 +2012,27 @@ export const dbService = {
         .select('*, order_items(*)')
         .order('created_at', { ascending: false });
       if (!error && data) {
-        return data.map((row: any) => ({
-          id: row.id,
-          user_id: row.user_id || null,
-          order_code: row.order_code,
-          customer_name: row.customer_name,
-          customer_email: row.customer_email,
-          customer_phone: row.customer_phone,
-          customer_group: row.customer_group,
-          selected_format: row.selected_format as UiFormatCode,
-          flashcard_quantity: row.flashcard_quantity,
-          need_invoice: Boolean(row.need_invoice),
-          invoice_tax_or_cccd: row.invoice_tax_or_cccd || '',
-          invoice_address: row.invoice_address || '',
-          subtotal_amount: Number(row.subtotal_amount || row.total_amount || 0),
-          discount_percent: Number(row.discount_percent || 0),
-          discount_amount: Number(row.discount_amount || 0),
-          total_amount: Number(row.final_amount !== undefined && row.final_amount !== null ? row.final_amount : row.total_amount),
-          payment_method: row.payment_method,
-          payment_status: row.payment_status,
-          payment_ref_id: row.payment_ref_id,
-          paid_at: row.paid_at,
-          view_token: row.view_token || '',
-          google_form_submitted: Boolean(row.google_form_submitted),
-          created_at: row.created_at,
-          items: Array.isArray(row.order_items)
-            ? row.order_items.map((it: any) => ({
-                product_id: it.product_id || '',
-                product_title: it.product_title,
-                google_form_product_name: it.google_form_product_name,
-                format_code: it.format_code as UiFormatCode,
-                unit_price: Number(it.unit_price),
-                quantity: Number(it.quantity),
-                subtotal: Number(it.subtotal),
-              }))
-            : [],
-        }));
+        return data.map((row: any) => mapSupabaseOrderRow(row));
       }
     }
     const db = loadLocalDb();
-    return db.orders;
+    return db.orders.map((o) => normalizeLocalOrder(o));
   },
 
   async updateOrderStatus(
     orderCode: string,
     updates: {
-      payment_status?: 'pending' | 'paid' | 'failed';
+      payment_status?: 'pending' | 'paid' | 'failed' | 'rejected';
       payment_ref_id?: string;
-      paid_at?: string;
+      paid_at?: string | null;
       google_form_submitted?: boolean;
+      rejected_reason?: string | null;
+      rejected_at?: string | null;
+      rejected_by?: string | null;
+      customer_note?: string;
+    },
+    options?: {
+      expectedCurrentStatus?: 'pending' | 'paid' | 'failed' | 'rejected';
     }
   ): Promise<SeedOrder | null> {
     const normalized = orderCode.trim().toUpperCase();
@@ -1978,6 +2042,10 @@ export const dbService = {
         supabaseUpdates.payment_status = updates.payment_status;
         if (updates.payment_status === 'paid') {
           supabaseUpdates.status = 'completed';
+        } else if (updates.payment_status === 'rejected') {
+          supabaseUpdates.status = 'cancelled';
+        } else if (updates.payment_status === 'pending') {
+          supabaseUpdates.status = 'pending';
         }
       }
       if (updates.paid_at !== undefined) {
@@ -1989,24 +2057,167 @@ export const dbService = {
       if (updates.google_form_submitted !== undefined) {
         supabaseUpdates.google_form_submitted = updates.google_form_submitted;
       }
+      if (updates.rejected_reason !== undefined) {
+        supabaseUpdates.rejected_reason = updates.rejected_reason ?? '';
+      }
+      if (updates.rejected_at !== undefined) {
+        supabaseUpdates.rejected_at = updates.rejected_at;
+      }
+      if (updates.rejected_by !== undefined) {
+        supabaseUpdates.rejected_by = updates.rejected_by ?? '';
+      }
+      if (updates.customer_note !== undefined) {
+        supabaseUpdates.customer_note = updates.customer_note;
+      }
       supabaseUpdates.updated_at = new Date().toISOString();
-      const { error } = await supabaseAdmin.from('orders').update(supabaseUpdates).eq('order_code', normalized);
-      if (error) {
-        console.error('[dbService] Error updating order status in Supabase:', error);
-        throw error;
+
+      let primaryQuery = supabaseAdmin
+        .from('orders')
+        .update(supabaseUpdates)
+        .eq('order_code', normalized);
+      if (options?.expectedCurrentStatus) {
+        primaryQuery = primaryQuery.eq('payment_status', options.expectedCurrentStatus);
+      }
+      const { data: primaryRows, error: primaryError } = await primaryQuery.select('order_code');
+
+      if (primaryError) {
+        if (!isMissingOrderColumnError(primaryError)) {
+          console.error('[dbService] Error updating order status in Supabase:', primaryError);
+          throw primaryError;
+        }
+
+        let currentNote = updates.customer_note ?? '';
+        if (updates.customer_note === undefined) {
+          const { data: existingRow } = await supabaseAdmin
+            .from('orders')
+            .select('customer_note')
+            .eq('order_code', normalized)
+            .maybeSingle();
+          currentNote =
+            typeof existingRow?.customer_note === 'string' ? existingRow.customer_note : '';
+        }
+
+        const fallbackUpdates: Record<string, any> = { ...supabaseUpdates };
+        delete fallbackUpdates.rejected_reason;
+        delete fallbackUpdates.rejected_at;
+        delete fallbackUpdates.rejected_by;
+
+        if (updates.payment_status === 'rejected' && updates.rejected_reason) {
+          fallbackUpdates.customer_note = appendRejectedTagToNote(
+            currentNote,
+            updates.rejected_reason
+          );
+        } else if (
+          updates.payment_status === 'pending' ||
+          updates.rejected_reason === '' ||
+          updates.rejected_reason === null
+        ) {
+          fallbackUpdates.customer_note = stripRejectedTagFromNote(
+            updates.customer_note ?? currentNote
+          );
+        }
+
+        let retryQuery = supabaseAdmin
+          .from('orders')
+          .update(fallbackUpdates)
+          .eq('order_code', normalized);
+        if (options?.expectedCurrentStatus) {
+          retryQuery = retryQuery.eq('payment_status', options.expectedCurrentStatus);
+        }
+        const { data: retryRows, error: retryError } = await retryQuery.select('order_code');
+
+        if (retryError) {
+          console.error(
+            '[dbService] Error updating order status in Supabase (fallback):',
+            retryError
+          );
+          throw retryError;
+        }
+        if (!Array.isArray(retryRows) || retryRows.length === 0) {
+          return null;
+        }
+      } else if (!Array.isArray(primaryRows) || primaryRows.length === 0) {
+        return null;
       }
     }
 
+    const supabaseActive = Boolean(isSupabaseConfigured && supabaseAdmin);
     const db = loadLocalDb();
     const idx = db.orders.findIndex((o) => o.order_code.toUpperCase() === normalized);
+    if (!supabaseActive) {
+      if (idx < 0) {
+        return null;
+      }
+      if (
+        options?.expectedCurrentStatus &&
+        db.orders[idx].payment_status !== options.expectedCurrentStatus
+      ) {
+        return null;
+      }
+    }
+
     let updatedOrder: SeedOrder | null = null;
     if (idx >= 0) {
-      db.orders[idx] = {
-        ...db.orders[idx],
-        ...updates,
+      const existing = db.orders[idx];
+      const isReopening = updates.payment_status === 'pending';
+      const nextStatus =
+        updates.payment_status === 'paid'
+          ? 'completed'
+          : updates.payment_status === 'rejected'
+          ? 'cancelled'
+          : isReopening
+          ? 'pending'
+          : existing.status;
+
+      const nextOrder: SeedOrder = {
+        ...existing,
+        ...(updates.payment_status !== undefined
+          ? { payment_status: updates.payment_status }
+          : {}),
+        ...(updates.payment_ref_id !== undefined
+          ? { payment_ref_id: updates.payment_ref_id }
+          : {}),
+        ...(updates.google_form_submitted !== undefined
+          ? { google_form_submitted: updates.google_form_submitted }
+          : {}),
+        status: nextStatus,
+        paid_at:
+          updates.paid_at === null
+            ? undefined
+            : updates.paid_at !== undefined
+            ? updates.paid_at
+            : existing.paid_at,
+        rejected_at: isReopening
+          ? undefined
+          : updates.rejected_at === null
+          ? undefined
+          : updates.rejected_at !== undefined
+          ? updates.rejected_at
+          : existing.rejected_at,
+        rejected_reason: isReopening
+          ? ''
+          : updates.rejected_reason === null
+          ? ''
+          : updates.rejected_reason !== undefined
+          ? updates.rejected_reason
+          : existing.rejected_reason,
+        rejected_by: isReopening
+          ? ''
+          : updates.rejected_by === null
+          ? ''
+          : updates.rejected_by !== undefined
+          ? updates.rejected_by
+          : existing.rejected_by,
+        customer_note: isReopening
+          ? stripRejectedTagFromNote(updates.customer_note ?? existing.customer_note)
+          : updates.customer_note !== undefined
+          ? updates.customer_note
+          : existing.customer_note,
       };
+
+      db.orders[idx] = nextOrder;
       saveLocalDb(db);
-      updatedOrder = db.orders[idx];
+      updatedOrder = normalizeLocalOrder(nextOrder);
     } else {
       updatedOrder = await this.getOrderByCode(normalized);
     }
@@ -2652,53 +2863,16 @@ export const dbService = {
         .or(`user_id.eq.${userId},customer_email.ilike.${cleanEmail}`)
         .order('created_at', { ascending: false });
       if (!error && Array.isArray(data)) {
-        return data.map((row: any) => ({
-          id: row.id,
-          user_id: row.user_id || null,
-          order_code: row.order_code,
-          customer_name: row.customer_name,
-          customer_email: row.customer_email,
-          customer_phone: row.customer_phone,
-          customer_group: row.customer_group,
-          selected_format: row.selected_format,
-          flashcard_quantity: row.flashcard_quantity,
-          need_invoice: Boolean(row.need_invoice),
-          invoice_tax_or_cccd: row.invoice_tax_or_cccd || '',
-          invoice_address: row.invoice_address || '',
-          subtotal_amount: Number(row.subtotal_amount || row.total_amount || 0),
-          discount_percent: Number(row.discount_percent || 0),
-          discount_amount: Number(row.discount_amount || 0),
-          total_amount: Number(
-            row.final_amount !== undefined && row.final_amount !== null
-              ? row.final_amount
-              : row.total_amount
-          ),
-          payment_method: row.payment_method,
-          payment_status: row.payment_status,
-          payment_ref_id: row.payment_ref_id,
-          paid_at: row.paid_at,
-          view_token: row.view_token || '',
-          google_form_submitted: Boolean(row.google_form_submitted),
-          created_at: row.created_at,
-          items: Array.isArray(row.order_items)
-            ? row.order_items.map((it: any) => ({
-                product_id: it.product_id || '',
-                product_title: it.product_title,
-                google_form_product_name: it.google_form_product_name,
-                format_code: it.format_code,
-                unit_price: Number(it.unit_price),
-                quantity: Number(it.quantity),
-                subtotal: Number(it.subtotal),
-              }))
-            : [],
-        }));
+        return data.map((row: any) => mapSupabaseOrderRow(row));
       }
     }
     const db = loadLocalDb();
-    return db.orders.filter(
-      (o) =>
-        o.user_id === userId || o.customer_email.trim().toLowerCase() === cleanEmail
-    );
+    return db.orders
+      .filter(
+        (o) =>
+          o.user_id === userId || o.customer_email.trim().toLowerCase() === cleanEmail
+      )
+      .map((o) => normalizeLocalOrder(o));
   },
 
   /**

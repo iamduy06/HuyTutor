@@ -131,9 +131,14 @@ export const userController = {
       }
 
       const orders = await dbService.getUserOrders(req.user.id, req.user.email);
+      const isAdminCaller = req.user.role === 'admin';
+      const safeOrders = isAdminCaller
+        ? orders
+        : orders.map(({ rejected_by: _omittedRejectedBy, ...rest }) => rest);
+
       res.json({
         ok: true,
-        orders,
+        orders: safeOrders,
       });
     } catch (err: any) {
       res.status(500).json({

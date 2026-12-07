@@ -117,6 +117,32 @@ export const webhookController = {
         return;
       }
 
+      if (order.payment_status === 'rejected') {
+        console.warn(
+          `[SePay Webhook] Nhận được webhook thanh toán cho đơn hàng đã bị từ chối "${order.order_code}" (amount: ${transferAmount}, ref: ${referenceCode}).`
+        );
+        telegramService
+          .notifyLateWebhookOnRejectedOrder(order, {
+            gateway: 'sepay',
+            transferAmount,
+            referenceCode,
+          })
+          .catch((teleErr: any) => {
+            console.warn(
+              '[webhookController.handleSepayWebhook] Telegram warning error:',
+              teleErr?.message || teleErr
+            );
+          });
+        res.status(200).json({
+          ok: true,
+          ignored: true,
+          orderCode: order.order_code,
+          paymentStatus: 'rejected',
+          reason: 'Đơn hàng đã bị từ chối trước đó, cần admin kiểm tra lại.',
+        });
+        return;
+      }
+
       // SEC-04: Bắt buộc số tiền chuyển khoản phải đủ thanh toán đơn hàng
       if (transferAmount < order.total_amount) {
         res.status(400).json({
@@ -126,19 +152,67 @@ export const webhookController = {
         return;
       }
 
-      const updatedOrder = await dbService.updateOrderStatus(order.order_code, {
-        payment_status: 'paid',
-        payment_ref_id: referenceCode,
-        paid_at: new Date().toISOString(),
-      });
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'paid',
+          payment_ref_id: referenceCode,
+          paid_at: new Date().toISOString(),
+        },
+        { expectedCurrentStatus: 'pending' }
+      );
 
-      const formSyncResult = await submitOrderToGoogleForm(updatedOrder || order);
+      if (!updatedOrder) {
+        const latestOrder = await dbService.getOrderByCode(order.order_code);
+        if (latestOrder?.payment_status === 'rejected') {
+          console.warn(
+            `[SePay Webhook] Race condition: đơn hàng "${latestOrder.order_code}" vừa bị từ chối trước khi webhook cập nhật.`
+          );
+          telegramService
+            .notifyLateWebhookOnRejectedOrder(latestOrder, {
+              gateway: 'sepay',
+              transferAmount,
+              referenceCode,
+            })
+            .catch((teleErr: any) => {
+              console.warn(
+                '[webhookController.handleSepayWebhook] Telegram warning error:',
+                teleErr?.message || teleErr
+              );
+            });
+          res.status(200).json({
+            ok: true,
+            ignored: true,
+            orderCode: latestOrder.order_code,
+            paymentStatus: 'rejected',
+            reason: 'Đơn hàng đã bị từ chối trước đó, cần admin kiểm tra lại.',
+          });
+          return;
+        }
+        if (latestOrder?.payment_status === 'paid') {
+          res.status(200).json({
+            ok: true,
+            message: 'Đơn hàng đã được ghi nhận thanh toán trước đó.',
+            orderCode: latestOrder.order_code,
+            paymentStatus: 'paid',
+          });
+          return;
+        }
+        res.status(200).json({
+          ok: true,
+          ignored: true,
+          reason: 'Trạng thái đơn hàng đã thay đổi.',
+        });
+        return;
+      }
+
+      const formSyncResult = await submitOrderToGoogleForm(updatedOrder);
       if (!formSyncResult.allSuccess) {
         console.warn(`[SePay Webhook] Google Form sync cảnh báo cho đơn ${order.order_code}:`, formSyncResult);
       }
 
       // Bắn thông báo Telegram đơn hàng đã thanh toán thành công qua SePay (non-blocking)
-      telegramService.notifyOrderPaid(updatedOrder || order, {
+      telegramService.notifyOrderPaid(updatedOrder, {
         transferAmount,
         referenceCode,
         gateway: 'sepay',
@@ -152,7 +226,7 @@ export const webhookController = {
         ok: true,
         orderCode: order.order_code,
         paymentStatus: 'paid',
-        paidAt: updatedOrder?.paid_at || new Date().toISOString(),
+        paidAt: updatedOrder.paid_at || new Date().toISOString(),
         message: 'Giao dịch đã được xác thực và xử lý thành công.',
       });
     } catch (err: any) {
@@ -229,19 +303,91 @@ export const webhookController = {
         return;
       }
 
-      const updatedOrder = await dbService.updateOrderStatus(order.order_code, {
-        payment_status: 'paid',
-        payment_ref_id: paypalTxId,
-        paid_at: new Date().toISOString(),
-      });
+      if (order.payment_status === 'rejected') {
+        console.warn(
+          `[PayPal Webhook] Nhận được webhook thanh toán cho đơn hàng đã bị từ chối "${order.order_code}" (ref: ${paypalTxId}).`
+        );
+        telegramService
+          .notifyLateWebhookOnRejectedOrder(order, {
+            gateway: 'paypal',
+            referenceCode: paypalTxId,
+          })
+          .catch((teleErr: any) => {
+            console.warn(
+              '[webhookController.handlePaypalWebhook] Telegram warning error:',
+              teleErr?.message || teleErr
+            );
+          });
+        res.status(200).json({
+          ok: true,
+          ignored: true,
+          orderCode: order.order_code,
+          paymentStatus: 'rejected',
+          reason: 'Đơn hàng đã bị từ chối trước đó, cần admin kiểm tra lại.',
+        });
+        return;
+      }
 
-      const formSyncResult = await submitOrderToGoogleForm(updatedOrder || order);
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'paid',
+          payment_ref_id: paypalTxId,
+          paid_at: new Date().toISOString(),
+        },
+        { expectedCurrentStatus: 'pending' }
+      );
+
+      if (!updatedOrder) {
+        const latestOrder = await dbService.getOrderByCode(order.order_code);
+        if (latestOrder?.payment_status === 'rejected') {
+          console.warn(
+            `[PayPal Webhook] Race condition: đơn hàng "${latestOrder.order_code}" vừa bị từ chối trước khi webhook cập nhật.`
+          );
+          telegramService
+            .notifyLateWebhookOnRejectedOrder(latestOrder, {
+              gateway: 'paypal',
+              referenceCode: paypalTxId,
+            })
+            .catch((teleErr: any) => {
+              console.warn(
+                '[webhookController.handlePaypalWebhook] Telegram warning error:',
+                teleErr?.message || teleErr
+              );
+            });
+          res.status(200).json({
+            ok: true,
+            ignored: true,
+            orderCode: latestOrder.order_code,
+            paymentStatus: 'rejected',
+            reason: 'Đơn hàng đã bị từ chối trước đó, cần admin kiểm tra lại.',
+          });
+          return;
+        }
+        if (latestOrder?.payment_status === 'paid') {
+          res.status(200).json({
+            ok: true,
+            message: 'Đơn hàng đã được ghi nhận thanh toán trước đó.',
+            orderCode: latestOrder.order_code,
+            paymentStatus: 'paid',
+          });
+          return;
+        }
+        res.status(200).json({
+          ok: true,
+          ignored: true,
+          reason: 'Trạng thái đơn hàng đã thay đổi.',
+        });
+        return;
+      }
+
+      const formSyncResult = await submitOrderToGoogleForm(updatedOrder);
       if (!formSyncResult.allSuccess) {
         console.warn(`[PayPal Webhook] Google Form sync cảnh báo cho đơn ${order.order_code}:`, formSyncResult);
       }
 
       // Bắn thông báo Telegram đơn hàng đã thanh toán thành công qua PayPal (non-blocking)
-      telegramService.notifyOrderPaid(updatedOrder || order, {
+      telegramService.notifyOrderPaid(updatedOrder, {
         referenceCode: paypalTxId,
         gateway: 'paypal',
       }).catch((teleErr: any) => {
@@ -253,7 +399,7 @@ export const webhookController = {
         ok: true,
         orderCode: order.order_code,
         paymentStatus: 'paid',
-        paidAt: updatedOrder?.paid_at || new Date().toISOString(),
+        paidAt: updatedOrder.paid_at || new Date().toISOString(),
         message: 'Giao dịch đã được xác thực và xử lý thành công.',
       });
     } catch (err: any) {

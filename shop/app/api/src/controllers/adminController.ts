@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { dbService, CustomPageValidationError } from '../services/dbService';
+import { dbService, CustomPageValidationError, stripRejectedTagFromNote } from '../services/dbService';
 import { extractR2UrlsFromBlocks } from '../services/customPageMigrationService';
 import { toPublicUserProfile } from '../services/authService';
 import {
@@ -320,8 +320,10 @@ export const adminController = {
 
       const paidOrders = orders.filter((o) => o.payment_status === 'paid');
       const pendingOrders = orders.filter((o) => o.payment_status === 'pending');
+      const rejectedOrders = orders.filter((o) => o.payment_status === 'rejected');
       const totalRevenue = paidOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
       const pendingRevenue = pendingOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+      const rejectedRevenue = rejectedOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
       const syncedFormCount = orders.filter((o) => o.google_form_submitted).length;
       const paidSyncedFormCount = paidOrders.filter((o) => o.google_form_submitted).length;
 
@@ -329,6 +331,7 @@ export const adminController = {
       const totalOrdersCount = orders.length;
       const paidOrdersCount = paidOrders.length;
       const pendingOrdersCount = pendingOrders.length;
+      const rejectedOrdersCount = rejectedOrders.length;
       const conversionRate =
         totalOrdersCount > 0
           ? Number(((paidOrdersCount / totalOrdersCount) * 100).toFixed(1))
@@ -425,8 +428,10 @@ export const adminController = {
           // Expanded Tier 1 KPIs:
           paidRevenue: totalRevenue,
           pendingRevenue,
+          rejectedRevenue,
           paidOrdersCount,
           pendingOrdersCount,
+          rejectedOrdersCount,
           reconciledRevenue: totalRevenue,
           googleFormSyncedCount: syncedFormCount,
           conversionRate,
@@ -1204,6 +1209,14 @@ export const adminController = {
         return;
       }
 
+      if (order.payment_status === 'rejected') {
+        res.status(400).json({
+          ok: false,
+          error: `Đơn hàng "${orderCode}" đã bị từ chối. Vui lòng khôi phục về Pending trước khi duyệt thanh toán.`,
+        });
+        return;
+      }
+
       // Xử lý thời gian thanh toán thực tế do admin nhập (datetime-local hoặc ISO)
       let paidAtIso = new Date().toISOString();
       if (req.body?.paidAt) {
@@ -1218,17 +1231,29 @@ export const adminController = {
           ? req.body.paymentRefId.trim()
           : `MANUAL_ADMIN_${Date.now()}`;
 
-      // 1. Cập nhật trạng thái 'paid' kèm thời gian thanh toán
+      // 1. Cập nhật trạng thái 'paid' kèm thời gian thanh toán (bảo vệ chuyển trạng thái nguyên tử)
       // (dbService.updateOrderStatus tự động gọi dbService.grantOrderToUserLibrary khi payment_status === 'paid')
-      const updatedOrder = await dbService.updateOrderStatus(order.order_code, {
-        payment_status: 'paid',
-        payment_ref_id: paymentRefId,
-        paid_at: paidAtIso,
-      });
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'paid',
+          payment_ref_id: paymentRefId,
+          paid_at: paidAtIso,
+        },
+        { expectedCurrentStatus: 'pending' }
+      );
+
+      if (!updatedOrder) {
+        res.status(409).json({
+          ok: false,
+          error: `Trạng thái đơn hàng ${order.order_code} đã thay đổi bởi một thao tác khác. Vui lòng tải lại danh sách đơn hàng.`,
+        });
+        return;
+      }
 
       // 2. Bảo đảm cấp quyền vào Tủ sách cá nhân (idempotent)
       try {
-        await dbService.grantOrderToUserLibrary(updatedOrder || order);
+        await dbService.grantOrderToUserLibrary(updatedOrder);
       } catch (grantErr: any) {
         console.warn('[adminController.manualConfirmPayment] Cấp quyền thư viện cảnh báo:', grantErr);
       }
@@ -1236,7 +1261,7 @@ export const adminController = {
       // 3. Tự động bắn 14 Entry vào Google Form nội bộ để kích hoạt gửi Gmail link tài liệu
       let formSyncResult: any = null;
       try {
-        formSyncResult = await submitOrderToGoogleForm(updatedOrder || order);
+        formSyncResult = await submitOrderToGoogleForm(updatedOrder);
       } catch (syncErr: any) {
         console.warn('[adminController.manualConfirmPayment] Google Form sync failed:', syncErr?.message);
         formSyncResult = {
@@ -1246,7 +1271,7 @@ export const adminController = {
       }
 
       // 4. Bắn thông báo Telegram đơn hàng đã thanh toán thành công (non-blocking async)
-      telegramService.notifyOrderPaid(updatedOrder || order, {
+      telegramService.notifyOrderPaid(updatedOrder, {
         gateway: 'manual',
         referenceCode: paymentRefId,
       }).catch((teleErr: any) => {
@@ -1256,7 +1281,7 @@ export const adminController = {
       res.json({
         ok: true,
         message: `Đã duyệt thanh toán thủ công cho đơn hàng ${order.order_code} thành công.`,
-        order: updatedOrder || order,
+        order: updatedOrder,
         googleFormSync: formSyncResult,
       });
     } catch (err: any) {
@@ -1265,6 +1290,176 @@ export const adminController = {
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi xử lý duyệt thanh toán thủ công.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:orderCode/reject
+   * Từ chối đơn hàng đang ở trạng thái pending kèm lý do rõ ràng (3-500 ký tự).
+   * Không cấp quyền tủ sách, không gửi Google Form, thông báo Telegram bất đồng bộ.
+   */
+  async rejectOrder(req: Request, res: Response): Promise<void> {
+    try {
+      const orderCode = String(req.params.orderCode || '').trim().toUpperCase();
+      if (!orderCode) {
+        res.status(400).json({
+          ok: false,
+          error: 'Vui lòng cung cấp mã đơn hàng hợp lệ.',
+        });
+        return;
+      }
+
+      const order = await dbService.getOrderByCode(orderCode);
+      if (!order) {
+        res.status(404).json({
+          ok: false,
+          error: `Không tìm thấy đơn hàng mã "${orderCode}".`,
+        });
+        return;
+      }
+
+      if (order.payment_status === 'paid') {
+        res.status(400).json({
+          ok: false,
+          error: `Đơn hàng "${orderCode}" đã thanh toán thành công, không thể từ chối.`,
+        });
+        return;
+      }
+
+      if (order.payment_status === 'rejected') {
+        res.status(400).json({
+          ok: false,
+          error: `Đơn hàng "${orderCode}" đã ở trạng thái từ chối trước đó.`,
+        });
+        return;
+      }
+
+      if (order.payment_status !== 'pending') {
+        res.status(400).json({
+          ok: false,
+          error: `Chỉ có thể từ chối đơn hàng đang ở trạng thái chờ thanh toán (pending). Trạng thái hiện tại: "${order.payment_status}".`,
+        });
+        return;
+      }
+
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (reason.length < 3 || reason.length > 500) {
+        res.status(400).json({
+          ok: false,
+          error: 'Lý do từ chối đơn hàng bắt buộc phải có độ dài từ 3 đến 500 ký tự.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const adminActor = req.user?.email || 'admin';
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'rejected',
+          rejected_reason: reason,
+          rejected_at: nowIso,
+          rejected_by: adminActor,
+        },
+        { expectedCurrentStatus: 'pending' }
+      );
+
+      if (!updatedOrder) {
+        res.status(409).json({
+          ok: false,
+          error: `Trạng thái đơn hàng ${order.order_code} đã thay đổi trước đó. Vui lòng tải lại danh sách đơn hàng.`,
+        });
+        return;
+      }
+
+      telegramService
+        .notifyOrderRejected(updatedOrder, reason, adminActor)
+        .catch((teleErr: any) => {
+          console.warn(
+            '[adminController.rejectOrder] Telegram notification error:',
+            teleErr?.message || teleErr
+          );
+        });
+
+      res.json({
+        ok: true,
+        message: `Đã từ chối đơn hàng ${order.order_code}.`,
+        order: updatedOrder,
+      });
+    } catch (err: any) {
+      console.error('[adminController.rejectOrder] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi xử lý từ chối đơn hàng.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:orderCode/reopen
+   * Khôi phục đơn hàng từ trạng thái rejected về pending để có thể duyệt lại khi cần.
+   */
+  async reopenRejectedOrder(req: Request, res: Response): Promise<void> {
+    try {
+      const orderCode = String(req.params.orderCode || '').trim().toUpperCase();
+      if (!orderCode) {
+        res.status(400).json({
+          ok: false,
+          error: 'Vui lòng cung cấp mã đơn hàng hợp lệ.',
+        });
+        return;
+      }
+
+      const order = await dbService.getOrderByCode(orderCode);
+      if (!order) {
+        res.status(404).json({
+          ok: false,
+          error: `Không tìm thấy đơn hàng mã "${orderCode}".`,
+        });
+        return;
+      }
+
+      if (order.payment_status !== 'rejected') {
+        res.status(400).json({
+          ok: false,
+          error: 'Chỉ có thể khôi phục đơn hàng đang ở trạng thái từ chối (rejected).',
+        });
+        return;
+      }
+
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'pending',
+          rejected_reason: '',
+          rejected_at: null,
+          rejected_by: '',
+          customer_note: stripRejectedTagFromNote(order.customer_note),
+        },
+        { expectedCurrentStatus: 'rejected' }
+      );
+
+      if (!updatedOrder) {
+        res.status(409).json({
+          ok: false,
+          error: `Trạng thái đơn hàng ${order.order_code} đã thay đổi trước đó. Vui lòng tải lại danh sách đơn hàng.`,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        message: `Đã khôi phục đơn hàng ${order.order_code} về trạng thái chờ duyệt (pending).`,
+        order: updatedOrder,
+      });
+    } catch (err: any) {
+      console.error('[adminController.reopenRejectedOrder] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi xử lý khôi phục đơn hàng về pending.',
         details: err?.stack || String(err),
       });
     }

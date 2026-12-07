@@ -113,6 +113,10 @@ export const telegramService = {
           dbConfig.notify_on_order_paid !== undefined
             ? Boolean(dbConfig.notify_on_order_paid)
             : true,
+        notify_on_order_rejected:
+          dbConfig.notify_on_order_rejected !== undefined
+            ? Boolean(dbConfig.notify_on_order_rejected)
+            : true,
         chat_id: effectiveChatId,
         bot_token: effectiveBotToken,
       };
@@ -136,6 +140,7 @@ export const telegramService = {
           is_active: true,
           notify_on_order_created: true,
           notify_on_order_paid: true,
+          notify_on_order_rejected: true,
           chat_id: envChatId,
           bot_token: envBotToken,
         },
@@ -500,6 +505,167 @@ export const telegramService = {
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyOrderPaid] Lỗi gửi thông báo thanh toán thành công:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
+   * Bắn thông báo khi Admin từ chối đơn hàng (Trạng thái: rejected)
+   */
+  async notifyOrderRejected(
+    order: SeedOrder | any,
+    reason: string,
+    adminEmail?: string
+  ): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active || config.notify_on_order_rejected === false) {
+        return;
+      }
+      if (!effectiveBotToken || !effectiveChatId) {
+        console.warn(
+          '[telegramService.notifyOrderRejected] Bỏ qua gửi thông báo: thiếu bot_token hoặc chat_id.'
+        );
+        return;
+      }
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(
+        order.customer_name || 'Khách hàng'
+      );
+      const customerEmail = escapeTelegramHtml(
+        order.customer_email || 'Chưa cung cấp'
+      );
+      const safeReason = escapeTelegramHtml(reason || 'Không có lý do chi tiết');
+      const safeAdmin = escapeTelegramHtml(adminEmail || order.rejected_by || 'admin');
+      const totalAmount = formatVnd(Number(order.total_amount) || 0);
+      const rejectedTime = formatVietnamDateTime(order.rejected_at || new Date());
+
+      const items = Array.isArray(order.items) ? order.items : [];
+      const itemsText =
+        items.length > 0
+          ? items
+              .map((it: any) => {
+                const qty = it.quantity || 1;
+                const name = escapeTelegramHtml(
+                  it.product_title ||
+                    it.product_name ||
+                    it.title ||
+                    'Sản phẩm tài liệu'
+                );
+                const fmt = escapeTelegramHtml(
+                  it.format_code || it.format_name || ''
+                );
+                const fmtStr = fmt ? ` (${fmt})` : '';
+                return `• ${qty}x ${name}${fmtStr}`;
+              })
+              .join('\n')
+          : '• 1x Tài liệu đơn hàng';
+
+      const lines = [
+        '❌ <b>ĐƠN HÀNG ĐÃ BỊ TỪ CHỐI (REJECT)</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        `💰 <b>Giá trị đơn:</b> ${totalAmount}`,
+        `📝 <b>Lý do từ chối:</b> ${safeReason}`,
+        `🛡️ <b>Người thao tác:</b> ${safeAdmin}`,
+        '',
+        '📦 <b>Sản phẩm trong đơn:</b>',
+        itemsText,
+        '━━━━━━━━━━━━━━━━━━━━',
+        `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(rejectedTime)}`,
+      ];
+
+      await this.sendTelegramMessage(lines.join('\n'), {
+        botToken: effectiveBotToken,
+        chatId: effectiveChatId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyOrderRejected] Lỗi gửi thông báo từ chối đơn hàng:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
+   * Cảnh báo khẩn khi có Webhook thanh toán muộn gửi về cho một đơn hàng đã bị từ chối (rejected)
+   */
+  async notifyLateWebhookOnRejectedOrder(
+    order: SeedOrder | any,
+    meta?: {
+      gateway?: string;
+      transferAmount?: number;
+      referenceCode?: string;
+    }
+  ): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active) {
+        return;
+      }
+      if (!effectiveBotToken || !effectiveChatId) {
+        console.warn(
+          '[telegramService.notifyLateWebhookOnRejectedOrder] Bỏ qua gửi cảnh báo: thiếu bot_token hoặc chat_id.'
+        );
+        return;
+      }
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(
+        order.customer_name || 'Khách hàng'
+      );
+      const customerEmail = escapeTelegramHtml(
+        order.customer_email || 'Chưa cung cấp'
+      );
+      const gatewayLabel = escapeTelegramHtml(
+        meta?.gateway === 'paypal'
+          ? 'PayPal (Quốc tế)'
+          : meta?.gateway === 'sepay'
+          ? getVietQrGatewayLabel()
+          : meta?.gateway || order.payment_method || 'Webhook'
+      );
+      const amountText =
+        meta?.transferAmount !== undefined
+          ? formatVnd(Number(meta.transferAmount) || 0)
+          : formatVnd(Number(order.total_amount) || 0);
+      const refCode = escapeTelegramHtml(meta?.referenceCode || 'N/A');
+      const rejectReason = escapeTelegramHtml(
+        order.rejected_reason || 'Không rõ lý do'
+      );
+      const eventTime = formatVietnamDateTime(new Date());
+
+      const lines = [
+        '⚠️ <b>CẢNH BÁO WEBHOOK THANH TOÁN MUỘN TRÊN ĐƠN ĐÃ TỪ CHỐI</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        `🏦 <b>Cổng thanh toán:</b> ${gatewayLabel}`,
+        `💵 <b>Số tiền Webhook ghi nhận:</b> <b>${amountText}</b>`,
+        `🔖 <b>Mã tham chiếu GD:</b> <code>${refCode}</code>`,
+        `📝 <b>Lý do đã từ chối trước đó:</b> ${rejectReason}`,
+        '━━━━━━━━━━━━━━━━━━━━',
+        '🚨 <b>Hệ thống đã CHẶN tự động duyệt và CHẶN cấp tài liệu. Vui lòng Admin kiểm tra đối soát thủ công (nếu tiền đã về thật thì Khôi phục về Pending rồi duyệt thanh toán).</b>',
+        `⏰ <b>Thời điểm nhận Webhook:</b> ${escapeTelegramHtml(eventTime)}`,
+      ];
+
+      await this.sendTelegramMessage(lines.join('\n'), {
+        botToken: effectiveBotToken,
+        chatId: effectiveChatId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyLateWebhookOnRejectedOrder] Lỗi gửi cảnh báo webhook muộn:',
         err?.message || err
       );
     }

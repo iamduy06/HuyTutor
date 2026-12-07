@@ -1004,37 +1004,54 @@ export const orderController = {
 
       // SEC-05: Chống IDOR & Rò rỉ thông tin cá nhân khách hàng (PII)
       const incomingToken = String(req.query.token || '').trim();
+      const isAdminCaller = Boolean(req.user && req.user.role === 'admin');
       const isAuthorized =
         Boolean(order.view_token && incomingToken && incomingToken === order.view_token) ||
         Boolean(req.user && order.user_id && req.user.id === order.user_id) ||
-        Boolean(req.user && req.user.role === 'admin');
+        isAdminCaller;
 
-      const safeOrder = isAuthorized
-        ? order
-        : {
-            order_code: order.order_code,
-            payment_status: order.payment_status,
-            payment_method: order.payment_method,
-            total_amount: order.total_amount,
-            subtotal_amount: order.subtotal_amount,
-            discount_amount: order.discount_amount,
-            selected_format: order.selected_format,
-            created_at: order.created_at,
-            customer_name: order.customer_name ? `${order.customer_name.slice(0, 2)}***` : '',
-            customer_email: order.customer_email
-              ? order.customer_email.replace(/(.{2})(.*)(?=@)/, '$1***')
-              : '',
-            customer_phone: order.customer_phone
-              ? `*******${order.customer_phone.slice(-3)}`
-              : '',
-            items: (order.items || []).map((it) => ({
-              product_title: it.product_title,
-              format_code: it.format_code,
-              quantity: it.quantity,
-              unit_price: it.unit_price,
-              subtotal: it.subtotal,
-            })),
+      let safeOrder: any;
+      if (isAuthorized) {
+        if (isAdminCaller) {
+          safeOrder = {
+            ...order,
+            rejected_reason: order.rejected_reason || '',
+            rejected_at: order.rejected_at || undefined,
           };
+        } else {
+          const { rejected_by: _omittedRejectedBy, ...orderWithoutAdminActor } = order;
+          safeOrder = {
+            ...orderWithoutAdminActor,
+            rejected_reason: order.rejected_reason || '',
+            rejected_at: order.rejected_at || undefined,
+          };
+        }
+      } else {
+        safeOrder = {
+          order_code: order.order_code,
+          payment_status: order.payment_status,
+          payment_method: order.payment_method,
+          total_amount: order.total_amount,
+          subtotal_amount: order.subtotal_amount,
+          discount_amount: order.discount_amount,
+          selected_format: order.selected_format,
+          created_at: order.created_at,
+          customer_name: order.customer_name ? `${order.customer_name.slice(0, 2)}***` : '',
+          customer_email: order.customer_email
+            ? order.customer_email.replace(/(.{2})(.*)(?=@)/, '$1***')
+            : '',
+          customer_phone: order.customer_phone
+            ? `*******${order.customer_phone.slice(-3)}`
+            : '',
+          items: (order.items || []).map((it) => ({
+            product_title: it.product_title,
+            format_code: it.format_code,
+            quantity: it.quantity,
+            unit_price: it.unit_price,
+            subtotal: it.subtotal,
+          })),
+        };
+      }
 
       res.json({
         ok: true,
