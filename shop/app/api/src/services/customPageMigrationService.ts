@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 
+export type CustomPageTextFormat = 'plain' | 'markdown' | 'html';
+
 export type CustomBlockType =
   | 'rich_text'
   | 'banner_hero'
@@ -13,6 +15,7 @@ export interface CustomPageBlockItem {
   id: string;
   title: string;
   desc?: string;
+  desc_format?: CustomPageTextFormat;
   icon?: string;
   link?: string;
   image_url?: string;
@@ -23,10 +26,13 @@ export interface CustomPageBlock {
   type: CustomBlockType;
   title?: string;
   subtitle?: string;
+  subtitle_format?: CustomPageTextFormat;
   content?: string;
+  content_format?: CustomPageTextFormat;
   image_url?: string;
   link_url?: string;
   caption?: string;
+  caption_format?: CustomPageTextFormat;
   items?: CustomPageBlockItem[];
   is_active?: boolean;
   html_content?: string;
@@ -211,6 +217,13 @@ export function normalizePageAliases(rawAliases: unknown, primarySlug = ''): str
   return result;
 }
 
+function normalizeTextFormat(raw: unknown): CustomPageTextFormat | undefined {
+  if (raw === 'plain' || raw === 'markdown' || raw === 'html') {
+    return raw;
+  }
+  return undefined;
+}
+
 export function normalizeBlocks(rawBlocks: unknown): CustomPageBlock[] {
   if (!Array.isArray(rawBlocks)) return [];
   const validTypes = new Set<string>([
@@ -228,33 +241,43 @@ export function normalizeBlocks(rawBlocks: unknown): CustomPageBlock[] {
       const type = validTypes.has(String(b.type))
         ? (String(b.type) as CustomBlockType)
         : 'rich_text';
+      const subtitleFormat = normalizeTextFormat(b.subtitle_format);
+      const contentFormat = normalizeTextFormat(b.content_format);
+      const captionFormat = normalizeTextFormat(b.caption_format);
       const normalized: CustomPageBlock = {
         id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : `blk_${idx + 1}`,
         type,
         title: typeof b.title === 'string' ? b.title : '',
         subtitle: typeof b.subtitle === 'string' ? b.subtitle : '',
+        ...(subtitleFormat ? { subtitle_format: subtitleFormat } : {}),
         content: typeof b.content === 'string' ? b.content : '',
+        ...(contentFormat ? { content_format: contentFormat } : {}),
         image_url: typeof b.image_url === 'string' ? b.image_url : '',
         link_url: typeof b.link_url === 'string' ? b.link_url : '',
         caption: typeof b.caption === 'string' ? b.caption : '',
+        ...(captionFormat ? { caption_format: captionFormat } : {}),
         is_active: b.is_active !== false,
       };
       if (Array.isArray(b.items)) {
         normalized.items = b.items
           .filter((it: any) => Boolean(it && typeof it === 'object'))
-          .map((it: any, itIdx: number) => ({
-            id:
-              typeof it.id === 'string' && it.id.trim()
-                ? it.id.trim()
-                : `item_${itIdx + 1}`,
-            title: typeof it.title === 'string' ? it.title : '',
-            desc: typeof it.desc === 'string' ? it.desc : '',
-            icon: typeof it.icon === 'string' ? it.icon : '',
-            link: typeof it.link === 'string' ? it.link : '',
-            ...(typeof it.image_url === 'string' && it.image_url
-              ? { image_url: it.image_url }
-              : {}),
-          }));
+          .map((it: any, itIdx: number) => {
+            const descFormat = normalizeTextFormat(it.desc_format);
+            return {
+              id:
+                typeof it.id === 'string' && it.id.trim()
+                  ? it.id.trim()
+                  : `item_${itIdx + 1}`,
+              title: typeof it.title === 'string' ? it.title : '',
+              desc: typeof it.desc === 'string' ? it.desc : '',
+              ...(descFormat ? { desc_format: descFormat } : {}),
+              icon: typeof it.icon === 'string' ? it.icon : '',
+              link: typeof it.link === 'string' ? it.link : '',
+              ...(typeof it.image_url === 'string' && it.image_url
+                ? { image_url: it.image_url }
+                : {}),
+            };
+          });
       }
       if (type === 'custom_html') {
         normalized.html_content =
