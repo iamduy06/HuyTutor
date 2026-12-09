@@ -21,6 +21,7 @@ import { ProductDeleteReportModal } from '../components/ProductDeleteReportModal
 import { ManualPaymentConfirmModal } from '../components/admin/ManualPaymentConfirmModal';
 import { ManualOrderRejectModal } from '../components/admin/ManualOrderRejectModal';
 import { AdminUserPurchasedModal } from '../components/admin/AdminUserPurchasedModal';
+import { AdminProductCatalogAccordion } from '../components/admin/AdminProductCatalogAccordion';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import {
   addMainMenu,
@@ -440,6 +441,20 @@ export const AdminPage: React.FC = () => {
   const [newPreviewImageUrl, setNewPreviewImageUrl] = useState('');
   const [isFormatsExpanded, setIsFormatsExpanded] = useState(false);
   const [isDecksExpanded, setIsDecksExpanded] = useState(false);
+  const [isProductCatalogExpanded, setIsProductCatalogExpanded] = useState(false);
+  const productFormRef = useRef<HTMLFormElement | null>(null);
+
+  const scrollToProductForm = () => {
+    window.requestAnimationFrame(() => {
+      if (productFormRef.current) {
+        productFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.setTimeout(() => {
+          productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+    });
+  };
 
   const loadOverview = async () => {
     setLoading(true);
@@ -473,7 +488,7 @@ export const AdminPage: React.FC = () => {
 
   const handleSelectProductToEdit = (prod: Product) => {
     const mergedFormats: ProductFormat[] = UI_FORMATS.map((code) => {
-      const found = prod.formats.find((f) => f.format_code === code);
+      const found = (prod.formats || []).find((f) => f.format_code === code);
       return found || { format_code: code, price: '' as any, is_active: false, drive_url: '' };
     });
 
@@ -514,16 +529,28 @@ export const AdminPage: React.FC = () => {
     });
     setIsFormatsExpanded(false);
     setIsDecksExpanded(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIsProductCatalogExpanded(false);
+    scrollToProductForm();
   };
 
-  const handleResetNewProduct = () => {
+  const handleResetNewProduct = (
+    presetCategorySlug?: string,
+    options?: { skipScroll?: boolean }
+  ) => {
+    const validPresetSlug =
+      typeof presetCategorySlug === 'string' && presetCategorySlug.trim()
+        ? presetCategorySlug.trim()
+        : '';
+    const targetCategorySlug = validPresetSlug || categories[0]?.slug || 'high-school';
+    const matchedCat = categories.find((c) => c.slug === targetCategorySlug);
+
     setEditingProduct({
       id: undefined,
       title: '',
       code: '',
       slug: '',
-      category_slug: 'high-school',
+      category_slug: targetCategorySlug,
+      category_name: matchedCat?.name || '',
       sub_section: '',
       badge_text: '',
       google_form_product_name: '',
@@ -547,6 +574,10 @@ export const AdminPage: React.FC = () => {
     });
     setIsFormatsExpanded(false);
     setIsDecksExpanded(false);
+    setIsProductCatalogExpanded(false);
+    if (!options?.skipScroll) {
+      scrollToProductForm();
+    }
   };
 
   // Upload file ảnh bìa Thumbnail trực tiếp lên Cloudflare R2 qua Backend API
@@ -742,8 +773,13 @@ export const AdminPage: React.FC = () => {
       showToast(`Đã lưu cấu hình tài liệu "${editingProduct.title || editingProduct.slug}" thành công!`);
       await loadOverview();
       await refreshCatalog();
+      const mergedSavedFormats: ProductFormat[] = UI_FORMATS.map((code) => {
+        const found = (res.product.formats || []).find((f) => f.format_code === code);
+        return found || { format_code: code, price: '' as any, is_active: false, drive_url: '' };
+      });
       setEditingProduct({
         ...res.product,
+        formats: mergedSavedFormats,
         detail_blocks:
           Array.isArray(res.product.detail_blocks) && res.product.detail_blocks.length > 0
             ? res.product.detail_blocks
@@ -766,7 +802,14 @@ export const AdminPage: React.FC = () => {
     if (!productToDelete) return;
     setIsDeletingProduct(true);
     try {
-      const res = await apiClient.deleteProduct(productToDelete.slug);
+      const deletedTarget = productToDelete;
+      const res = await apiClient.deleteProduct(deletedTarget.slug);
+      if (
+        editingProduct.slug === deletedTarget.slug ||
+        (editingProduct.id && editingProduct.id === deletedTarget.id)
+      ) {
+        handleResetNewProduct(undefined, { skipScroll: true });
+      }
       if (res.report) {
         setDeleteReport(res.report);
       } else {
@@ -776,7 +819,7 @@ export const AdminPage: React.FC = () => {
       await loadOverview();
       await refreshCatalog();
     } catch (err: any) {
-      showToast(err?.message || 'Lỗi xóa sản phẩm.');
+      showToast(getClientErrorMessage(err, true) || err?.message || 'Lỗi xóa sản phẩm.');
       setProductToDelete(null);
     } finally {
       setIsDeletingProduct(false);
@@ -1525,112 +1568,31 @@ export const AdminPage: React.FC = () => {
 
             {/* TAB 1: QUẢN LÝ SẢN PHẨM & 5 ĐỊNH DẠNG */}
             {activeTab === 'products' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Cột trái: Danh sách sản phẩm trong DB */}
-            <div className="lg:col-span-5 bg-white border border-gray-200 rounded-md p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-gray-800 text-white">
-                      DANH SÁCH
-                    </span>
-                    <h2 className="text-xs font-black text-gray-900 uppercase">
-                      Kho Tài liệu ({products.length})
-                    </h2>
-                  </div>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Chọn tài liệu để chỉnh sửa hoặc bấm tạo mới.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleResetNewProduct}
-                  className="bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-[11px] px-3 py-1.5 rounded-sm shadow-xs"
-                >
-                  + Thêm tài liệu mới
-                </button>
-              </div>
+          <div className="space-y-5">
+            {/* Khối trên (Full-width, mặc định collapse): Kho Tài liệu phân nhóm theo Trang Slug 1 */}
+            <AdminProductCatalogAccordion
+              products={products}
+              categories={categories}
+              loading={loading}
+              editingProductId={editingProduct.id}
+              editingProductSlug={editingProduct.slug}
+              editingProductTitle={editingProduct.title}
+              isExpanded={isProductCatalogExpanded}
+              onToggleExpanded={() => setIsProductCatalogExpanded((prev) => !prev)}
+              onCreateNewProduct={(presetCategorySlug) => handleResetNewProduct(presetCategorySlug)}
+              onSelectProductToEdit={handleSelectProductToEdit}
+              onOpenDetailCms={(slug) => {
+                setSelectedDetailProductSlug(slug);
+                switchTab('product_detail_cms');
+              }}
+              onDeleteProduct={handleOpenDeleteModal}
+            />
 
-              {loading ? (
-                <div className="text-xs text-gray-500 py-8 text-center">
-                  Đang tải dữ liệu...
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-[820px] overflow-y-auto pr-1">
-                  {products.map((prod) => (
-                    <div
-                      key={prod.id}
-                      className={`p-3 rounded-md border transition ${
-                        editingProduct.slug === prod.slug
-                          ? 'border-[#e60049] bg-[#fff5f7]'
-                          : 'border-gray-200 bg-white hover:border-gray-300'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="inline-block bg-[#e60049] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-sm mr-1.5">
-                            {prod.badge_text || 'Mới'}
-                          </span>
-                          <span className="text-[10px] text-gray-500 font-semibold">
-                            {prod.category_name} • {prod.sub_section}
-                          </span>
-                          <h3 className="text-xs font-bold text-gray-900 mt-1">{prod.title}</h3>
-                          <div className="text-[10px] text-gray-500 mt-0.5">
-                            Slug: <code>/{prod.category_slug}/{prod.slug}</code> • Đọc thử:{' '}
-                            <strong>{prod.preview_type.toUpperCase()}</strong>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1 mt-2">
-                        {prod.formats
-                          .filter((f) => f.is_active)
-                          .map((f) => (
-                            <span
-                              key={f.format_code}
-                              className="text-[10px] bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-sm font-medium text-gray-700"
-                            >
-                              {f.format_code}: {formatVnd(f.price)}
-                            </span>
-                          ))}
-                      </div>
-
-                      <div className="flex items-center justify-end gap-2 mt-2.5 pt-2 border-t border-gray-100">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedDetailProductSlug(prod.slug);
-                            switchTab('product_detail_cms');
-                          }}
-                          className="px-2.5 py-1 bg-pink-50 hover:bg-pink-100 text-[#e60049] border border-pink-200 text-[10px] font-bold rounded-sm transition"
-                        >
-                          Bố cục Cấp 2 ↗
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectProductToEdit(prod)}
-                          className="px-2.5 py-1 bg-[#e60049] text-white text-[10px] font-bold rounded-sm"
-                        >
-                          Chỉnh sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDeleteModal(prod)}
-                          className="px-2 py-1 bg-gray-100 hover:bg-red-50 text-gray-600 hover:text-[#e60049] text-[10px] font-bold rounded-sm cursor-pointer"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Cột phải: Form cấu hình chi tiết Sản phẩm */}
+            {/* Khối dưới (Full-width 100%): Form cấu hình chi tiết Sản phẩm */}
             <form
+              ref={productFormRef}
               onSubmit={handleSaveProduct}
-              className="lg:col-span-7 bg-white border border-gray-200 rounded-md p-5 shadow-sm space-y-5"
+              className="w-full bg-white border border-gray-200 rounded-sm p-5 shadow-xs space-y-5 scroll-mt-4"
             >
               <div className="border-b border-gray-200 pb-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -1729,13 +1691,16 @@ export const AdminPage: React.FC = () => {
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <select
-                      value={editingProduct.category_slug || 'high-school'}
-                      onChange={(e) =>
+                      value={editingProduct.category_slug || categories[0]?.slug || 'high-school'}
+                      onChange={(e) => {
+                        const nextSlug = e.target.value;
+                        const matchedCat = categories.find((c) => c.slug === nextSlug);
                         setEditingProduct((prev) => ({
                           ...prev,
-                          category_slug: e.target.value,
-                        }))
-                      }
+                          category_slug: nextSlug,
+                          category_name: matchedCat?.name || prev.category_name || '',
+                        }));
+                      }}
                       className="w-full border border-gray-300 rounded-sm px-2 py-1.5 text-xs bg-white"
                     >
                       {categories.map((c) => (
@@ -1743,6 +1708,12 @@ export const AdminPage: React.FC = () => {
                           {c.name}
                         </option>
                       ))}
+                      {editingProduct.category_slug &&
+                        !categories.some((c) => c.slug === editingProduct.category_slug) && (
+                          <option value={editingProduct.category_slug}>
+                            {editingProduct.category_name || editingProduct.category_slug}
+                          </option>
+                        )}
                     </select>
                     <input
                       type="text"
