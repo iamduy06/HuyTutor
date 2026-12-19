@@ -7,6 +7,28 @@ import { GOOGLE_FORM_CUSTOMER_GROUPS } from '../services/googleFormService';
 import { telegramService } from '../services/telegramService';
 
 /**
+ * Trích xuất IP thực của client từ các header proxy
+ */
+function extractClientIp(req: Request): string {
+  const cfConnectingIp = req.headers['cf-connecting-ip'];
+  if (typeof cfConnectingIp === 'string' && cfConnectingIp.trim()) {
+    return cfConnectingIp.trim();
+  }
+
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+
+  return req.socket?.remoteAddress || '';
+}
+
+/**
  * Hàm tính toán khấu trừ nâng cấp định dạng PDF -> Word theo Phương án B:
  * - Kiểm tra quyền sở hữu PDF trong Tủ sách cá nhân
  * - Truy vấn đơn hàng đã cấp cuốn PDF để tính chính xác số tiền thực tế đã trả (bao gồm % giảm giá Combo nếu có)
@@ -291,7 +313,7 @@ export const orderController = {
    * - Kiểm tra xác thực Gmail 2 lần (Double Email Verification)
    * - Kiểm tra quy tắc BẮT BUỘC ĐỒNG NHẤT 1 ĐỊNH DẠNG (Single-Format Checkout Rule)
    * - Tự động tính chiết khấu Combo từ bảng `combo_rules`
-   * - Lưu đơn hàng vào Database qua Backend và trả về thông tin VietQR (SePay) hoặc PayPal
+   * - Lưu đơn hàng vào Database qua Backend và trả về thông tin VietQR (SePay)
    */
   async createOrder(req: Request, res: Response): Promise<void> {
     try {
@@ -914,20 +936,20 @@ export const orderController = {
       const orderCode = `${prefix}${MM}${YY}${DD}${ss}${mm}${ms}`;
       const viewToken = crypto.randomBytes(16).toString('hex');
 
-      const isVietnam = req.clientCountry === 'VN';
-
-      // KIỂM SOÁT BẢO MẬT: Người dùng tại Việt Nam BẮT BUỘC thanh toán qua VietQR, chặn đứng PayPal
-      if (isVietnam && paymentMethod === 'paypal') {
+      if (
+        paymentMethod !== undefined &&
+        paymentMethod !== null &&
+        String(paymentMethod).trim() !== '' &&
+        String(paymentMethod).trim().toLowerCase() !== 'sepay'
+      ) {
         res.status(400).json({
           ok: false,
-          error: 'Khách hàng tại Việt Nam bắt buộc thanh toán qua VietQR ngân hàng. Cổng PayPal chỉ hỗ trợ cho khách hàng ở nước ngoài.',
+          error: 'Phương thức thanh toán không được hỗ trợ. Hệ thống chỉ chấp nhận chuyển khoản ngân hàng VietQR (SePay).',
         });
         return;
       }
 
-      // Khách hàng ở nước ngoài: được chọn 'paypal' hoặc 'sepay'. Khách tại VN: luôn là 'sepay'.
-      const chosenGateway: 'sepay' | 'paypal' =
-        !isVietnam && paymentMethod === 'paypal' ? 'paypal' : 'sepay';
+      const chosenGateway: 'sepay' = 'sepay';
 
       const newOrder: SeedOrder = {
         id: `ord-${Date.now()}`,
@@ -957,7 +979,7 @@ export const orderController = {
         consent_marketing_emails: Boolean(consentMarketingEmails),
         consent_timestamp: new Date().toISOString(),
         consent_policy_version: 'v1.0',
-        client_ip: req.clientIp || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '',
+        client_ip: extractClientIp(req),
         client_user_agent: String(req.headers['user-agent'] || ''),
         created_at: new Date().toISOString(),
         items: resolvedItems,

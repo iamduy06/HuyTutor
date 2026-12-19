@@ -47,7 +47,7 @@ export function isOriginAllowed(origin: string): boolean {
  * - Exempts /health and /api/webhook/* for payment gateways
  */
 export function corsGuardMiddleware(req: Request, res: Response, next: NextFunction): void {
-  // 1. Exempt health-check and banking webhook callbacks (SePay / PayPal)
+  // 1. Exempt health-check and banking webhook callbacks (SePay)
   if (
     req.path === '/health' ||
     req.path.startsWith('/api/webhook') ||
@@ -86,7 +86,7 @@ export function corsGuardMiddleware(req: Request, res: Response, next: NextFunct
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Requested-With, X-Device-Id, X-Device-Name, X-Session-Token, X-Admin-Key, X-Client-Timezone'
+      'Content-Type, Authorization, X-Requested-With, X-Device-Id, X-Device-Name, X-Session-Token, X-Admin-Key'
     );
   } else if (referer) {
     // 4. Validate Referer if present

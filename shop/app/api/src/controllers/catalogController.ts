@@ -4,7 +4,6 @@ import {
   LEGACY_UTILITY_CONFIG_KEYS,
   MIGRATION_MARKER_KEY,
 } from '../services/customPageMigrationService';
-import { exchangeRateService } from '../services/exchangeRateService';
 
 /**
  * Loại bỏ hoàn toàn đường link Google Drive (drive_url) khỏi payload trả về cho khách xem web công khai
@@ -44,10 +43,10 @@ export const catalogController = {
   /**
    * GET /api/catalog/init
    * Trả về toàn bộ dữ liệu khởi tạo cho Frontend (Menu, Danh mục, Quy tắc Combo,
-   * Danh sách sản phẩm kèm 5 định dạng giá, và vùng IP khách hàng).
+   * và Danh sách sản phẩm kèm 5 định dạng giá).
    * Đảm bảo 100% luồng dữ liệu Database đi qua Backend.
    */
-  async getInitData(req: Request, res: Response): Promise<void> {
+  async getInitData(_req: Request, res: Response): Promise<void> {
     try {
       await dbService.ensureCustomPagesMigrated();
       const [menus, categories, comboRules, rawProducts, siteConfigs, customPages] =
@@ -70,14 +69,6 @@ export const catalogController = {
         products,
         customPages,
         siteConfigs: sanitizeSiteConfigsForPublic(siteConfigs),
-        clientRegion: {
-          country: req.clientCountry || 'VN',
-          isVietnam: req.isVietnam !== false,
-          allowedGateways: req.allowedGateways || (req.clientCountry === 'VN' ? ['sepay'] : ['sepay', 'paypal']),
-          defaultGateway: 'sepay',
-          usdExchangeRate: (await exchangeRateService.getExchangeRateInfo()).effectiveRate,
-          usdLiveRate: (await exchangeRateService.getExchangeRateInfo()).liveRate,
-        },
         mediaDomain: process.env.R2_DOMAIN ? process.env.R2_DOMAIN : '',
       });
     } catch (err: any) {

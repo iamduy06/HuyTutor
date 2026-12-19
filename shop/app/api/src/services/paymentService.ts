@@ -1,23 +1,15 @@
 import { SeedOrder } from './dbService';
-import { exchangeRateService } from './exchangeRateService';
 
 export interface PaymentInitInfo {
-  method: 'sepay' | 'paypal';
+  method: 'sepay';
   orderCode: string;
   amountVnd: number;
-  amountUsd: string;
-  sepay?: {
+  sepay: {
     bankName: string;
     accountNumber: string;
     accountHolder: string;
     transferContent: string;
     qrImageUrl: string;
-  };
-  paypal?: {
-    clientId: string;
-    mode: string;
-    amountUsd: string;
-    currency: 'USD';
   };
 }
 
@@ -25,12 +17,8 @@ export function buildPaymentInstruction(order: SeedOrder): PaymentInitInfo {
   const bankName = process.env.SEPAY_BANK_NAME || '';
   const bankAccount = process.env.SEPAY_BANK_ACCOUNT || '';
   const accountHolder = process.env.SEPAY_ACCOUNT_HOLDER || '';
-  const exchangeRate = exchangeRateService.getEffectiveRateSync();
-  const paypalClientId = process.env.PAYPAL_CLIENT_ID || '';
-  const paypalMode = process.env.PAYPAL_MODE || 'sandbox';
 
   const amountVnd = Math.round(order.total_amount);
-  const amountUsd = Math.max(1, Number((amountVnd / exchangeRate).toFixed(2))).toFixed(2);
   const transferContent = order.order_code;
 
   const qrImageUrl = `https://qr.sepay.vn/img?bank=${encodeURIComponent(
@@ -40,22 +28,15 @@ export function buildPaymentInstruction(order: SeedOrder): PaymentInitInfo {
   )}`;
 
   return {
-    method: order.payment_method,
+    method: 'sepay',
     orderCode: order.order_code,
     amountVnd,
-    amountUsd,
     sepay: {
       bankName,
       accountNumber: bankAccount,
       accountHolder,
       transferContent,
       qrImageUrl,
-    },
-    paypal: {
-      clientId: paypalClientId,
-      mode: paypalMode,
-      amountUsd,
-      currency: 'USD',
     },
   };
 }

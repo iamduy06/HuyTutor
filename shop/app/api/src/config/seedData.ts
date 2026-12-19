@@ -111,7 +111,7 @@ export interface OrderRecord {
   original_subtotal: number;
   combo_discount: number;
   final_amount: number;
-  payment_gateway: 'sepay' | 'paypal';
+  payment_gateway: 'sepay';
   status: 'pending' | 'paid' | 'cancelled';
   google_form_submitted: boolean;
   google_form_payload?: Record<string, string>;

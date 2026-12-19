@@ -335,11 +335,7 @@ export const telegramService = {
         order.customer_email || 'Chưa cung cấp'
       );
       const customerPhone = escapeTelegramHtml(order.customer_phone || '');
-      const paymentMethod = escapeTelegramHtml(
-        order.payment_method === 'paypal'
-          ? 'PayPal (Quốc tế)'
-          : getVietQrGatewayLabel()
-      );
+      const paymentMethod = escapeTelegramHtml(getVietQrGatewayLabel());
       const totalAmount = formatVnd(Number(order.total_amount) || 0);
 
       const items = Array.isArray(order.items) ? order.items : [];
@@ -449,11 +445,9 @@ export const telegramService = {
       );
 
       let gatewayLabel = escapeTelegramHtml(getVietQrGatewayLabel());
-      if (meta?.gateway === 'paypal' || order.payment_method === 'paypal') {
-        gatewayLabel = 'PayPal (Quốc tế)';
-      } else if (meta?.gateway === 'manual') {
+      if (meta?.gateway === 'manual') {
         gatewayLabel = 'Duyệt thủ công (Admin)';
-      } else if (meta?.gateway) {
+      } else if (meta?.gateway && meta.gateway !== 'sepay') {
         gatewayLabel = escapeTelegramHtml(meta.gateway);
       }
 
@@ -628,9 +622,7 @@ export const telegramService = {
         order.customer_email || 'Chưa cung cấp'
       );
       const gatewayLabel = escapeTelegramHtml(
-        meta?.gateway === 'paypal'
-          ? 'PayPal (Quốc tế)'
-          : meta?.gateway === 'sepay'
+        meta?.gateway === 'sepay'
           ? getVietQrGatewayLabel()
           : meta?.gateway || order.payment_method || 'Webhook'
       );

@@ -8,7 +8,6 @@ import { authController } from '../controllers/authController';
 import { userController } from '../controllers/userController';
 import { blogController } from '../controllers/blogController';
 import cartRoutes from './cartRoutes';
-import { ipDetectMiddleware } from '../middlewares/ipDetect';
 import { adminAuthMiddleware } from '../middlewares/adminAuth';
 import { requireAuth, optionalAuth } from '../middlewares/authMiddleware';
 
@@ -16,9 +15,6 @@ const router = Router();
 const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // Hỗ trợ upload ảnh/PDF tới 50MB
 });
-
-// Áp dụng nhận diện IP Việt Nam (SePay VietQR) vs Quốc tế (PayPal USD)
-router.use(ipDetectMiddleware);
 
 // 1. Luồng Xác thực & Quản lý Session (SHA3-256 + Bảng public.users / public.user_sessions)
 router.post('/auth/register', authController.register);
@@ -62,9 +58,8 @@ router.get('/orders/upgrade-quote', requireAuth, orderController.getUpgradeQuote
 router.post('/orders', requireAuth, orderController.createOrder);
 router.get('/orders/:orderCode', optionalAuth, orderController.getOrderStatus);
 
-// 5. Luồng Webhook Thanh toán tự động (SePay VietQR, PayPal)
+// 5. Luồng Webhook Thanh toán tự động (SePay VietQR)
 router.post('/webhook/sepay', webhookController.handleSepayWebhook);
-router.post('/webhook/paypal', webhookController.handlePaypalWebhook);
 
 // 6. Luồng Quản trị Admin CRUD (100% qua Backend API)
 router.get('/admin/overview', adminAuthMiddleware, adminController.getDashboardOverview);

@@ -158,7 +158,7 @@ export interface SeedOrder {
   discount_amount: number;
   total_amount: number;
   final_amount?: number;
-  payment_method: 'sepay' | 'paypal';
+  payment_method: 'sepay';
   payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
   status?: string;
   payment_ref_id?: string;

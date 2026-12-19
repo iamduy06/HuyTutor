@@ -371,17 +371,10 @@ export const adminController = {
 
       // Tier 2: Payment Method Breakdown
       const vietqrOrders = orders.filter((o) => o.payment_method === 'sepay' || (o.payment_method as any) === 'vietqr');
-      const paypalOrders = orders.filter((o) => o.payment_method === 'paypal');
       const paymentMethodBreakdown = {
         vietqr: {
           count: vietqrOrders.length,
           revenue: vietqrOrders
-            .filter((o) => o.payment_status === 'paid')
-            .reduce((sum, o) => sum + Number(o.total_amount || 0), 0),
-        },
-        paypal: {
-          count: paypalOrders.length,
-          revenue: paypalOrders
             .filter((o) => o.payment_status === 'paid')
             .reduce((sum, o) => sum + Number(o.total_amount || 0), 0),
         },
@@ -1232,7 +1225,7 @@ export const adminController = {
   /**
    * POST /api/admin/orders/:orderCode/manual-payment
    * Cho phép Admin duyệt thanh toán thủ công cho đơn hàng chuyển khoản kiểm tra bằng tay.
-   * Thực hiện chính xác quy trình như SePay/PayPal Webhook:
+   * Thực hiện chính xác quy trình như SePay Webhook:
    * 1. Cập nhật order payment_status = 'paid', paid_at = paidAt (hoặc now), payment_ref_id
    * 2. Tự động cấp quyền sở hữu tài liệu vào Tủ sách cá nhân (my_library) qua grantOrderToUserLibrary()
    * 3. Bắn 14 Entry vào Google Form qua submitOrderToGoogleForm() để gửi email tài liệu qua Gmail
