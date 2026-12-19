@@ -456,6 +456,41 @@ export const AdminPage: React.FC = () => {
     });
   };
 
+  const subSectionSuggestions = useMemo(() => {
+    const normalizeSlug = (s?: string | null) =>
+      typeof s === 'string' ? s.trim().replace(/^\/+|\/+$/g, '').toLowerCase() : '';
+    const activeCatSlug = normalizeSlug(editingProduct.category_slug);
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addSuggestion = (val?: string | null) => {
+      const trimmed = typeof val === 'string' ? val.trim() : '';
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(trimmed);
+      }
+    };
+
+    if (activeCatSlug) {
+      products
+        .filter((p) => normalizeSlug(p.category_slug) === activeCatSlug)
+        .forEach((p) => addSuggestion(p.sub_section));
+
+      const matchedCat = categories.find((c) => normalizeSlug(c.slug) === activeCatSlug);
+      if (matchedCat && Array.isArray(matchedCat.blocks)) {
+        matchedCat.blocks.forEach((b) => {
+          if (b?.type === 'category_section' && b.config) {
+            addSuggestion((b.config as any).sub_section_filter);
+            addSuggestion((b.config as any).title);
+          }
+        });
+      }
+    }
+
+    return list.sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [editingProduct.category_slug, products, categories]);
+
   const loadOverview = async () => {
     setLoading(true);
     try {
@@ -549,6 +584,7 @@ export const AdminPage: React.FC = () => {
       title: '',
       code: '',
       slug: '',
+      category_id: matchedCat?.id || '',
       category_slug: targetCategorySlug,
       category_name: matchedCat?.name || '',
       sub_section: '',
@@ -706,6 +742,22 @@ export const AdminPage: React.FC = () => {
         ? editingProduct.detail_blocks
         : [];
       const payloadToSave: Partial<Product> = { ...editingProduct };
+
+      const normalizeCatSlug = (s?: string | null) =>
+        typeof s === 'string' ? s.trim().replace(/^\/+|\/+$/g, '').toLowerCase() : '';
+      const targetCatSlug = normalizeCatSlug(payloadToSave.category_slug);
+      const matchedSaveCat = categories.find(
+        (c) => normalizeCatSlug(c.slug) === targetCatSlug
+      );
+      if (matchedSaveCat) {
+        payloadToSave.category_id = matchedSaveCat.id;
+        payloadToSave.category_slug = matchedSaveCat.slug;
+        payloadToSave.category_name = matchedSaveCat.name;
+      }
+      payloadToSave.sub_section =
+        typeof payloadToSave.sub_section === 'string'
+          ? payloadToSave.sub_section.trim()
+          : '';
 
       // Đồng bộ 2 chiều thumbnail_url và khối product_hero (Single Source of Truth)
       const existingHero = blocks.find((b) => b.type === 'product_hero');
@@ -1697,6 +1749,7 @@ export const AdminPage: React.FC = () => {
                         const matchedCat = categories.find((c) => c.slug === nextSlug);
                         setEditingProduct((prev) => ({
                           ...prev,
+                          category_id: matchedCat?.id || '',
                           category_slug: nextSlug,
                           category_name: matchedCat?.name || prev.category_name || '',
                         }));
@@ -1717,7 +1770,8 @@ export const AdminPage: React.FC = () => {
                     </select>
                     <input
                       type="text"
-                      placeholder="Đề thi thử THPT/ĐGNL"
+                      list="admin-sub-section-suggestions"
+                      placeholder="Chọn hoặc nhập nhóm con (VD: Đọc hiểu Lớp 9)"
                       value={editingProduct.sub_section || ''}
                       onChange={(e) =>
                         setEditingProduct((prev) => ({
@@ -1727,6 +1781,17 @@ export const AdminPage: React.FC = () => {
                       }
                       className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 text-xs"
                     />
+                    <datalist id="admin-sub-section-suggestions">
+                      {subSectionSuggestions.map((item) => (
+                        <option key={item} value={item} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div className="text-[11px] text-gray-500 mt-1">
+                    Đường dẫn trang chi tiết:{' '}
+                    <code className="text-[#e60049] font-semibold">
+                      {buildProductUrl(editingProduct.category_slug, editingProduct.slug)}
+                    </code>
                   </div>
                 </div>
               </div>

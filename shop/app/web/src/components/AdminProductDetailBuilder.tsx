@@ -508,7 +508,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
         >
           <div className="flex-1 min-w-0">
             <h2 className="text-sm sm:text-base font-extrabold text-[#e60049] uppercase flex items-center gap-2 flex-wrap">
-              <span>Quản lý Khối Động Trang Chi Tiết (${buildProductUrl(product.category_slug, product.slug)})</span>
+              <span>Quản lý Khối Động Trang Chi Tiết ({buildProductUrl(product.category_slug, product.slug)})</span>
               <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded">
                 {blocks.length} KHỐI
               </span>
