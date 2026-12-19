@@ -32,6 +32,7 @@ import {
   resetPassword,
   changePassword,
 } from './controllers/authController.js';
+import { getPolicyLinks } from './controllers/policyController.js';
 
 dotenv.config();
 
@@ -59,6 +60,7 @@ const authRouter = express.Router();
 
 authRouter.post('/login', turnstileGuard, validate({ body: ssoLoginSchema }), login);
 authRouter.post('/register', turnstileGuard, validate({ body: ssoRegisterSchema }), register);
+authRouter.get('/policy-links', getPolicyLinks);
 authRouter.post('/logout', logout);
 authRouter.get('/logout', logout);
 authRouter.post('/forgot-password', turnstileGuard, validate({ body: ssoForgotPasswordSchema }), forgotPassword);

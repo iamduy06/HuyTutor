@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Eye, EyeOff, Loader2, AlertCircle, Mail, CheckCircle2, RefreshCw, ArrowRight } from 'lucide-react';
 import { Turnstile, type TurnstileRef } from '@/components/Turnstile';
@@ -10,6 +10,17 @@ import { sanitizeAuthError } from '@/lib/errorHandler';
 interface RegisterClientProps {
   defaultFlashcardUrl: string;
   defaultShopUrl: string;
+}
+
+function buildShopPolicyUrl(shopBase: string, slugOrUrl: string): string {
+  const trimmed = String(slugOrUrl || '').trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const cleanSlug = trimmed.replace(/^\/+|\/+$/g, '');
+  const cleanBase = String(shopBase || '').trim().replace(/\/+$/, '');
+  if (!cleanSlug) return cleanBase || '/';
+  return cleanBase ? `${cleanBase}/${cleanSlug}` : `/${cleanSlug}`;
 }
 
 export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: RegisterClientProps) {
@@ -25,6 +36,38 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [termsUrl, setTermsUrl] = useState<string>(() =>
+    buildShopPolicyUrl(defaultShopUrl, 'chinh-sach-ban-quyen')
+  );
+  const [privacyUrl, setPrivacyUrl] = useState<string>(() =>
+    buildShopPolicyUrl(defaultShopUrl, 'chinh-sach-bao-mat')
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/policy-links')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        const resolvedTerms = data.terms?.url || data.terms?.slug;
+        const resolvedPrivacy = data.privacy?.url || data.privacy?.slug;
+        if (resolvedTerms) {
+          setTermsUrl(buildShopPolicyUrl(defaultShopUrl, resolvedTerms));
+        }
+        if (resolvedPrivacy) {
+          setPrivacyUrl(buildShopPolicyUrl(defaultShopUrl, resolvedPrivacy));
+        }
+      })
+      .catch(() => {
+        // Giữ nguyên URL mặc định đã khớp từ cơ sở dữ liệu hiện tại
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [defaultShopUrl]);
 
   // Pending verification state
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
@@ -343,12 +386,24 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
             className="accent-brand mt-0.5 rounded-xs w-4 h-4 cursor-pointer"
           />
           <span className="leading-snug">
-            Bằng cách đăng ký, tôi đồng ý với{' '}
-            <a href="#" className="text-brand font-bold hover:underline">
+            Tôi đồng ý với{' '}
+            <a
+              href={termsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-brand font-bold hover:underline"
+            >
               Điều khoản sử dụng
             </a>{' '}
             và{' '}
-            <a href="#" className="text-brand font-bold hover:underline">
+            <a
+              href={privacyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-brand font-bold hover:underline"
+            >
               Chính sách bảo mật
             </a>.
           </span>
