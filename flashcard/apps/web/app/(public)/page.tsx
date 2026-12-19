@@ -11,7 +11,6 @@ export default function HomePage() {
         <p>Hàng nghìn flashcard phân loại theo chuẩn CEFR, có phát âm, ví dụ song ngữ và từ đồng/trái nghĩa — được biên soạn bởi Huy Tutor.</p>
         <div className="hero-btns">
           <Link href="/decks" className="btn-primary-custom text-center">Bắt đầu học ngay</Link>
-          <Link href="/pricing" className="btn-secondary-custom text-center">Xem báo giá</Link>
         </div>
         <div className="stats">
           <div className="stat">
