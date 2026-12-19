@@ -68,8 +68,6 @@ export type {
 
 const rawApiBase = import.meta.env.API_BASE_URL;
 const API_BASE_URL = rawApiBase ? (rawApiBase as string).replace(/\/$/, '') : '';
-const rawAdminKey = import.meta.env.ADMIN_API_KEY;
-const ADMIN_API_KEY = rawAdminKey ? (rawAdminKey as string) : '';
 export const R2_DOMAIN = (
   import.meta.env.R2_DOMAIN ? (import.meta.env.R2_DOMAIN as string) : ''
 ).replace(/\/$/, '');
