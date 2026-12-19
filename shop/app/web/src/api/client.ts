@@ -25,7 +25,6 @@ import {
   UserLibraryItem,
   UserProfile,
   UserSessionItem,
-  ClientRegion,
   MediaItem,
   MediaFolder,
   MediaPagination,
@@ -295,7 +294,7 @@ export const apiClient = {
   // ====================================================================
   // NHÓM CATALOG & ĐƠN HÀNG
   // ====================================================================
-  async getCatalogInit(countryOverride?: 'VN' | 'INTL'): Promise<{
+  async getCatalogInit(): Promise<{
     ok: boolean;
     menus: MenuItem[];
     categories: CategoryItem[];
@@ -303,18 +302,9 @@ export const apiClient = {
     products: Product[];
     customPages?: CustomPageItem[];
     siteConfigs?: SiteConfigs;
-    clientRegion: ClientRegion;
     mediaDomain: string;
   }> {
-    const tz =
-      typeof Intl !== 'undefined' && Intl.DateTimeFormat
-        ? Intl.DateTimeFormat().resolvedOptions().timeZone || ''
-        : '';
-    const params = new URLSearchParams();
-    if (countryOverride) params.set('country', countryOverride);
-    if (tz) params.set('tz', tz);
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return requestJson(`/api/catalog/init${query}`);
+    return requestJson('/api/catalog/init');
   },
 
   async getPublicPages(): Promise<{ ok: boolean; pages: CustomPageItem[] }> {
@@ -415,7 +405,7 @@ export const apiClient = {
     invoiceTaxOrCccd: string;
     invoiceAddress: string;
     flashcardQuantity?: number | null;
-    paymentMethod: 'sepay' | 'paypal';
+    paymentMethod: 'sepay';
     consentOrderProcessing: boolean;
     consentMarketingEmails?: boolean;
     items: Array<{

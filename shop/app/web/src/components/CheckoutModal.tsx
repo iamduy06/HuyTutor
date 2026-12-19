@@ -28,7 +28,6 @@ export const CheckoutModal: React.FC = () => {
     setIsCheckoutOpen,
     selectedCartItems,
     selectedFormats,
-    clientRegion,
     clearSelectedCartItems,
     deselectAllCartItems,
     checkoutItems,
@@ -54,8 +53,6 @@ export const CheckoutModal: React.FC = () => {
     baseSignature: string;
     quantity: number;
   } | null>(null);
-  const [selectedGateway, setSelectedGateway] = useState<'sepay' | 'paypal'>('sepay');
-  const isVietnamUser = clientRegion.isVietnam !== false && clientRegion.country === 'VN';
   const isVatInvoiceEnabled = Boolean(siteConfigs?.checkout_config?.enable_vat_invoice);
   const [consentOrderProcessing, setConsentOrderProcessing] = useState(false);
   const [consentMarketingEmails, setConsentMarketingEmails] = useState(false);
@@ -519,7 +516,7 @@ export const CheckoutModal: React.FC = () => {
         invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
         invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
         flashcardQuantity: activeFormat === 'Flashcard' ? flashcardQuantity : null,
-        paymentMethod: isVietnamUser ? 'sepay' : selectedGateway,
+        paymentMethod: 'sepay',
         consentOrderProcessing: true,
         consentMarketingEmails: Boolean(consentMarketingEmails),
         items: effectiveCheckoutItemsWithQty.map((it) => ({
@@ -623,83 +620,20 @@ export const CheckoutModal: React.FC = () => {
         <div className="p-6 max-h-[82vh] overflow-y-auto">
           {!activeOrder ? (
             <form onSubmit={handleCreateOrder} className="space-y-4">
-              {/* Lựa chọn phương thức thanh toán (Tự động tracking Việt Nam vs Nước ngoài) */}
-              {isVietnamUser ? (
-                /* Khách hàng ở Việt Nam: Bắt buộc 100% VietQR, không có PayPal, không huy hiệu */
-                <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-3.5 flex items-center justify-between">
-                  <div>
-                    <div className="text-[11px] text-gray-500 font-semibold uppercase tracking-wider">
-                      Phương thức thanh toán
-                    </div>
-                    <div className="text-xs font-bold text-[#e60049] flex items-center gap-1.5 mt-0.5">
-                      <span>Chuyển khoản Ngân hàng (VietQR)</span>
-                    </div>
+              {/* Phương thức thanh toán (Chuyển khoản Ngân hàng VietQR - SePay) */}
+              <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] text-gray-500 font-semibold uppercase tracking-wider">
+                    Phương thức thanh toán
                   </div>
-                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-sm">
-                    Tự động kích hoạt
-                  </span>
+                  <div className="text-xs font-bold text-[#e60049] flex items-center gap-1.5 mt-0.5">
+                    <span>Chuyển khoản Ngân hàng (VietQR)</span>
+                  </div>
                 </div>
-              ) : (
-                /* Khách hàng ở Nước ngoài: Mặc định là VietQR, nếu không có tài khoản VN thì bấm chọn PayPal */
-                selectedGateway === 'sepay' ? (
-                  <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="text-[11px] text-gray-500 font-semibold uppercase tracking-wider">
-                          Phương thức thanh toán
-                        </div>
-                        <div className="text-xs font-bold text-[#e60049] flex items-center gap-1.5 mt-0.5">
-                          <span>Chuyển khoản Ngân hàng (VietQR)</span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-sm">
-                        Mặc định
-                      </span>
-                    </div>
-                    <div className="pt-2 border-t border-pink-100 flex flex-wrap items-center justify-between text-xs gap-1">
-                      <span className="text-gray-600">Bạn không có tài khoản ngân hàng Việt Nam?</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGateway('paypal')}
-                        className="text-[#e60049] font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        Thanh toán bằng PayPal ↗
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-blue-50/70 border border-blue-200 rounded-md p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="text-[11px] text-blue-700 font-semibold uppercase tracking-wider">
-                          Phương thức thanh toán
-                        </div>
-                        <div className="text-xs font-bold text-blue-900 mt-0.5">
-                          Thanh toán Quốc tế (PayPal / Thẻ Visa, MasterCard)
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGateway('sepay')}
-                        className="text-xs text-[#e60049] hover:underline font-bold cursor-pointer"
-                      >
-                        ← Đổi sang VietQR
-                      </button>
-                    </div>
-                    <div className="text-[11px] text-gray-600 bg-white/80 p-2 rounded border border-blue-100 flex flex-wrap items-center justify-between gap-1">
-                      <span>
-                        Số tiền quy đổi:{' '}
-                        <strong>
-                          ~${(displayTotal / (clientRegion.usdExchangeRate || 26000)).toFixed(2)} USD
-                        </strong>
-                      </span>
-                      <span className="text-gray-500 text-[10px]">
-                        Tỷ giá: 1 USD ≈ {(clientRegion.usdExchangeRate || 26000).toLocaleString('vi-VN')} đ
-                      </span>
-                    </div>
-                  </div>
-                )
-              )}
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-sm">
+                  Tự động kích hoạt
+                </span>
+              </div>
 
               {formError && (
                 <div className="p-3 bg-red-50 border border-[#e60049] text-[#e60049] text-xs font-bold rounded-sm">
@@ -1035,7 +969,7 @@ export const CheckoutModal: React.FC = () => {
               </button>
             </form>
           ) : (
-            /* Màn hình Hướng dẫn Chuyển khoản VietQR / PayPal */
+            /* Màn hình Hướng dẫn Chuyển khoản VietQR */
             <div className="space-y-5">
               <div className="bg-[#fff5f7] border border-pink-200 rounded-sm p-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1066,61 +1000,44 @@ export const CheckoutModal: React.FC = () => {
 
               {activeOrder.payment_status !== 'paid' &&
                 activeOrder.payment_status !== 'rejected' &&
-                activePaymentInfo && (
+                activePaymentInfo?.sepay && (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center border border-gray-200 rounded-sm p-4">
-                  {activePaymentInfo.method === 'sepay' && activePaymentInfo.sepay ? (
-                    <>
-                      <div className="md:col-span-5 flex flex-col items-center">
-                        <img
-                          src={activePaymentInfo.sepay.qrImageUrl}
-                          alt="Mã VietQR Chuyển khoản"
-                          className="w-48 h-48 object-contain border border-gray-200 rounded-sm p-1 bg-white"
-                        />
-                        <span className="text-[10px] text-gray-500 mt-1.5 text-center">
-                          Quét mã VietQR bằng ứng dụng Ngân hàng bất kỳ
-                        </span>
-                      </div>
-                      <div className="md:col-span-7 space-y-2 text-xs text-gray-700">
-                        <div className="font-extrabold text-[#e60049] uppercase">
-                          Thông tin chuyển khoản Ngân hàng
-                        </div>
-                        <p>
-                          Ngân hàng: <strong>{activePaymentInfo.sepay.bankName}</strong>
-                        </p>
-                        <p>
-                          Số tài khoản: <strong>{activePaymentInfo.sepay.accountNumber}</strong>
-                        </p>
-                        <p>
-                          Chủ tài khoản: <strong>{activePaymentInfo.sepay.accountHolder}</strong>
-                        </p>
-                        <p>
-                          Số tiền: <strong className="text-[#e60049]">{formatVnd(activePaymentInfo.amountVnd)}</strong>
-                        </p>
-                        <p>
-                          Nội dung chuyển khoản bắt buộc:{' '}
-                          <strong className="bg-yellow-100 text-[#e60049] px-2 py-0.5 rounded-sm">
-                            {activePaymentInfo.sepay.transferContent}
-                          </strong>
-                        </p>
-                        <p className="text-[11px] text-gray-500 pt-1">
-                          Hệ thống sẽ tự động xác nhận và cấp quyền tài liệu qua Gmail của bạn ngay khi nhận được thanh toán.
-                        </p>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="md:col-span-12 space-y-2 text-xs text-gray-700">
-                      <div className="font-extrabold text-[#e60049] uppercase">
-                        Cổng thanh toán Quốc tế PayPal
-                      </div>
-                      <p>
-                        Số tiền thanh toán: <strong>${activePaymentInfo.amountUsd} USD</strong> (Tương đương{' '}
-                        {formatVnd(activePaymentInfo.amountVnd)})
-                      </p>
-                      <p>
-                        Mã tham chiếu đơn hàng: <strong>{activeOrder.order_code}</strong>
-                      </p>
+                  <div className="md:col-span-5 flex flex-col items-center">
+                    <img
+                      src={activePaymentInfo.sepay.qrImageUrl}
+                      alt="Mã VietQR Chuyển khoản"
+                      className="w-48 h-48 object-contain border border-gray-200 rounded-sm p-1 bg-white"
+                    />
+                    <span className="text-[10px] text-gray-500 mt-1.5 text-center">
+                      Quét mã VietQR bằng ứng dụng Ngân hàng bất kỳ
+                    </span>
+                  </div>
+                  <div className="md:col-span-7 space-y-2 text-xs text-gray-700">
+                    <div className="font-extrabold text-[#e60049] uppercase">
+                      Thông tin chuyển khoản Ngân hàng
                     </div>
-                  )}
+                    <p>
+                      Ngân hàng: <strong>{activePaymentInfo.sepay.bankName}</strong>
+                    </p>
+                    <p>
+                      Số tài khoản: <strong>{activePaymentInfo.sepay.accountNumber}</strong>
+                    </p>
+                    <p>
+                      Chủ tài khoản: <strong>{activePaymentInfo.sepay.accountHolder}</strong>
+                    </p>
+                    <p>
+                      Số tiền: <strong className="text-[#e60049]">{formatVnd(activePaymentInfo.amountVnd)}</strong>
+                    </p>
+                    <p>
+                      Nội dung chuyển khoản bắt buộc:{' '}
+                      <strong className="bg-yellow-100 text-[#e60049] px-2 py-0.5 rounded-sm">
+                        {activePaymentInfo.sepay.transferContent}
+                      </strong>
+                    </p>
+                    <p className="text-[11px] text-gray-500 pt-1">
+                      Hệ thống sẽ tự động xác nhận và cấp quyền tài liệu qua Gmail của bạn ngay khi nhận được thanh toán.
+                    </p>
+                  </div>
                 </div>
               )}
 

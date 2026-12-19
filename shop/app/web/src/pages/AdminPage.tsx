@@ -1041,7 +1041,6 @@ export const AdminPage: React.FC = () => {
 
     const paymentBreakdown = {
       sepay: { count: 0, revenue: 0 },
-      paypal: { count: 0, revenue: 0 },
     };
 
     const formatBreakdown: Record<string, { count: number; revenue: number }> = {
@@ -1071,9 +1070,8 @@ export const AdminPage: React.FC = () => {
         rejectedCount++;
       }
 
-      const method = ord.payment_method === 'paypal' ? 'paypal' : 'sepay';
-      paymentBreakdown[method].count++;
-      paymentBreakdown[method].revenue += amount;
+      paymentBreakdown.sepay.count++;
+      paymentBreakdown.sepay.revenue += amount;
 
       const fmt = ord.selected_format || 'Word';
       if (!formatBreakdown[fmt]) formatBreakdown[fmt] = { count: 0, revenue: 0 };
@@ -2581,19 +2579,13 @@ export const AdminPage: React.FC = () => {
                 <div className="border border-gray-200 rounded-sm p-3 bg-gray-50/60 space-y-1.5">
                   <div className="font-bold text-[11px] text-gray-800 uppercase flex items-center justify-between">
                     <span>Cổng thanh toán</span>
-                    <span className="text-[10px] text-gray-500 font-mono">VietQR / PayPal</span>
+                    <span className="text-[10px] text-gray-500 font-mono">VietQR (SePay)</span>
                   </div>
                   <div className="text-[11px] text-gray-600 space-y-1 pt-1 border-t border-gray-200">
                     <div className="flex justify-between">
                       <span>• VietQR (SePay):</span>
                       <strong className="text-gray-900">
                         {orderStats.paymentBreakdown.sepay.count} đơn ({formatVnd(orderStats.paymentBreakdown.sepay.revenue)})
-                      </strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>• PayPal:</span>
-                      <strong className="text-gray-900">
-                        {orderStats.paymentBreakdown.paypal.count} đơn ({formatVnd(orderStats.paymentBreakdown.paypal.revenue)})
                       </strong>
                     </div>
                   </div>
@@ -2729,7 +2721,7 @@ export const AdminPage: React.FC = () => {
                     </h2>
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    Theo dõi danh sách khách hàng đặt mua ({displayedOrders.length} đơn hiển thị), trạng thái thanh toán VietQR / PayPal và đồng bộ dữ liệu vào Google Sheet.
+                    Theo dõi danh sách khách hàng đặt mua ({displayedOrders.length} đơn hiển thị), trạng thái thanh toán VietQR (SePay) và đồng bộ dữ liệu vào Google Sheet.
                   </p>
                 </div>
 

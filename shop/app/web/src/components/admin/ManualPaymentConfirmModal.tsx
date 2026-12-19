@@ -175,7 +175,7 @@ export const ManualPaymentConfirmModal: React.FC<ManualPaymentConfirmModalProps>
                   <div className="col-span-2">
                     <span className="text-gray-500">Cổng thanh toán:</span>{' '}
                     <span className="font-semibold text-gray-800">
-                      {order.payment_method === 'paypal' ? 'PayPal' : 'VietQR (SePay)'}
+                      VietQR (SePay)
                     </span>
                   </div>
                 </div>

@@ -14,7 +14,6 @@ import {
   Product,
   SiteConfigs,
   UiFormatCode,
-  ClientRegion,
   formatVnd,
 } from '../types';
 import {
@@ -41,8 +40,6 @@ export interface StoreContextValue {
   createUtilityPage: (payload: Partial<CustomPageItem>) => Promise<CustomPageItem>;
   updateUtilityPage: (id: string, payload: Partial<CustomPageItem>) => Promise<CustomPageItem>;
   deleteUtilityPage: (id: string) => Promise<void>;
-  clientRegion: ClientRegion;
-  setRegionOverride: (country: 'VN' | 'INTL') => void;
   refreshCatalog: () => Promise<void>;
 
   // Cart & Single-Format Rule
@@ -324,13 +321,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [utilityPages, setUtilityPages] = useState<CustomPageItem[]>([]);
   const [adminUtilityPages, setAdminUtilityPages] = useState<CustomPageItem[]>([]);
   const [siteConfigs, setSiteConfigs] = useState<SiteConfigs>(DEFAULT_SITE_CONFIGS);
-  const [clientRegion, setClientRegion] = useState<ClientRegion>({
-    country: 'VN',
-    isVietnam: true,
-    allowedGateways: ['sepay'],
-    defaultGateway: 'sepay',
-    usdExchangeRate: 26000,
-  });
 
   const comboPackages = useMemo(() => {
     const blocks = siteConfigs?.combo_page_blocks || [];
@@ -505,12 +495,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const utilityPagesVersionRef = useRef<number>(0);
 
-  const loadInitFromBackend = async (countryOverride?: 'VN' | 'INTL') => {
+  const loadInitFromBackend = async () => {
     const initVersion = utilityPagesVersionRef.current;
     setIsLoading(true);
     setApiError(null);
     try {
-      const data = await apiClient.getCatalogInit(countryOverride);
+      const data = await apiClient.getCatalogInit();
       setMenus(data.menus);
       setCategories(data.categories);
       setComboRules(data.comboRules);
@@ -523,7 +513,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (data.siteConfigs) {
         setSiteConfigs(data.siteConfigs);
       }
-      setClientRegion(data.clientRegion);
     } catch (err: any) {
       setApiError(
         err?.message ||
@@ -1024,16 +1013,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-
-  const setRegionOverride = (country: 'VN' | 'INTL') => {
-    const isVN = country === 'VN';
-    setClientRegion((prev: ClientRegion) => ({
-      ...prev,
-      country,
-      isVietnam: isVN,
-      allowedGateways: isVN ? ['sepay'] : ['sepay', 'paypal'],
-    }));
-  };
 
   const refreshCatalog = async () => {
     await loadInitFromBackend();
@@ -1858,8 +1837,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createUtilityPage,
         updateUtilityPage,
         deleteUtilityPage,
-        clientRegion,
-        setRegionOverride,
         refreshCatalog,
         cartItems,
         selectedCartItems,

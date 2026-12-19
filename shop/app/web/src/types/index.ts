@@ -1022,7 +1022,7 @@ export interface OrderRecord {
   discount_amount: number;
   total_amount: number;
   final_amount?: number;
-  payment_method: 'sepay' | 'paypal';
+  payment_method: 'sepay';
   payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
   status?: string;
   payment_ref_id?: string;
@@ -1108,7 +1108,6 @@ export interface PaymentMethodStat {
 
 export interface PaymentMethodBreakdown {
   vietqr: PaymentMethodStat;
-  paypal: PaymentMethodStat;
   [key: string]: PaymentMethodStat | undefined;
 }
 
@@ -1252,18 +1251,11 @@ export function computeOrderStats(
 
   // Phân bổ Cổng thanh toán
   const vietqrOrders = filteredOrders.filter((o) => o.payment_method === 'sepay');
-  const paypalOrders = filteredOrders.filter((o) => o.payment_method === 'paypal');
 
   const paymentMethodBreakdown: PaymentMethodBreakdown = {
     vietqr: {
       count: vietqrOrders.length,
       revenue: vietqrOrders
-        .filter((o) => o.payment_status === 'paid')
-        .reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0),
-    },
-    paypal: {
-      count: paypalOrders.length,
-      revenue: paypalOrders
         .filter((o) => o.payment_status === 'paid')
         .reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0),
     },
@@ -1363,22 +1355,15 @@ export interface UpgradeQuote {
 }
 
 export interface PaymentInstruction {
-  method: 'sepay' | 'paypal';
+  method: 'sepay';
   orderCode: string;
   amountVnd: number;
-  amountUsd: string;
   sepay?: {
     bankName: string;
     accountNumber: string;
     accountHolder: string;
     transferContent: string;
     qrImageUrl: string;
-  };
-  paypal?: {
-    clientId: string;
-    mode: string;
-    amountUsd: string;
-    currency: 'USD';
   };
 }
 
@@ -1502,15 +1487,6 @@ export interface UniversalPageContext {
   allProducts?: Product[];
   allCategories?: CategoryItem[];
   siteConfigs?: any;
-}
-
-export interface ClientRegion {
-  country: string;
-  isVietnam: boolean;
-  allowedGateways: ('sepay' | 'paypal')[];
-  defaultGateway: 'sepay';
-  usdExchangeRate: number;
-  usdLiveRate?: number;
 }
 
 // ==========================================
