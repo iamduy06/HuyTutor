@@ -1195,7 +1195,7 @@ export const dbService = {
             id: row.id,
             category_id: row.category_id,
             category_slug: row.categories?.slug || row.category_slug || 'high-school',
-            category_name: row.categories?.name || 'Tài liệu',
+            category_name: row.categories?.name || row.category_name || 'Tài liệu',
             sub_section: row.sub_section || '',
             code: row.code,
             title: row.title,
@@ -1302,10 +1302,18 @@ export const dbService = {
       sort_order: 1,
       is_active: true,
     };
+    const normalizeCatSlug = (s?: string | null) =>
+      typeof s === 'string' ? s.trim().replace(/^\/+|\/+$/g, '').toLowerCase() : '';
+    const normalizedPayloadSlug = normalizeCatSlug(payload.category_slug);
     const matchedCat =
-      categories.find(
-        (c) => c.slug === payload.category_slug || c.id === payload.category_id
-      ) || categories[0] || fallbackCat;
+      (normalizedPayloadSlug
+        ? categories.find((c) => normalizeCatSlug(c.slug) === normalizedPayloadSlug)
+        : undefined) ||
+      (payload.category_id
+        ? categories.find((c) => c.id === payload.category_id)
+        : undefined) ||
+      categories[0] ||
+      fallbackCat;
 
     const existingIdx = db.products.findIndex(
       (p) =>
@@ -1339,7 +1347,10 @@ export const dbService = {
       category_id: matchedCat.id,
       category_slug: matchedCat.slug,
       category_name: matchedCat.name,
-      sub_section: payload.sub_section || existing?.sub_section || 'Đề thi thử THPT/ĐGNL',
+      sub_section:
+        typeof payload.sub_section === 'string'
+          ? payload.sub_section.trim()
+          : (existing?.sub_section ?? ''),
       code: payload.code || existing?.code || cleanSlug.toUpperCase(),
       title: payload.title || existing?.title || 'Tài liệu mới',
       slug: cleanSlug,
@@ -1386,6 +1397,8 @@ export const dbService = {
     if (isSupabaseConfigured && supabaseAdmin) {
       const baseDbRow: Record<string, any> = {
         category_id: productRecord.category_id,
+        category_slug: productRecord.category_slug,
+        category_name: productRecord.category_name,
         code: productRecord.code,
         title: productRecord.title,
         slug: productRecord.slug,
@@ -1410,28 +1423,92 @@ export const dbService = {
         linked_deck_ids: productRecord.linked_deck_ids || [],
       };
 
-      // Thử lưu trực tiếp cột detail_blocks vào bảng products trước
-      let { data: upsertedProd, error: prodErr } = await supabaseAdmin
-        .from('products')
-        .upsert(
-          {
-            ...baseDbRow,
-            detail_blocks: productRecord.detail_blocks || [],
-          },
-          { onConflict: 'slug' }
-        )
-        .select('*')
-        .single();
+      const extractMissingColumnName = (err: any): string | null => {
+        if (!err) return null;
+        const msg = String(err.message || err.details || '');
+        const isMissingColCode = err.code === 'PGRST204' || err.code === '42703';
+        const pgrstMatch = msg.match(/Could not find the '([^']+)' column/i);
+        if (pgrstMatch && pgrstMatch[1]) return pgrstMatch[1];
+        const pgMatch = msg.match(/column "([^"]+)" of relation/i);
+        if (pgMatch && pgMatch[1]) return pgMatch[1];
+        const pgShortMatch = msg.match(/column\s+(?:[a-z_]+\.)?"?([a-z0-9_]+)"?\s+does not exist/i);
+        if (isMissingColCode && pgShortMatch && pgShortMatch[1]) return pgShortMatch[1];
+        return null;
+      };
 
-      // Nếu bảng products chưa chạy migration thêm cột detail_blocks, tự động lưu baseDbRow
+      const PROTECTED_COLUMNS = new Set(['category_id', 'slug', 'title']);
+      const isExistingUuid =
+        typeof payload.id === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          payload.id
+        );
+
+      const rowToSave: Record<string, any> = {
+        ...baseDbRow,
+        detail_blocks: productRecord.detail_blocks || [],
+      };
+
+      let upsertedProd: any = null;
+      let prodErr: any = null;
+
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (isExistingUuid) {
+          const updateRes = await supabaseAdmin
+            .from('products')
+            .update(rowToSave)
+            .eq('id', payload.id)
+            .select('*')
+            .maybeSingle();
+
+          if (!updateRes.error && updateRes.data) {
+            upsertedProd = updateRes.data;
+            prodErr = null;
+            break;
+          }
+          if (!updateRes.error && !updateRes.data) {
+            const upsertRes = await supabaseAdmin
+              .from('products')
+              .upsert(rowToSave, { onConflict: 'slug' })
+              .select('*')
+              .single();
+            upsertedProd = upsertRes.data;
+            prodErr = upsertRes.error;
+          } else {
+            prodErr = updateRes.error;
+          }
+        } else {
+          const upsertRes = await supabaseAdmin
+            .from('products')
+            .upsert(rowToSave, { onConflict: 'slug' })
+            .select('*')
+            .single();
+          upsertedProd = upsertRes.data;
+          prodErr = upsertRes.error;
+        }
+
+        if (!prodErr) {
+          break;
+        }
+
+        const missingCol = extractMissingColumnName(prodErr);
+        if (
+          missingCol &&
+          !PROTECTED_COLUMNS.has(missingCol) &&
+          Object.prototype.hasOwnProperty.call(rowToSave, missingCol)
+        ) {
+          console.warn(
+            `[dbService] Column '${missingCol}' not found in Supabase products, retrying without it`
+          );
+          delete rowToSave[missingCol];
+          continue;
+        }
+
+        break;
+      }
+
       if (prodErr) {
-        const retryRes = await supabaseAdmin
-          .from('products')
-          .upsert(baseDbRow, { onConflict: 'slug' })
-          .select('*')
-          .single();
-        upsertedProd = retryRes.data;
-        prodErr = retryRes.error;
+        console.error('[dbService] Error upserting product in Supabase:', prodErr);
+        throw prodErr;
       }
 
       // Đồng bộ lưu detail_blocks vào site_configs (product_detail_blocks:<slug>) để luôn bền vững

@@ -493,6 +493,8 @@ export const adminController = {
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi lưu sản phẩm từ Admin.',
+        code: err?.code,
+        details: err?.details,
       });
     }
   },
