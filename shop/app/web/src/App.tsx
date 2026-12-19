@@ -23,6 +23,8 @@ import { HomePage } from './pages/HomePage';
 import { MyLibraryPage } from './pages/MyLibraryPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { SingleSegmentRedirectHandler } from './components/SingleSegmentRedirectHandler';
+import { BlogListPage } from './pages/BlogListPage';
+import { BlogDetailPage } from './pages/BlogDetailPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CustomDynamicPageView, NotFoundPage } from './pages/UtilityPages';
 
@@ -79,6 +81,8 @@ export const App: React.FC = () => {
                 <Route path="/flashcard" element={<FlashcardPage />} />
                 <Route path="/combo-thpt" element={<ComboPage />} />
                 <Route path="/p/:slug" element={<CustomDynamicPageView />} />
+                <Route path="/blog" element={<BlogListPage />} />
+                <Route path="/blog/:slug" element={<BlogDetailPage />} />
 
                 {/* 4. Trang Tủ sách cá nhân, Đặt lại mật khẩu & Quản trị Admin */}
                 <Route

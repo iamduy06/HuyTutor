@@ -109,6 +109,14 @@ export const STATIC_CORE_SLUGS: SlugItem[] = [
     aliases: ['/my-library'],
     isDynamic: false,
   },
+  {
+    slug: '/blog',
+    label: 'Trang Blog & Bài viết',
+    group: 'core',
+    badge: 'Core Hub',
+    aliases: ['/blog'],
+    isDynamic: false,
+  },
 ];
 
 /**
