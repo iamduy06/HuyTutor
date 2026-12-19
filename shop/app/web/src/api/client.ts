@@ -39,6 +39,12 @@ import {
   DeleteR2FileResult,
   CompactCartItem,
   UserCartData,
+  BlogPostSummary,
+  BlogPostDetail,
+  BlogCategoryItem,
+  BlogListParams,
+  BlogListResponse,
+  BlogPostPayload,
 } from '../types';
 
 export type {
@@ -120,7 +126,15 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
       const data = await response.json();
       if (!response.ok || data.ok === false) {
-        throw new Error(data.error || `HTTP Error ${response.status}`);
+        const err = new Error(data.error || `HTTP Error ${response.status}`) as Error & {
+          status?: number;
+          code?: string;
+          details?: string;
+        };
+        err.status = response.status;
+        if (data?.code) err.code = data.code;
+        if (data?.details) err.details = data.details;
+        throw err;
       }
       return data as T;
     } catch (err: any) {
@@ -541,7 +555,11 @@ export const apiClient = {
 
     const data = await response.json();
     if (!response.ok || data.ok === false) {
-      throw new Error(data.error || 'Lỗi tải file lên Cloudflare R2.');
+      const err = new Error(data.error || 'Lỗi tải file lên Cloudflare R2.') as Error & {
+        status?: number;
+      };
+      err.status = response.status;
+      throw err;
     }
     return data;
   },
@@ -769,7 +787,11 @@ export const apiClient = {
 
     const data = await response.json();
     if (!response.ok || data.ok === false) {
-      throw new Error(data.error || 'Lỗi tải tệp tin lên kho Media R2.');
+      const err = new Error(data.error || 'Lỗi tải tệp tin lên kho Media R2.') as Error & {
+        status?: number;
+      };
+      err.status = response.status;
+      throw err;
     }
     return data as UploadMediaResult;
   },
@@ -845,6 +867,133 @@ export const apiClient = {
     message: string;
   }> {
     return requestJson('/api/cart', {
+      method: 'DELETE',
+    });
+  },
+
+  // ====================================================================
+  // NHÓM BLOG BÁO CHÍ (PUBLIC & ADMIN CMS)
+  // ====================================================================
+  async getPublicBlogPosts(params?: BlogListParams): Promise<BlogListResponse> {
+    const q = new URLSearchParams();
+    if (params?.category) q.set('category', params.category);
+    if (params?.tag) q.set('tag', params.tag);
+    if (params?.search && params.search.trim()) q.set('search', params.search.trim());
+    if (params?.featured) q.set('featured', 'true');
+    if (params?.ids && params.ids.length > 0) q.set('ids', params.ids.join(','));
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.limit) q.set('limit', String(params.limit));
+    const query = q.toString() ? `?${q.toString()}` : '';
+    return requestJson<BlogListResponse>(`/api/blog${query}`);
+  },
+
+  async getPublicBlogPostBySlug(slug: string): Promise<{
+    ok: boolean;
+    post: BlogPostDetail;
+    relatedPosts: BlogPostSummary[];
+  }> {
+    const cleanSlug = encodeURIComponent(slug.replace(/^\/+|\/+$/g, ''));
+    return requestJson(`/api/blog/${cleanSlug}`);
+  },
+
+  async getPublicBlogCategories(): Promise<{
+    ok: boolean;
+    categories: BlogCategoryItem[];
+  }> {
+    return requestJson('/api/blog/categories');
+  },
+
+  async getAdminBlogPosts(params?: BlogListParams): Promise<BlogListResponse> {
+    const q = new URLSearchParams();
+    if (params?.status && params.status !== 'all') q.set('status', params.status);
+    if (params?.category) q.set('category', params.category);
+    if (params?.search && params.search.trim()) q.set('search', params.search.trim());
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.limit) q.set('limit', String(params.limit));
+    const query = q.toString() ? `?${q.toString()}` : '';
+    return requestJson<BlogListResponse>(`/api/admin/blog${query}`);
+  },
+
+  async getAdminBlogPostById(id: string): Promise<{
+    ok: boolean;
+    post: BlogPostDetail;
+  }> {
+    return requestJson(`/api/admin/blog/${encodeURIComponent(id)}`);
+  },
+
+  async createAdminBlogPost(payload: BlogPostPayload): Promise<{
+    ok: boolean;
+    post: BlogPostDetail;
+    message?: string;
+  }> {
+    return requestJson('/api/admin/blog', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAdminBlogPost(
+    id: string,
+    payload: Partial<BlogPostPayload>
+  ): Promise<{
+    ok: boolean;
+    post: BlogPostDetail;
+    message?: string;
+  }> {
+    return requestJson(`/api/admin/blog/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteAdminBlogPost(id: string): Promise<{
+    ok: boolean;
+    deletedId: string;
+    message?: string;
+  }> {
+    return requestJson(`/api/admin/blog/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async getAdminBlogCategories(): Promise<{
+    ok: boolean;
+    categories: BlogCategoryItem[];
+  }> {
+    return requestJson('/api/admin/blog-categories');
+  },
+
+  async createAdminBlogCategory(payload: Partial<BlogCategoryItem>): Promise<{
+    ok: boolean;
+    category: BlogCategoryItem;
+    message?: string;
+  }> {
+    return requestJson('/api/admin/blog-categories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAdminBlogCategory(
+    id: string,
+    payload: Partial<BlogCategoryItem>
+  ): Promise<{
+    ok: boolean;
+    category: BlogCategoryItem;
+    message?: string;
+  }> {
+    return requestJson(`/api/admin/blog-categories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteAdminBlogCategory(id: string): Promise<{
+    ok: boolean;
+    deletedId?: string;
+    message?: string;
+  }> {
+    return requestJson(`/api/admin/blog-categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },

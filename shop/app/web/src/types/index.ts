@@ -187,6 +187,7 @@ export type HomepageBlockType =
   | 'section_groups'
   | 'notice_text'
   | 'bottom_banner'
+  | 'blog_preview'
   | 'custom_html';
 
 export interface HomepageBlockItem {
@@ -1612,5 +1613,107 @@ export interface UploadMediaResult {
 export interface StoreContextType {
   deselectAllCartItems: () => void;
   bulkChangeSelectedFormats: (targetFormat: 'Word' | 'PDF') => void;
+}
+
+// ==========================================
+// Blog Editorial & Dynamic Block Types
+// ==========================================
+
+export type BlogPostStatus = 'draft' | 'published';
+
+export interface BlogCategoryItem {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  is_active: boolean;
+  post_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BlogPostSummary {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  cover_image: string;
+  cover_caption: string;
+  category_slug: string;
+  category_name: string;
+  tags: string[];
+  author_name: string;
+  status: BlogPostStatus;
+  is_featured: boolean;
+  reading_time_minutes: number;
+  view_count: number;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BlogPostDetail extends BlogPostSummary {
+  content_json: Record<string, any>;
+  content_html: string;
+  meta_title: string;
+  meta_description: string;
+}
+
+export interface BlogListParams {
+  category?: string;
+  tag?: string;
+  search?: string;
+  featured?: boolean;
+  status?: BlogPostStatus | 'all';
+  ids?: string[];
+  page?: number;
+  limit?: number;
+}
+
+export interface BlogListResponse {
+  ok: boolean;
+  posts: BlogPostSummary[];
+  pagination: {
+    page: number;
+    limit: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
+export interface BlogPostPayload {
+  title: string;
+  slug?: string;
+  excerpt?: string;
+  cover_image?: string;
+  cover_caption?: string;
+  category_slug?: string;
+  category_name?: string;
+  tags?: string[];
+  author_name?: string;
+  content_json?: Record<string, any>;
+  content_html?: string;
+  status?: BlogPostStatus;
+  is_featured?: boolean;
+  meta_title?: string;
+  meta_description?: string;
+  published_at?: string | null;
+}
+
+export interface BlogPreviewBlockConfig {
+  title?: string;
+  subtitle?: string;
+  layout?: 'featured_plus_grid' | 'grid_3col' | 'list_compact';
+  source_mode?: 'latest' | 'featured_only' | 'manual';
+  category_slug?: string;
+  limit?: number;
+  manual_post_ids?: string[];
+  show_excerpt?: boolean;
+  show_date?: boolean;
+  show_category_badge?: boolean;
+  cta_text?: string;
+  cta_link?: string;
+  is_active?: boolean;
 }
 

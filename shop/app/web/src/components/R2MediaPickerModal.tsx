@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient, MediaItem, MediaFolder } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { assertNotVideoFileClient } from '../utils/mediaValidation';
 
 export interface R2MediaPickerModalProps {
   isOpen: boolean;
@@ -47,12 +48,13 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Tải danh sách ảnh từ R2 qua API
-  const fetchMediaList = useCallback(async () => {
+  const fetchMediaList = useCallback(async (folderOverride?: string) => {
+    const activeFolder = folderOverride !== undefined ? folderOverride : selectedFolder;
     setIsLoading(true);
     try {
       const res = await apiClient.listMedia({
         fileType: 'image',
-        folder: selectedFolder && selectedFolder !== 'all' ? selectedFolder : undefined,
+        folder: activeFolder && activeFolder !== 'all' ? activeFolder : undefined,
         search: searchQuery.trim() || undefined,
         sortBy: 'uploadedAt',
         sortOrder: 'desc',
@@ -72,26 +74,65 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
     }
   }, [selectedFolder, searchQuery, page, showToast]);
 
+  const lastSyncRef = useRef<{ isOpen: boolean; initialFolder: string }>({
+    isOpen: false,
+    initialFolder,
+  });
+
   useEffect(() => {
     if (isOpen) {
+      const justOpened = !lastSyncRef.current.isOpen;
+      const folderChanged = lastSyncRef.current.initialFolder !== initialFolder;
+      lastSyncRef.current = { isOpen: true, initialFolder };
+
+      if (justOpened || folderChanged) {
+        const target = initialFolder || 'media-library';
+        if (selectedFolder !== target || page !== 1) {
+          setSelectedFolder(target);
+          setPage(1);
+          return;
+        }
+      }
       fetchMediaList();
     } else {
+      lastSyncRef.current = { isOpen: false, initialFolder };
       setSelectedItem(null);
     }
-  }, [isOpen, fetchMediaList]);
+  }, [isOpen, initialFolder, selectedFolder, page, fetchMediaList]);
 
   if (!isOpen) return null;
 
+  const isCustomRootFolder = Boolean(
+    initialFolder && initialFolder !== 'all' && initialFolder !== 'media-library'
+  );
+
   // Xử lý upload file kéo thả / chọn file (Hỗ trợ Windows DnD khi file.type là rỗng)
   const handleUploadFiles = async (files: FileList | File[]) => {
+    const rawFiles = Array.from(files);
+    if (rawFiles.length === 0) return;
+
+    try {
+      for (const f of rawFiles) {
+        assertNotVideoFileClient(f);
+      }
+    } catch (validationErr: any) {
+      showToast(
+        validationErr?.message ||
+          'Không cho phép tải tệp video lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     const isImageFile = (f: File): boolean => {
       if (f.type && f.type.startsWith('image/')) return true;
       return /\.(png|jpe?g|webp|gif|svg|bmp|ico|avif|jfif)$/i.test(f.name);
     };
 
-    const fileArray = Array.from(files).filter(isImageFile);
+    const fileArray = rawFiles.filter(isImageFile);
     if (fileArray.length === 0) {
       showToast('Vui lòng chọn tệp tin hình ảnh hợp lệ (PNG, JPG, WEBP, GIF, SVG, AVIF).');
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -99,21 +140,56 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
     setUploadProgress({ current: 0, total: fileArray.length });
 
     try {
-      const subfolder = uploadSubfolder.trim() ? uploadSubfolder.trim() : undefined;
-      const res = await apiClient.uploadMediaFiles(fileArray, subfolder);
+      if (isCustomRootFolder) {
+        const uploadedItems: MediaItem[] = [];
+        for (let i = 0; i < fileArray.length; i++) {
+          const file = fileArray[i];
+          const uploaded = await apiClient.uploadFile(file, { folder: initialFolder });
+          setUploadProgress({ current: i + 1, total: fileArray.length });
+          const key = uploaded.objectKey;
+          const name = key.split('/').pop() || file.name;
+          uploadedItems.push({
+            key,
+            name,
+            folder: initialFolder,
+            size: file.size,
+            uploadedAt: new Date().toISOString(),
+            modifiedAt: new Date().toISOString(),
+            uploadTimeSource: 'filename',
+            publicUrl: uploaded.url,
+            fileType: 'image',
+          });
+        }
 
-      if (res.uploaded && res.uploaded.length > 0) {
-        showToast(`Đã tải lên thành công ${res.uploaded.length} hình ảnh vào kho R2!`);
-        setSelectedItem(res.uploaded[0]);
-        setActiveTab('library');
-        setPage(1);
-        await fetchMediaList();
+        if (uploadedItems.length > 0) {
+          showToast(
+            `Đã tải lên thành công ${uploadedItems.length} hình ảnh vào thư mục ${initialFolder}/!`
+          );
+          setSelectedItem(uploadedItems[0]);
+          setSelectedFolder(initialFolder);
+          setActiveTab('library');
+          setPage(1);
+          await fetchMediaList(initialFolder);
+        }
+      } else {
+        const subfolder = uploadSubfolder.trim() ? uploadSubfolder.trim() : undefined;
+        const res = await apiClient.uploadMediaFiles(fileArray, subfolder);
+        setUploadProgress({ current: fileArray.length, total: fileArray.length });
+
+        if (res.uploaded && res.uploaded.length > 0) {
+          showToast(`Đã tải lên thành công ${res.uploaded.length} hình ảnh vào kho R2!`);
+          setSelectedItem(res.uploaded[0]);
+          setActiveTab('library');
+          setPage(1);
+          await fetchMediaList();
+        }
       }
     } catch (err: any) {
       console.error('[R2MediaPickerModal] Upload error:', err);
       showToast(err?.message || 'Lỗi tải ảnh lên Cloudflare R2.');
     } finally {
       setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -214,6 +290,13 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
                     className="w-full text-xs border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] outline-none"
                   >
                     <option value="all">-- Tất cả thư mục --</option>
+                    {initialFolder &&
+                      initialFolder !== 'all' &&
+                      !folders.some((f) => f.name === initialFolder) && (
+                        <option value={initialFolder}>
+                          📁 {initialFolder} (0)
+                        </option>
+                      )}
                     {folders.map((f) => (
                       <option key={f.name} value={f.name}>
                         📁 {f.name} ({f.count})
@@ -350,21 +433,36 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
                     Thư mục lưu trữ trên R2:
                   </label>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-500 font-mono bg-gray-100 px-2.5 py-2 border rounded-sm">
-                      media-library/
-                    </span>
-                    <input
-                      type="text"
-                      value={uploadSubfolder}
-                      onChange={(e) => setUploadSubfolder(e.target.value)}
-                      placeholder="subfolder tùy chọn (ví dụ: banners, icons...)"
-                      className="flex-1 text-xs border border-gray-300 rounded-sm px-3 py-2 focus:border-[#e60049] outline-none"
-                    />
-                  </div>
-                  <p className="text-[11px] text-gray-500 mt-1">
-                    Tất cả ảnh tải qua modal này được lưu trữ an toàn trong <code>media-library/</code>.
-                  </p>
+                  {isCustomRootFolder ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[#e60049] font-bold font-mono bg-pink-50 px-3 py-2 border border-pink-200 rounded-sm">
+                          {initialFolder}/
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-gray-500">
+                        Ảnh tải lên sẽ được lưu trực tiếp trong thư mục <code>{initialFolder}/</code> theo chuẩn 12 số <code>YYMMDDHHmmss</code>.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-gray-500 font-mono bg-gray-100 px-2.5 py-2 border rounded-sm">
+                          media-library/
+                        </span>
+                        <input
+                          type="text"
+                          value={uploadSubfolder}
+                          onChange={(e) => setUploadSubfolder(e.target.value)}
+                          placeholder="subfolder tùy chọn (ví dụ: banners, icons...)"
+                          className="flex-1 text-xs border border-gray-300 rounded-sm px-3 py-2 focus:border-[#e60049] outline-none"
+                        />
+                      </div>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        Tất cả ảnh tải qua modal này được lưu trữ an toàn trong <code>media-library/</code>.
+                      </p>
+                    </>
+                  )}
                 </div>
 
                 {/* Dropzone Kéo Thả */}

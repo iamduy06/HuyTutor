@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import { assertNotVideoFileClient } from '../utils/mediaValidation';
 
 export interface R2ImageUploaderProps {
   label?: string;
@@ -37,10 +38,15 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
   const { showToast } = useStore();
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadSingleImage = async (file: File) => {
+    try {
+      assertNotVideoFileClient(file);
+    } catch (validationErr: any) {
+      showToast(validationErr?.message || 'Không cho phép tải tệp video lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.');
+      return;
+    }
 
     setIsUploading(true);
     try {
@@ -65,8 +71,23 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
       showToast(detailed || `Lỗi tải ảnh lên Cloudflare R2 [${err?.status || 500}]: ${err?.message || 'Không thể kết nối máy chủ lưu trữ'}`);
     } finally {
       setIsUploading(false);
-      e.target.value = '';
     }
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await uploadSingleImage(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    if (isUploading || isDeleting) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await uploadSingleImage(file);
   };
 
   const handleDeleteImage = async () => {
@@ -136,8 +157,20 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
           </div>
 
           {/* Nút thay đổi ảnh khác */}
-          <div className="flex flex-col gap-1.5 text-xs">
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-300 hover:border-[#e60049] text-gray-700 font-bold rounded-sm cursor-pointer shadow-2xs transition">
+          <div
+            className="flex flex-col gap-1.5 text-xs"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragOver(true);
+            }}
+            onDragLeave={() => setIsDragOver(false)}
+            onDrop={handleDrop}
+          >
+            <label
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border ${
+                isDragOver ? 'border-[#e60049] bg-pink-50/40' : 'border-gray-300'
+              } hover:border-[#e60049] text-gray-700 font-bold rounded-sm cursor-pointer shadow-2xs transition`}
+            >
               <span>🔄 Thay ảnh khác</span>
               <input
                 type="file"
@@ -154,9 +187,21 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
         </div>
       ) : (
         /* Khi chưa có ảnh: Nút tải ảnh lên R2 */
-        <div className="flex flex-wrap items-center gap-3">
+        <div
+          className="flex flex-wrap items-center gap-3"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDrop}
+        >
           <label
-            className={`inline-flex items-center gap-2 px-4 py-2 border-2 border-dashed border-gray-300 hover:border-[#e60049] rounded-md text-xs font-bold text-gray-700 hover:text-[#e60049] cursor-pointer transition bg-gray-50/50 hover:bg-pink-50/30 ${
+            className={`inline-flex items-center gap-2 px-4 py-2 border-2 border-dashed ${
+              isDragOver
+                ? 'border-[#e60049] bg-pink-50/40 text-[#e60049]'
+                : 'border-gray-300 text-gray-700 bg-gray-50/50'
+            } hover:border-[#e60049] rounded-md text-xs font-bold hover:text-[#e60049] cursor-pointer transition hover:bg-pink-50/30 ${
               isUploading ? 'opacity-50 cursor-not-allowed' : ''
             }`}
           >

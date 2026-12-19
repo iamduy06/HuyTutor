@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient, MediaItem, MediaFolder, MediaUsage } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { assertNotVideoFileClient, isVideoFile } from '../utils/mediaValidation';
 
 function formatBytes(bytes: number, decimals = 1): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -61,6 +62,7 @@ export const AdminMediaManager: React.FC = () => {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [uploadSubfolder, setUploadSubfolder] = useState<string>('');
   const [uploadQueue, setUploadQueue] = useState<File[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number }>({
     current: 0,
@@ -286,8 +288,34 @@ export const AdminMediaManager: React.FC = () => {
 
   // Thêm tệp vào danh sách chờ tải lên
   const handleFilesAdded = (files: FileList | File[]) => {
-    const newFiles = Array.from(files);
-    setUploadQueue((prev) => [...prev, ...newFiles]);
+    const incoming = Array.from(files);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    if (incoming.length === 0) return;
+
+    const validFiles: File[] = [];
+    const rejectedVideos: string[] = [];
+
+    for (const f of incoming) {
+      if (isVideoFile(f)) {
+        rejectedVideos.push(f.name || f.type || 'video');
+      } else {
+        validFiles.push(f);
+      }
+    }
+
+    if (rejectedVideos.length > 0) {
+      const msg = `Không cho phép tải tệp video (${rejectedVideos.join(', ')}) lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.`;
+      setUploadError(msg);
+      showToast(msg);
+    } else {
+      setUploadError(null);
+    }
+
+    if (validFiles.length > 0) {
+      setUploadQueue((prev) => [...prev, ...validFiles]);
+    }
   };
 
   // Xóa tệp khỏi danh sách chờ
@@ -302,6 +330,20 @@ export const AdminMediaManager: React.FC = () => {
       return;
     }
 
+    try {
+      for (const f of uploadQueue) {
+        assertNotVideoFileClient(f);
+      }
+    } catch (validationErr: any) {
+      const msg =
+        validationErr?.message ||
+        'Không cho phép tải tệp video lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.';
+      setUploadError(msg);
+      showToast(msg);
+      return;
+    }
+
+    setUploadError(null);
     setIsUploading(true);
     setUploadProgress({ current: 0, total: uploadQueue.length });
 
@@ -311,12 +353,15 @@ export const AdminMediaManager: React.FC = () => {
 
       showToast(res.message || `Đã tải lên thành công ${res.uploaded.length} tệp tin vào R2!`);
       setUploadQueue([]);
+      setUploadError(null);
       setIsUploadModalOpen(false);
       setPagination((p) => ({ ...p, page: 1 }));
       await fetchMedia();
     } catch (err: any) {
       console.error('[AdminMediaManager] Upload error:', err);
-      showToast('Lỗi khi tải tệp lên R2: ' + (err?.message || String(err)));
+      const errMsg = 'Lỗi khi tải tệp lên R2: ' + (err?.message || String(err));
+      setUploadError(errMsg);
+      showToast(errMsg);
     } finally {
       setIsUploading(false);
     }
@@ -898,6 +943,7 @@ export const AdminMediaManager: React.FC = () => {
                   if (!isUploading) {
                     setIsUploadModalOpen(false);
                     setUploadQueue([]);
+                    setUploadError(null);
                   }
                 }}
                 disabled={isUploading}
@@ -925,6 +971,13 @@ export const AdminMediaManager: React.FC = () => {
                 />
               </div>
             </div>
+
+            {/* Error banner */}
+            {uploadError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold px-3 py-2 rounded-xs">
+                {uploadError}
+              </div>
+            )}
 
             {/* Dropzone */}
             <div
@@ -1011,6 +1064,7 @@ export const AdminMediaManager: React.FC = () => {
                 onClick={() => {
                   setIsUploadModalOpen(false);
                   setUploadQueue([]);
+                  setUploadError(null);
                 }}
                 disabled={isUploading}
                 className="px-3.5 py-2 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xs disabled:opacity-50"

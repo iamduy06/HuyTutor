@@ -13,6 +13,7 @@ import { AdminTelegramConfigCms } from '../components/AdminTelegramConfigCms';
 import { AdminGoogleAnalyticsCms } from '../components/AdminGoogleAnalyticsCms';
 import { AdminFooterBusinessInfoCms } from '../components/AdminFooterBusinessInfoCms';
 import { AdminMediaManager } from '../components/AdminMediaManager';
+import { AdminBlogCms } from '../components/AdminBlogCms';
 import { R2ImageUploader } from '../components/R2ImageUploader';
 import { R2MultiImageUploader } from '../components/R2MultiImageUploader';
 import { AdminProductDetailBuilder } from '../components/AdminProductDetailBuilder';
@@ -23,6 +24,7 @@ import { ManualOrderRejectModal } from '../components/admin/ManualOrderRejectMod
 import { AdminUserPurchasedModal } from '../components/admin/AdminUserPurchasedModal';
 import { AdminProductCatalogAccordion } from '../components/admin/AdminProductCatalogAccordion';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import { assertNotVideoFileClient } from '../utils/mediaValidation';
 import {
   addMainMenu,
   addSubmenu,
@@ -81,6 +83,7 @@ export type AdminTab =
   | 'flashcard_cms'
   | 'utility_cms'
   | 'campaign_cms'
+  | 'blog_cms'
   | 'orders'
   | 'mapping'
   | 'users'
@@ -118,6 +121,7 @@ export const AdminPage: React.FC = () => {
           'flashcard_cms',
           'utility_cms',
           'campaign_cms',
+          'blog_cms',
           'orders',
           'mapping',
           'users',
@@ -620,6 +624,14 @@ export const AdminPage: React.FC = () => {
   const handleThumbnailFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    try {
+      assertNotVideoFileClient(file);
+    } catch (validationErr: any) {
+      e.target.value = '';
+      showToast(getClientErrorMessage(validationErr, true));
+      return;
+    }
 
     setUploadingThumb(true);
     try {
@@ -1433,6 +1445,26 @@ export const AdminPage: React.FC = () => {
                   }`}
                 >
                   Cloudflare R2
+                </span>
+              </button>
+
+              {/* 14. BLOG & BÀI VIẾT */}
+              <button
+                type="button"
+                onClick={() => switchTab('blog_cms')}
+                className={`w-full flex items-center justify-between text-left px-3 py-2.5 rounded-sm text-xs transition ${
+                  activeTab === 'blog_cms'
+                    ? 'bg-[#e60049] text-white font-bold shadow-sm'
+                    : 'text-gray-700 hover:bg-gray-100 font-medium'
+                }`}
+              >
+                <span>14. Blog &amp; Bài viết</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-sm ${
+                    activeTab === 'blog_cms' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  Blog CMS
                 </span>
               </button>
             </nav>
@@ -3765,6 +3797,9 @@ export const AdminPage: React.FC = () => {
 
         {/* TAB 13: QUẢN LÝ MEDIA R2 */}
         {activeTab === 'media' && <AdminMediaManager />}
+
+        {/* TAB 14: BLOG & BÀI VIẾT */}
+        {activeTab === 'blog_cms' && <AdminBlogCms />}
           </main>
         </div>
       </div>
