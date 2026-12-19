@@ -27,15 +27,6 @@ export async function adminAuthMiddleware(
         return;
       }
 
-      // Hỗ trợ token mô phỏng phân quyền kiểm thử
-      if (token === 'user-token' || token === 'subadmin-token') {
-        res.status(403).json({
-          ok: false,
-          error: 'Không có quyền truy cập (Chỉ Admin mới có thể truy cập khu vực này).',
-        });
-        return;
-      }
-
       const validated = await authService.validateSession(token);
       if (validated) {
         req.user = validated.user;
