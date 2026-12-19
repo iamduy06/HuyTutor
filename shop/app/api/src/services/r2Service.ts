@@ -34,6 +34,63 @@ const s3Client = isR2Configured
     })
   : null;
 
+export const BLOCKED_VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.mov',
+  '.webm',
+  '.mkv',
+  '.avi',
+  '.flv',
+  '.wmv',
+  '.m4v',
+  '.3gp',
+  '.ogv',
+  '.mpeg',
+  '.mpg',
+  '.ts',
+]);
+
+export class R2ValidationError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'R2ValidationError';
+    this.statusCode = statusCode;
+  }
+}
+
+export function assertNotVideoUpload(fileName: string, contentType?: string): void {
+  const mime = (contentType || '').trim().toLowerCase();
+  if (mime.includes('\u0000')) {
+    throw new R2ValidationError('Tên tệp không hợp lệ (chứa ký tự null).', 400);
+  }
+  if (mime.startsWith('video/')) {
+    throw new R2ValidationError(
+      `Không cho phép tải tệp video (${mime}) lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.`
+    );
+  }
+  if (typeof fileName === 'string' && fileName.includes('\u0000')) {
+    throw new R2ValidationError('Tên tệp không hợp lệ (chứa ký tự null).', 400);
+  }
+  const rawLower = (fileName || '').trim().toLowerCase();
+  const baseBeforeParams = rawLower.split(/[?#;]/)[0];
+  const strippedTrailing = baseBeforeParams.replace(/[^a-z0-9]+$/g, '');
+  const candidates = [rawLower, baseBeforeParams, strippedTrailing];
+  for (const candidate of candidates) {
+    const dotIdx = candidate.lastIndexOf('.');
+    if (dotIdx !== -1) {
+      const rawExt = candidate.slice(dotIdx);
+      const cleanExt = rawExt.split(/[?#;]/)[0].replace(/[^a-z0-9.]/g, '');
+      if (BLOCKED_VIDEO_EXTENSIONS.has(rawExt) || BLOCKED_VIDEO_EXTENSIONS.has(cleanExt)) {
+        const matchedExt = BLOCKED_VIDEO_EXTENSIONS.has(cleanExt) ? cleanExt : rawExt;
+        throw new R2ValidationError(
+          `Không cho phép tải định dạng video (${matchedExt}) lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.`
+        );
+      }
+    }
+  }
+}
+
 export interface PresignedUploadResult {
   uploadUrl: string;
   publicUrl: string;
@@ -187,14 +244,31 @@ export function generateR2FileName(params?: {
 } | string): string {
   const originalFileName = typeof params === 'string' ? params : params?.originalFileName;
 
+  if (typeof originalFileName === 'string' && originalFileName.includes('\u0000')) {
+    throw new R2ValidationError('Tên tệp không hợp lệ (chứa ký tự null).', 400);
+  }
+
   // Trích xuất và chuẩn hóa phần mở rộng file (chữ thường, mặc định .png)
   let ext = '.png';
-  if (originalFileName && originalFileName.includes('.')) {
-    const rawExt = originalFileName.substring(originalFileName.lastIndexOf('.')).toLowerCase();
-    const cleanExt = rawExt.replace(/[^a-z0-9.]/g, '');
-    if (cleanExt.length > 1 && cleanExt.startsWith('.')) {
-      ext = cleanExt;
+  if (originalFileName) {
+    const sanitizedName = originalFileName
+      .trim()
+      .toLowerCase()
+      .split(/[?#;]/)[0]
+      .replace(/[^a-z0-9]+$/g, '');
+    const dotIdx = sanitizedName.lastIndexOf('.');
+    if (dotIdx !== -1) {
+      const cleanExt = sanitizedName.slice(dotIdx).replace(/[^a-z0-9.]/g, '');
+      if (cleanExt.length > 1 && cleanExt.startsWith('.')) {
+        ext = cleanExt;
+      }
     }
+  }
+
+  if (BLOCKED_VIDEO_EXTENSIONS.has(ext)) {
+    throw new R2ValidationError(
+      `Không cho phép tải định dạng video (${ext}) lên Cloudflare R2. Vui lòng nhúng liên kết YouTube.`
+    );
   }
 
   // Cơ chế Monotonic Sequence: đảm bảo mỗi file nhận 1 giây tịnh tiến duy nhất
@@ -638,6 +712,8 @@ export async function createR2PresignedUploadUrl(params: {
   pageLevel1?: string;
   pageLevel2?: string;
 }): Promise<PresignedUploadResult> {
+  assertNotVideoUpload(params.fileName, params.contentType);
+
   const randomFileName = generateR2FileName({
     pageLevel1: params.pageLevel1,
     pageLevel2: params.pageLevel2,
@@ -682,6 +758,8 @@ export async function uploadBufferToR2(params: {
   pageLevel1?: string;
   pageLevel2?: string;
 }): Promise<{ publicUrl: string; objectKey: string }> {
+  assertNotVideoUpload(params.fileName, params.contentType);
+
   const randomFileName = generateR2FileName({
     pageLevel1: params.pageLevel1,
     pageLevel2: params.pageLevel2,

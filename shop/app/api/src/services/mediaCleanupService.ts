@@ -541,6 +541,40 @@ export async function cleanDatabaseReferences(keys: string[]): Promise<CleanupRe
     } catch {
       // Table not present in current schema, ignore safely
     }
+
+    // 1.6 Blog Posts (public.blog_posts)
+    try {
+      const { data: blogPosts, error: bpErr } = await supabaseAdmin
+        .from('blog_posts')
+        .select('id, slug, cover_image, content_html, content_json');
+      if (!bpErr && Array.isArray(blogPosts)) {
+        for (const post of blogPosts) {
+          let rowChanged = false;
+          let rowCleaned = 0;
+          const updates: Record<string, any> = {};
+
+          for (const col of ['cover_image', 'content_html', 'content_json'] as const) {
+            if (post[col] !== undefined && post[col] !== null) {
+              const res = cleanValueRecursive(post[col], isMatch, replaceInText);
+              if (res.hasChanged) {
+                updates[col] = res.value;
+                rowChanged = true;
+                rowCleaned += res.cleanedCount;
+              }
+            }
+          }
+
+          if (rowChanged) {
+            updates.updated_at = new Date().toISOString();
+            await supabaseAdmin.from('blog_posts').update(updates).eq('id', post.id);
+            report.details.blog_posts = (report.details.blog_posts || 0) + rowCleaned;
+            report.totalCleaned += rowCleaned;
+          }
+        }
+      }
+    } catch {
+      // Table not present in current schema, ignore safely
+    }
   }
 
   // 2. Local JSON DB Fallback Execution
@@ -598,6 +632,27 @@ export async function cleanDatabaseReferences(keys: string[]): Promise<CleanupRe
               localChanged = true;
               localCleaned += cpRes.cleanedCount;
             }
+          }
+        }
+      }
+
+      if (Array.isArray(db.blog_posts)) {
+        for (const post of db.blog_posts) {
+          if (!post || typeof post !== 'object') continue;
+          let postChanged = false;
+          for (const col of ['cover_image', 'content_html', 'content_json']) {
+            if (post[col] !== undefined && post[col] !== null) {
+              const bpRes = cleanValueRecursive(post[col], isMatch, replaceInText);
+              if (bpRes.hasChanged) {
+                post[col] = bpRes.value;
+                postChanged = true;
+                localCleaned += bpRes.cleanedCount;
+              }
+            }
+          }
+          if (postChanged) {
+            post.updated_at = new Date().toISOString();
+            localChanged = true;
           }
         }
       }

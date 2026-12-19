@@ -6,6 +6,7 @@ import { webhookController } from '../controllers/webhookController';
 import { adminController } from '../controllers/adminController';
 import { authController } from '../controllers/authController';
 import { userController } from '../controllers/userController';
+import { blogController } from '../controllers/blogController';
 import cartRoutes from './cartRoutes';
 import { ipDetectMiddleware } from '../middlewares/ipDetect';
 import { adminAuthMiddleware } from '../middlewares/adminAuth';
@@ -51,6 +52,11 @@ router.get('/catalog/categories/:slug', catalogController.getCategoryDetail);
 router.get('/pages', catalogController.getPages);
 router.get('/pages/:slug', catalogController.getPageBySlug);
 
+// 3.2 Luồng Blog chuẩn báo chí (Public)
+router.get('/blog', blogController.getPublicPosts);
+router.get('/blog/categories', blogController.getPublicCategories);
+router.get('/blog/:slug', blogController.getPublicPostDetail);
+
 // 4. Luồng Tạo Đơn hàng & Kiểm tra trạng thái thanh toán
 router.get('/orders/upgrade-quote', requireAuth, orderController.getUpgradeQuote);
 router.post('/orders', requireAuth, orderController.createOrder);
@@ -78,6 +84,17 @@ router.get('/admin/pages', adminAuthMiddleware, adminController.getCustomPages);
 router.post('/admin/pages', adminAuthMiddleware, adminController.createCustomPage);
 router.put('/admin/pages/:id', adminAuthMiddleware, adminController.updateCustomPage);
 router.delete('/admin/pages/:id', adminAuthMiddleware, adminController.deleteCustomPage);
+
+// 6.1 Luồng Quản trị Blog CMS (Admin)
+router.get('/admin/blog', adminAuthMiddleware, blogController.getAdminPosts);
+router.get('/admin/blog/:id', adminAuthMiddleware, blogController.getAdminPostDetail);
+router.post('/admin/blog', adminAuthMiddleware, blogController.createPost);
+router.put('/admin/blog/:id', adminAuthMiddleware, blogController.updatePost);
+router.delete('/admin/blog/:id', adminAuthMiddleware, blogController.deletePost);
+router.get('/admin/blog-categories', adminAuthMiddleware, blogController.getAdminCategories);
+router.post('/admin/blog-categories', adminAuthMiddleware, blogController.createCategory);
+router.put('/admin/blog-categories/:id', adminAuthMiddleware, blogController.updateCategory);
+router.delete('/admin/blog-categories/:id', adminAuthMiddleware, blogController.deleteCategory);
 router.post('/admin/telegram/test', adminAuthMiddleware, adminController.testTelegramNotification);
 router.post('/admin/upload-presign', adminAuthMiddleware, adminController.createUploadPresign);
 router.post(

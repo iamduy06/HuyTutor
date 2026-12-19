@@ -59,6 +59,7 @@ export const MIGRATION_MARKER_KEY = 'utility_pages_migrated_v1';
 
 export const RESERVED_PAGE_SLUGS = new Set<string>([
   'admin',
+  'blog',
   'my-library',
   'flashcard',
   'combo-thpt',

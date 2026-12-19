@@ -5,12 +5,14 @@ import { dbService, CustomPageValidationError, stripRejectedTagFromNote } from '
 import { extractR2UrlsFromBlocks } from '../services/customPageMigrationService';
 import { toPublicUserProfile } from '../services/authService';
 import {
+  assertNotVideoUpload,
   createR2PresignedUploadUrl,
   deleteR2Object,
   deleteR2Objects,
   extractR2ObjectKey,
   listR2Objects,
   parseUploadDateFromR2Key,
+  R2ValidationError,
   sanitizeR2Folder,
   stampPdfBufferWithWatermark,
   uploadBufferToR2,
@@ -237,6 +239,23 @@ export async function findMediaUsagesInSystem(keys: string[]): Promise<MediaUsag
       } catch {
         // Bảng custom_pages chưa được tạo trên DB
       }
+
+      // Quét bảng public.blog_posts (cover_image, content_html, content_json)
+      try {
+        const { data: blogData, error: blogErr } = await supabaseAdmin
+          .from('blog_posts')
+          .select('id, slug, title, cover_image, content_html, content_json');
+        if (!blogErr && Array.isArray(blogData)) {
+          for (const post of blogData) {
+            const loc = `Bài viết Blog (blog_posts): "${post.title || post.slug}" (/blog/${post.slug})`;
+            deepScanValue(post.cover_image, targets, loc, 'Ảnh bìa (cover_image)', usages);
+            deepScanValue(post.content_html, targets, loc, 'Nội dung HTML (content_html)', usages);
+            deepScanValue(post.content_json, targets, loc, 'Nội dung JSON (content_json)', usages);
+          }
+        }
+      } catch {
+        // Bảng blog_posts chưa được tạo trên DB
+      }
     } catch (sbErr) {
       console.warn('[adminController.findMediaUsagesInSystem] Supabase scan warning:', sbErr);
     }
@@ -285,6 +304,15 @@ export async function findMediaUsagesInSystem(keys: string[]): Promise<MediaUsag
         for (const cp of localDb.custom_pages) {
           const loc = `[Local] Trang tùy biến (custom_pages): "${cp.title || cp.slug}" (/${cp.slug})`;
           deepScanValue(cp.blocks, targets, loc, 'blocks', usages);
+        }
+      }
+
+      if (Array.isArray(localDb.blog_posts)) {
+        for (const post of localDb.blog_posts) {
+          const loc = `[Local] Bài viết Blog (blog_posts): "${post.title || post.slug}" (/blog/${post.slug})`;
+          deepScanValue(post.cover_image, targets, loc, 'cover_image', usages);
+          deepScanValue(post.content_html, targets, loc, 'content_html', usages);
+          deepScanValue(post.content_json, targets, loc, 'content_json', usages);
         }
       }
     }
@@ -724,6 +752,8 @@ export const adminController = {
         pageLevel2,
       } = req.body;
 
+      assertNotVideoUpload(String(fileName), String(contentType));
+
       const result = await createR2PresignedUploadUrl({
         folder: String(folder || 'thumbnails'),
         fileName: String(fileName),
@@ -737,6 +767,13 @@ export const adminController = {
         ...result,
       });
     } catch (err: any) {
+      if (err instanceof R2ValidationError) {
+        res.status(err.statusCode || 400).json({
+          ok: false,
+          error: err.message,
+        });
+        return;
+      }
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi khởi tạo Presigned URL cho Cloudflare R2.',
@@ -764,6 +801,8 @@ export const adminController = {
         return;
       }
 
+      assertNotVideoUpload(file.originalname, file.mimetype || '');
+
       const result = await uploadBufferToR2({
         folder,
         fileName: file.originalname,
@@ -779,6 +818,13 @@ export const adminController = {
         objectKey: result.objectKey,
       });
     } catch (err: any) {
+      if (err instanceof R2ValidationError) {
+        res.status(err.statusCode || 400).json({
+          ok: false,
+          error: err.message,
+        });
+        return;
+      }
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi tải file lên Cloudflare R2.',
@@ -915,7 +961,7 @@ export const adminController = {
         return;
       }
 
-      // Kiểm tra dung lượng tối đa 50MB/file
+      // Kiểm tra dung lượng tối đa 50MB/file và chặn tuyệt đối tệp video trước khi upload bất kỳ file nào
       const MAX_FILE_SIZE = 50 * 1024 * 1024;
       for (const f of files) {
         if (f.size > MAX_FILE_SIZE) {
@@ -925,6 +971,7 @@ export const adminController = {
           });
           return;
         }
+        assertNotVideoUpload(f.originalname, f.mimetype || '');
       }
 
       // Ép thư mục đích nghiêm ngặt nằm trong media-library/ hoặc media-library/<subfolder>
@@ -982,6 +1029,13 @@ export const adminController = {
         message: `Đã tải lên thành công ${uploaded.length} tệp tin vào thư mục "${destFolder}".`,
       });
     } catch (err: any) {
+      if (err instanceof R2ValidationError) {
+        res.status(err.statusCode || 400).json({
+          ok: false,
+          error: err.message,
+        });
+        return;
+      }
       console.error('[adminController.uploadMediaFiles] Error:', err);
       res.status(500).json({
         ok: false,
