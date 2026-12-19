@@ -64,7 +64,6 @@ export const ProductDetailPage: React.FC = () => {
   }, [remoteProduct, products, resolvedSlug, productSlug]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
     setRemoteProduct(null);
     if (!productSlug) {
       setFetchDone(true);

@@ -12,6 +12,7 @@ import { SampleModal } from './components/SampleModal';
 import { SearchModal } from './components/SearchModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { AnalyticsTracker } from './components/AnalyticsTracker';
+import { ScrollToTop } from './components/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider } from './context/StoreContext';
 import { AdminPage } from './pages/AdminPage';
@@ -28,6 +29,7 @@ import { CustomDynamicPageView, NotFoundPage } from './pages/UtilityPages';
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AuthProvider>
         <StoreProvider>
           <AnalyticsTracker />

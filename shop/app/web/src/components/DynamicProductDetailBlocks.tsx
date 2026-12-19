@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ProductImageFrame } from './ProductImageFrame';
 import {
   BottomCtaBlockConfig,
@@ -960,6 +960,85 @@ export const BottomCtaBlock: React.FC<{
   const secondaryUrl = (config.secondary_link_url || '/combo-thpt').trim();
   const action = config.primary_button_action || 'buy_now';
 
+  const rafRef = useRef<number | null>(null);
+  const timeoutRef = useRef<number | null>(null);
+  const isPendingRef = useRef<boolean>(false);
+
+  const clearPendingScroll = () => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    isPendingRef.current = false;
+  };
+
+  useEffect(() => {
+    return () => {
+      clearPendingScroll();
+    };
+  }, []);
+
+  const handlePrimaryActionClick = () => {
+    if (isPendingRef.current) return;
+
+    const triggerPopup = () => {
+      if (action === 'add_to_cart') {
+        onAddToCart(selectedFormat);
+      } else {
+        onBuyNow(selectedFormat);
+      }
+    };
+
+    if (typeof window === 'undefined' || window.scrollY <= 8) {
+      triggerPopup();
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        triggerPopup();
+      });
+      return;
+    }
+
+    isPendingRef.current = true;
+    const finishAndOpen = () => {
+      clearPendingScroll();
+      if (window.scrollY > 0) {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      }
+      triggerPopup();
+    };
+
+    window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+
+    const watchTop = () => {
+      if (window.scrollY <= 8) {
+        finishAndOpen();
+        return;
+      }
+      rafRef.current = window.requestAnimationFrame(watchTop);
+    };
+
+    rafRef.current = window.requestAnimationFrame(watchTop);
+    // Giới hạn tối đa 450ms để kể cả trang rất dài (nhiều ảnh A4) popup vẫn mở ngay trong 1 lần bấm
+    timeoutRef.current = window.setTimeout(finishAndOpen, 450);
+  };
+
   return (
     <section className="space-y-2.5 pt-2">
       {/* Dòng chữ cảm ơn (Màu đen, font vừa, căn trái chuẩn Ảnh) */}
@@ -991,11 +1070,7 @@ export const BottomCtaBlock: React.FC<{
           ) : (
             <button
               type="button"
-              onClick={() =>
-                action === 'add_to_cart'
-                  ? onAddToCart(selectedFormat)
-                  : onBuyNow(selectedFormat)
-              }
+              onClick={handlePrimaryActionClick}
               className="block w-full bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs sm:text-sm py-2.5 rounded-xs text-center transition shadow-2xs cursor-pointer"
             >
               {primaryText}
