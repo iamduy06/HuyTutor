@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BlogPreviewBlockConfig,
   BottomCtaBlockConfig,
   CategoryBannerBlockConfig,
   CategoryHeroBlockConfig,
@@ -84,6 +85,7 @@ import { ProductImageFrame } from './ProductImageFrame';
 import { SmartLink } from './SmartLink';
 import { buildProductUrl } from '../utils/urlHelper';
 import { IsolatedHtmlBlock } from './IsolatedHtmlBlock';
+import { DynamicBlogPreviewBlock } from './DynamicBlogPreviewBlock';
 
 export interface UniversalBlockRendererProps {
   blocks: (UniversalBlockItem | any)[];
@@ -507,6 +509,9 @@ export const UniversalBlockRenderer: React.FC<UniversalBlockRendererProps> = ({
                 <GiftDonateCtaBlock config={cfg} />
               </div>
             );
+
+          case 'blog_preview':
+            return <DynamicBlogPreviewBlock key={key} config={cfg as BlogPreviewBlockConfig} />;
 
           case 'custom_html':
             return (

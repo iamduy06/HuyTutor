@@ -59,6 +59,11 @@ const BLOCK_TYPE_LABELS: Record<HomepageBlockType, { name: string; color: string
     color: 'bg-emerald-700 text-white',
     desc: 'Banner chân trang (Tải ảnh banner rộng hoặc HTML)',
   },
+  blog_preview: {
+    name: 'Xem Trước Blog (Bài viết mới)',
+    color: 'bg-[#e60049] text-white',
+    desc: 'Hiển thị các bài viết báo chí & kinh nghiệm giảng dạy từ chuyên mục Blog',
+  },
   custom_html: {
     name: 'Khối HTML tùy biến',
     color: 'bg-pink-600 text-white',
@@ -258,6 +263,22 @@ export const AdminHomepageCms: React.FC = () => {
       initialConfig = { text: '', cta_button_text: '', cta_button_link: '', is_active: true };
     } else if (type === 'bottom_banner') {
       initialConfig = { mode: 'structured', title: '', link_url: '', books: [], is_active: true };
+    } else if (type === 'blog_preview') {
+      initialConfig = {
+        title: 'BÀI VIẾT & KINH NGHIỆM MỚI NHẤT',
+        subtitle: '',
+        layout: 'featured_plus_grid',
+        source_mode: 'latest',
+        category_slug: '',
+        limit: 3,
+        manual_post_ids: [],
+        show_excerpt: true,
+        show_date: true,
+        show_category_badge: true,
+        cta_text: 'Xem tất cả bài viết',
+        cta_link: '/blog',
+        is_active: true,
+      };
     } else if (type === 'custom_html') {
       initialConfig = {
         html_content: '<div style="padding: 24px; text-align: center;">\n  <h3 style="font-size: 1.25rem; font-weight: bold; margin-bottom: 8px;">Khối HTML tùy biến</h3>\n  <p style="color: #6b7280;">Chỉnh sửa nội dung HTML/CSS trong trình soạn thảo.</p>\n</div>',
@@ -370,6 +391,11 @@ export const AdminHomepageCms: React.FC = () => {
           if (cfg.cta_button_link) {
             const norm = normalizeTargetUrl(cfg.cta_button_link);
             cfg.cta_button_link = norm === '#' ? '' : norm;
+          }
+        } else if (clone.type === 'blog_preview') {
+          if (cfg.cta_link) {
+            const norm = normalizeTargetUrl(cfg.cta_link);
+            cfg.cta_link = norm === '#' ? '/blog' : norm;
           }
         }
 
@@ -524,6 +550,7 @@ export const AdminHomepageCms: React.FC = () => {
           { type: 'section_groups', label: 'Nhóm Tài Liệu' },
           { type: 'notice_text', label: 'Thông Báo CTA' },
           { type: 'bottom_banner', label: 'Bottom Banner' },
+          { type: 'blog_preview', label: 'Xem Trước Blog' },
           { type: 'custom_html', label: 'Mã HTML' },
         ]}
       />

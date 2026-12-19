@@ -1,4 +1,5 @@
 import {
+  BlogPreviewBlockConfig,
   CategoryBannerBlockConfig,
   CategoryHeroBlockConfig,
   CategoryNoticeBlockConfig,
@@ -292,6 +293,15 @@ export const UNIVERSAL_BLOCK_CATALOG: UniversalBlockMeta[] = [
     badgeColor: 'bg-pink-600 text-white',
     desc: 'Nhúng Google Form hoặc form nội bộ để khách hàng nhập Gmail nhận tài liệu miễn phí.',
     originPage: 'Trang Quà Tặng',
+  },
+  {
+    type: 'blog_preview',
+    category: 'content',
+    categoryLabel: 'NỘI DUNG',
+    label: 'KHỐI: Xem Trước Bài Viết Blog (Blog Preview)',
+    badgeColor: 'bg-[#e60049] text-white',
+    desc: 'Hiển thị các bài viết báo chí & kinh nghiệm giảng dạy từ chuyên mục Blog (mới nhất, nổi bật hoặc chọn thủ công).',
+    originPage: 'Trang chủ',
   },
   {
     type: 'custom_html',
@@ -811,6 +821,24 @@ export function createDefaultUniversalBlock(
         target_url: '/donate',
         is_active: true,
       };
+      break;
+
+    case 'blog_preview':
+      config = {
+        title: 'BÀI VIẾT & KINH NGHIỆM MỚI NHẤT',
+        subtitle: 'Chia sẻ phương pháp giảng dạy, đề thi và chiến lược ôn luyện Tiếng Anh hiệu quả.',
+        layout: 'featured_plus_grid',
+        source_mode: 'latest',
+        category_slug: '',
+        limit: 3,
+        manual_post_ids: [],
+        show_excerpt: true,
+        show_date: true,
+        show_category_badge: true,
+        cta_text: 'Xem tất cả bài viết',
+        cta_link: '/blog',
+        is_active: true,
+      } as BlogPreviewBlockConfig;
       break;
 
     case 'custom_html':
