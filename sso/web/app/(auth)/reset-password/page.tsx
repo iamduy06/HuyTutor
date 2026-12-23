@@ -20,6 +20,7 @@ function ResetPasswordContent() {
   const [success, setSuccess] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const turnstileRef = useRef<TurnstileRef>(null);
+  const isTurnstileBlocked = !turnstileToken.trim();
 
   useEffect(() => {
     if (!token) {
@@ -67,6 +68,7 @@ function ResetPasswordContent() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isTurnstileBlocked) return;
     if (password !== confirmPassword) {
       setErrorMsg('Mật khẩu nhập lại không khớp.');
       return;
@@ -221,8 +223,8 @@ function ResetPasswordContent() {
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 uppercase tracking-wide"
+            disabled={loading || isTurnstileBlocked}
+            className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>Cập nhật mật khẩu</span>

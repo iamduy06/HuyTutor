@@ -12,9 +12,11 @@ export default function ForgotPasswordPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const turnstileRef = useRef<TurnstileRef>(null);
+  const isTurnstileBlocked = !turnstileToken.trim();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isTurnstileBlocked) return;
     setLoading(true);
     setErrorMsg('');
 
@@ -122,8 +124,8 @@ export default function ForgotPasswordPage() {
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 uppercase tracking-wide"
+            disabled={loading || isTurnstileBlocked}
+            className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>Gửi liên kết khôi phục</span>

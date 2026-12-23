@@ -132,6 +132,7 @@ export const Turnstile = forwardRef<TurnstileRef, TurnstileProps>(
         widgetIdRef.current = id;
       } catch (err) {
         console.error('[TURNSTILE_RENDER_ERROR]', err);
+        onErrorRef.current?.(err);
       }
 
       return () => {

@@ -20,6 +20,7 @@ function VerifyEmailContent() {
   const [resendStatus, setResendStatus] = useState<{ success: boolean; message: string } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const turnstileRef = useRef<TurnstileRef>(null);
+  const isTurnstileBlocked = !turnstileToken.trim();
 
   useEffect(() => {
     if (!token) {
@@ -79,7 +80,7 @@ function VerifyEmailContent() {
 
   async function handleResend(e: React.FormEvent) {
     e.preventDefault();
-    if (!resendEmail || resending) return;
+    if (!resendEmail || resending || isTurnstileBlocked) return;
     setResending(true);
     setResendStatus(null);
 
@@ -215,8 +216,8 @@ function VerifyEmailContent() {
 
         <button
           type="submit"
-          disabled={resending}
-          className="w-full py-2 bg-gray-900 hover:bg-black text-white rounded-xs font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+          disabled={resending || isTurnstileBlocked}
+          className="w-full py-2 bg-gray-900 hover:bg-black text-white rounded-xs font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {resending ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

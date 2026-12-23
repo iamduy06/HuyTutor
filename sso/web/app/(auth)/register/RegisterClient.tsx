@@ -76,9 +76,10 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
   const [resendStatus, setResendStatus] = useState<{ success: boolean; message: string } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const turnstileRef = useRef<TurnstileRef>(null);
+  const isTurnstileBlocked = !turnstileToken.trim();
 
   async function handleResendVerification() {
-    if (!registeredEmail || resending) return;
+    if (!registeredEmail || resending || isTurnstileBlocked) return;
     setResending(true);
     setResendStatus(null);
 
@@ -86,7 +87,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
       const res = await fetch('/api/auth/resend-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: registeredEmail }),
+        body: JSON.stringify({ email: registeredEmail, turnstileToken }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -97,12 +98,15 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
     } catch {
       setResendStatus({ success: false, message: 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.' });
     } finally {
+      turnstileRef.current?.reset();
+      setTurnstileToken('');
       setResending(false);
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isTurnstileBlocked) return;
     setErrorMsg('');
 
     if (password !== confirmPassword) {
@@ -150,6 +154,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
       }
 
       if (data.require_verification) {
+        setTurnstileToken('');
         setRegisteredEmail(data.email || cleanEmail);
         setLoading(false);
         return;
@@ -175,6 +180,8 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
         window.location.href = '/';
       }
     } catch (err: any) {
+      turnstileRef.current?.reset();
+      setTurnstileToken('');
       console.error('[REGISTER_ERROR]', err);
       setErrorMsg(sanitizeAuthError(err, 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.'));
       setLoading(false);
@@ -229,6 +236,14 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
           </div>
         )}
 
+        <Turnstile
+          ref={turnstileRef}
+          onSuccess={(token) => setTurnstileToken(token)}
+          onError={() => setTurnstileToken('')}
+          onExpire={() => setTurnstileToken('')}
+          action="resend_verification"
+        />
+
         <div className="space-y-3">
           <a
             href={loginLink}
@@ -241,8 +256,8 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
           <button
             type="button"
             onClick={handleResendVerification}
-            disabled={resending}
-            className="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 rounded-xs font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            disabled={resending || isTurnstileBlocked}
+            className="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 rounded-xs font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {resending ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-brand" />
@@ -289,8 +304,9 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
               <button
                 type="button"
                 onClick={() => {
+                  setTurnstileToken('');
+                  setResendStatus(null);
                   setRegisteredEmail(unactivatedEmail);
-                  handleResendVerification();
                 }}
                 className="text-xs font-bold text-brand hover:underline cursor-pointer"
               >
@@ -411,8 +427,8 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
 
         <button
           type="submit"
-          disabled={loading}
-          className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 uppercase tracking-wide cursor-pointer"
+          disabled={loading || isTurnstileBlocked}
+          className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide cursor-pointer"
         >
           {loading && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>Tạo tài khoản</span>

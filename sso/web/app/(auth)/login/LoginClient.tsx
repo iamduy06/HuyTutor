@@ -31,10 +31,11 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
   const [blocked, setBlocked] = useState<{ message: string; contactUrl: string } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const turnstileRef = useRef<TurnstileRef>(null);
+  const isTurnstileBlocked = !turnstileToken.trim();
 
   async function handleResendActivation() {
     const targetEmail = unactivatedEmail || email.trim().toLowerCase();
-    if (!targetEmail || resending) return;
+    if (!targetEmail || resending || isTurnstileBlocked) return;
     setResending(true);
     setResendStatus(null);
 
@@ -42,7 +43,7 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
       const res = await fetch('/api/auth/resend-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail }),
+        body: JSON.stringify({ email: targetEmail, turnstileToken }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -53,12 +54,15 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
     } catch {
       setResendStatus('Lỗi kết nối máy chủ.');
     } finally {
+      turnstileRef.current?.reset();
+      setTurnstileToken('');
       setResending(false);
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isTurnstileBlocked) return;
     setLoading(true);
     setErrorMsg('');
     setBlocked(null);
@@ -128,6 +132,8 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
         window.location.href = '/';
       }
     } catch (err: any) {
+      turnstileRef.current?.reset();
+      setTurnstileToken('');
       console.error('[LOGIN_ERROR]', err);
       setErrorMsg(sanitizeAuthError(err, 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.'));
       setLoading(false);
@@ -208,8 +214,8 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
               <button
                 type="button"
                 onClick={handleResendActivation}
-                disabled={resending}
-                className="text-xs font-bold text-brand hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                disabled={resending || isTurnstileBlocked}
+                className="text-xs font-bold text-brand hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {resending && <Loader2 className="w-3 h-3 animate-spin" />}
                 <span>Gửi lại mã kích hoạt</span>
@@ -285,8 +291,8 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
 
         <button
           type="submit"
-          disabled={loading}
-          className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 uppercase tracking-wide"
+          disabled={loading || isTurnstileBlocked}
+          className="w-full py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xs font-bold text-xs sm:text-sm transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide"
         >
           {loading && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>Đăng nhập</span>
