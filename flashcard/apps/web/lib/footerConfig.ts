@@ -1,123 +1,29 @@
 import { getApiUrl } from "@/lib/apiUrl";
+import {
+  normalizeFooterConfig,
+  resolveFooterAssetUrl as resolveShopAssetUrl,
+  resolveFooterHref as resolveShopHref,
+} from "@shared/footer/utils";
+import type {
+  FooterBlockSection,
+  FooterBrandConfig,
+  FooterContentItem,
+  FooterPolicyLink,
+  FooterSocialLink,
+  SharedFooterConfig as ShopFooterConfig,
+  TextContentFormat,
+} from "@shared/footer/types";
 
-export interface FooterContentItem {
-  id: string;
-  text: string;
-  url?: string;
-}
-
-export interface FooterBlockSection {
-  id: string;
-  header: string;
-  header_url?: string;
-  items: FooterContentItem[];
-}
-
-export interface FooterBrandConfig {
-  logo_url?: string;
-  logo_alt?: string;
-  slogan?: string;
-  home_url?: string;
-}
-
-export interface FooterPolicyLink {
-  id: string;
-  label: string;
-  url: string;
-  order_index?: number;
-  is_active: boolean;
-}
-
-export interface FooterSocialLink {
-  id: string;
-  platform: string;
-  label: string;
-  url: string;
-  icon: string;
-  icon_url?: string;
-  is_active: boolean;
-}
-
-export interface ShopFooterConfig {
-  footer_brand?: FooterBrandConfig | null;
-  footer_info_sections?: FooterBlockSection[];
-  footer_policy_links?: FooterPolicyLink[];
-  footer_social_links?: FooterSocialLink[];
-}
-
-export function normalizeFooterConfig(raw: unknown): ShopFooterConfig {
-  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const rawBrand =
-    source.footer_brand && typeof source.footer_brand === "object"
-      ? (source.footer_brand as FooterBrandConfig)
-      : null;
-
-  return {
-    footer_brand: rawBrand,
-    footer_info_sections: Array.isArray(source.footer_info_sections)
-      ? (source.footer_info_sections as FooterBlockSection[])
-      : [],
-    footer_policy_links: Array.isArray(source.footer_policy_links)
-      ? (source.footer_policy_links as FooterPolicyLink[])
-      : [],
-    footer_social_links: Array.isArray(source.footer_social_links)
-      ? (source.footer_social_links as FooterSocialLink[])
-      : [],
-  };
-}
-
-export function resolveShopHref(
-  rawUrl?: string | null,
-  shopUrl?: string | null
-): { href: string; external: boolean } {
-  const trimmed = (rawUrl || "").trim();
-  if (!trimmed || trimmed === "#") {
-    return { href: "#", external: false };
-  }
-
-  if (/^www\./i.test(trimmed)) {
-    return { href: `https://${trimmed}`, external: true };
-  }
-
-  if (/^(mailto:|tel:)/i.test(trimmed)) {
-    return { href: trimmed, external: false };
-  }
-
-  if (/^(https?:)?\/\//i.test(trimmed)) {
-    return { href: trimmed, external: true };
-  }
-
-  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  const cleanShopUrl = (shopUrl || "").trim().replace(/\/+$/, "");
-  if (cleanShopUrl) {
-    return {
-      href: normalizedPath === "/" ? `${cleanShopUrl}/` : `${cleanShopUrl}${normalizedPath}`,
-      external: true,
-    };
-  }
-
-  return { href: normalizedPath, external: false };
-}
-
-export function resolveShopAssetUrl(
-  rawUrl?: string | null,
-  shopUrl?: string | null
-): string {
-  const trimmed = (rawUrl || "").trim();
-  if (!trimmed) return "";
-
-  if (/^(https?:)?\/\//i.test(trimmed) || /^data:/i.test(trimmed)) {
-    return trimmed;
-  }
-
-  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  const cleanShopUrl = (shopUrl || "").trim().replace(/\/+$/, "");
-  if (cleanShopUrl) {
-    return `${cleanShopUrl}${normalizedPath}`;
-  }
-
-  return normalizedPath;
-}
+export { normalizeFooterConfig, resolveShopAssetUrl, resolveShopHref };
+export type {
+  FooterBlockSection,
+  FooterBrandConfig,
+  FooterContentItem,
+  FooterPolicyLink,
+  FooterSocialLink,
+  ShopFooterConfig,
+  TextContentFormat,
+};
 
 export async function fetchShopFooterConfig(): Promise<ShopFooterConfig | null> {
   const rawShopApiUrl = process.env.SHOP_API_URL;

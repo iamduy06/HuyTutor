@@ -17,6 +17,9 @@ const nextConfig = {
     ],
   },
   transpilePackages: ["@huytutor/shared"],
+  experimental: {
+    externalDir: true,
+  },
   env: {
     SSO_URL: process.env.SSO_URL,
     APP_URL: process.env.APP_URL,

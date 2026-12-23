@@ -16,6 +16,7 @@ export interface ShopFooterConfigPayload {
     logo_url?: string;
     logo_alt?: string;
     slogan?: string;
+    slogan_format?: 'plain' | 'markdown' | 'html';
     home_url?: string;
   } | null;
   footer_info_sections: Array<{
@@ -25,6 +26,7 @@ export interface ShopFooterConfigPayload {
     items: Array<{
       id: string;
       text: string;
+      text_format?: 'plain' | 'markdown' | 'html';
       url?: string;
     }>;
   }>;

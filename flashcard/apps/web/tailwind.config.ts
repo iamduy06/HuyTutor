@@ -8,6 +8,7 @@ const config: Config = {
     "./app/**/*.{ts,tsx}",
     "./features/**/*.{ts,tsx}",
     "./src/**/*.{ts,tsx}",
+    "../../../shared/footer/**/*.{ts,tsx}",
   ],
   theme: {
     container: {
