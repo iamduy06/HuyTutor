@@ -33,6 +33,7 @@ import {
   changePassword,
 } from './controllers/authController.js';
 import { getPolicyLinks } from './controllers/policyController.js';
+import { getFooterConfig } from './controllers/footerController.js';
 
 dotenv.config();
 
@@ -80,6 +81,7 @@ authRouter.get('/sessions', requireAuth, listDevices);
 authRouter.delete('/sessions/:id', requireAuth, revokeSingleSession);
 authRouter.delete('/sessions', requireAuth, revokeAllSessions);
 
+app.get('/api/site-configs/footer', getFooterConfig);
 app.use('/api/auth', authRouter);
 
 app.listen(PORT, () => {

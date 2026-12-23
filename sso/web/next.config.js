@@ -4,6 +4,9 @@ const nextConfig = {
   images: { unoptimized: true },
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    externalDir: true,
+  },
   env: {
     FLASHCARD_URL: process.env.FLASHCARD_URL,
     SHOP_URL: process.env.SHOP_URL,
