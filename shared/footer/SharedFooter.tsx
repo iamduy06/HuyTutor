@@ -17,6 +17,7 @@ export interface SharedFooterProps {
   baseUrl?: string;
   fallbackLogoSrc?: string;
   className?: string;
+  containerClassName?: string;
   copyrightText?: string;
   renderLink?: (props: SharedFooterLinkRenderProps) => ReactNode;
   renderFormattedText?: (props: SharedFooterFormattedTextProps) => ReactNode;
@@ -101,6 +102,7 @@ export function SharedFooter({
   baseUrl = '',
   fallbackLogoSrc = '',
   className = '',
+  containerClassName = 'max-w-[920px]',
   copyrightText = DEFAULT_COPYRIGHT_TEXT,
   renderLink,
   renderFormattedText,
@@ -154,8 +156,8 @@ export function SharedFooter({
 
   return (
     <footer className={className || undefined}>
-      <div className="bg-[#fff0f3] py-10 px-4 border-t border-pink-100">
-        <div className="max-w-[920px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+      <div className="bg-[#fff0f3] py-10 border-t border-pink-100">
+        <div className={`${containerClassName} mx-auto px-4 grid grid-cols-1 md:grid-cols-12 gap-8 items-start`}>
           {/* Cột 1: Logo & Slogan (Đồng bộ động 100% từ site_configs) */}
           <div className="md:col-span-3 flex flex-col items-start gap-1">
             {logoSrc ? (

@@ -104,7 +104,7 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
     <WrapperTag
       className={
         shouldShowHeader
-          ? 'max-w-[860px] mx-auto px-4 py-10 space-y-8'
+          ? 'max-w-[1360px] mx-auto px-4 py-10 space-y-8'
           : 'space-y-8'
       }
     >
@@ -462,7 +462,7 @@ export const CustomDynamicPageView: React.FC = () => {
 
   if (isLoading || isFetchingSlug || (cleanSlug && fetchCompletedSlug !== cleanSlug)) {
     return (
-      <main className="max-w-[860px] mx-auto px-4 py-16 text-center text-xs text-gray-500">
+      <main className="max-w-[1360px] mx-auto px-4 py-16 text-center text-xs text-gray-500">
         Đang tải nội dung trang...
       </main>
     );

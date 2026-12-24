@@ -135,7 +135,7 @@ export const ProductDetailPage: React.FC = () => {
   if (!product) {
     if (!fetchDone || storeLoading) {
       return (
-        <main className="max-w-[820px] mx-auto px-4 py-14 text-center">
+        <main className="max-w-[1360px] mx-auto px-4 py-14 text-center">
           <p className="text-xs text-gray-500">Đang tải thông tin tài liệu...</p>
         </main>
       );
@@ -144,7 +144,7 @@ export const ProductDetailPage: React.FC = () => {
   }
 
   return (
-    <main className="max-w-[820px] mx-auto px-4 py-8 sm:py-10 space-y-8 sm:space-y-10">
+    <main className="max-w-[1360px] mx-auto px-4 py-8 sm:py-10 space-y-8 sm:space-y-10">
       <UniversalBlockRenderer
         blocks={activeBlocks}
         context={{

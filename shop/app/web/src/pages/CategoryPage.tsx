@@ -25,7 +25,7 @@ export const CategoryPage: React.FC<{ categorySlug?: string }> = ({ categorySlug
   }, [categoryInfo, categoryProducts]);
 
   return (
-    <main className="max-w-[960px] mx-auto px-4 py-8 sm:py-10 space-y-10">
+    <main className="max-w-[1360px] mx-auto px-4 py-8 sm:py-10 space-y-10">
       {isLoading ? (
         <div className="text-xs text-gray-500 py-12 text-center">
           Đang tải danh mục tài liệu...

@@ -393,7 +393,7 @@ export const BlogDetailPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <main className="max-w-[1100px] mx-auto px-4 py-10 space-y-6" aria-busy="true">
+      <main className="max-w-[1360px] mx-auto px-4 py-10 space-y-6" aria-busy="true">
         <div className="h-4 w-56 bg-gray-200 rounded-sm animate-pulse" />
         <div className="space-y-3 max-w-3xl animate-pulse">
           <div className="h-5 w-28 bg-gray-200 rounded-sm" />
@@ -477,7 +477,7 @@ export const BlogDetailPage: React.FC = () => {
   const tags = Array.isArray(post.tags) ? post.tags.filter((t) => Boolean(t?.trim())) : [];
 
   return (
-    <main className="max-w-[1100px] mx-auto px-4 py-8 sm:py-10 space-y-7">
+    <main className="max-w-[1360px] mx-auto px-4 py-8 sm:py-10 space-y-7">
       {/* Breadcrumb */}
       <nav
         aria-label="Breadcrumb"

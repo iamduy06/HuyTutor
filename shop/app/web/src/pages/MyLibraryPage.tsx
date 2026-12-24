@@ -119,7 +119,7 @@ export const MyLibraryPage: React.FC = () => {
       : libraryItems.filter((item) => item.format_code === formatFilter);
 
   return (
-    <main className="max-w-[1180px] mx-auto px-4 py-8 space-y-6">
+    <main className="max-w-[1360px] mx-auto px-4 py-8 space-y-6">
       {/* Header Banner */}
       <div className="bg-[#fff5f7] border border-pink-200 rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
         <div>

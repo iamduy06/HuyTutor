@@ -43,6 +43,7 @@ export const Footer: React.FC = () => {
     <SharedFooter
       config={siteConfigs}
       className="mt-14"
+      containerClassName="max-w-[1360px]"
       renderLink={renderShopLink}
       renderFormattedText={renderShopFormattedText}
     />

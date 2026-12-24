@@ -188,7 +188,7 @@ export const BlogListPage: React.FC = () => {
   }, [pagination.totalPages, currentPage]);
 
   return (
-    <main className="max-w-[1100px] mx-auto px-4 py-8 sm:py-10 space-y-8">
+    <main className="max-w-[1360px] mx-auto px-4 py-8 sm:py-10 space-y-8">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-gray-500">
         <Link to="/" className="hover:text-[#e60049] transition">
