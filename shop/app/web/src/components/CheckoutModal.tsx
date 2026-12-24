@@ -36,6 +36,7 @@ export const CheckoutModal: React.FC = () => {
     siteConfigs,
     comboRules,
     products,
+    keptOwnedOptionalByCombo,
     cartMutationNonce,
     showToast,
     openAuthPrompt,
@@ -336,6 +337,7 @@ export const CheckoutModal: React.FC = () => {
       comboRules,
       allProducts: products,
       userLibrary,
+      keptOwnedOptionalByCombo,
     });
   }, [
     hasCheckoutFormatConflict,
@@ -345,6 +347,7 @@ export const CheckoutModal: React.FC = () => {
     comboRules,
     products,
     userLibrary,
+    keptOwnedOptionalByCombo,
   ]);
 
   const displaySubtotal = checkoutEvaluation.originalSubtotal;
@@ -520,6 +523,7 @@ export const CheckoutModal: React.FC = () => {
         paymentMethod: 'sepay',
         consentOrderProcessing: true,
         consentMarketingEmails: Boolean(consentMarketingEmails),
+        keptOwnedOptionalByCombo,
         items: effectiveCheckoutItemsWithQty.map((it) => ({
           productId: it.slug,
           productTitle: it.title,

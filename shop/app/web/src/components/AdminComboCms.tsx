@@ -79,7 +79,11 @@ const COMBO_BLOCK_META: Record<
   },
 };
 
-import { ensurePackageFormatPricings } from '../utils/comboPricingEngine';
+import {
+  ensurePackageFormatPricings,
+  getComboMaxReferenceOriginalPrice,
+  getComboSelectionConfig,
+} from '../utils/comboPricingEngine';
 
 export { ensurePackageFormatPricings };
 
@@ -120,9 +124,10 @@ export const AdminComboCms: React.FC = () => {
             return `Vui lòng nhập giá ưu đãi cho định dạng ${pricings[0]?.format_code || 'Word'} của gói "${comboTitle}".`;
           }
 
-          const selectedProds = products.filter(
-            (p) => (pkg.product_ids || []).includes(p.id) || (pkg.product_ids || []).includes(p.slug)
-          );
+          const selectionCfg = getComboSelectionConfig(pkg);
+          const selectedProds = (pkg.product_ids || [])
+            .map((id) => products.find((p) => p.id === id || p.slug === id))
+            .filter(Boolean) as Product[];
 
           for (const fp of enabledPricings) {
             const formatCode = fp.format_code;
@@ -142,16 +147,12 @@ export const AdminComboCms: React.FC = () => {
               }
             }
 
-            const formatPrices = selectedProds.map((prod) => {
-              const fmtObj = (prod.formats || []).find((f) => f.format_code === formatCode);
-              return Number(fmtObj?.price || 0);
-            });
-
-            const totalCount = selectedProds.length;
-            const totalOriginalPrice = formatPrices.reduce((sum, pr) => sum + pr, 0);
+            const refPrice = getComboMaxReferenceOriginalPrice(pkg, formatCode, products);
+            const totalCount = selectionCfg.effectiveProductCount;
+            const totalOriginalPrice = refPrice.maxOriginalPrice;
 
             if (comboPrice >= totalOriginalPrice) {
-              return `Giá ưu đãi định dạng ${formatCode} của gói "${comboTitle}" (${formatVnd(comboPrice)}) phải nhỏ hơn tổng giá gốc của ${totalCount} sản phẩm (${formatVnd(totalOriginalPrice)}).`;
+              return `Giá ưu đãi định dạng ${formatCode} của gói "${comboTitle}" (${formatVnd(comboPrice)}) phải nhỏ hơn tổng giá gốc tối đa của ${totalCount} sản phẩm (${formatVnd(totalOriginalPrice)}).`;
             }
           }
         }
@@ -1051,14 +1052,68 @@ export const EditComboPackagesConfig: React.FC<{
                   </div>
                 </div>
 
-                {/* Chọn tài liệu thuộc gói kèm sắp xếp thứ tự */}
-                <ReorderableProductSelector
-                  label={`Chọn & Sắp xếp thứ tự tài liệu trong gói (${totalCount} sách đã chọn)`}
-                  selectedIds={pkg.product_ids || []}
-                  allProducts={allProducts}
-                  onChange={(updated) => handleUpdatePackage(idx, { product_ids: updated })}
-                  helpText="Thứ tự từ trên xuống dưới tương ứng với thứ tự hình ảnh & sách hiển thị trong gói Combo."
-                />
+                {/* Chọn tài liệu thuộc gói kèm sắp xếp thứ tự & cấu hình Cố định / Tự chọn */}
+                {(() => {
+                  const selectionCfg = getComboSelectionConfig(pkg);
+                  const currentOptionalIds = selectionCfg.optionalIds;
+                  return (
+                    <ReorderableProductSelector
+                      label={`Chọn & Sắp xếp thứ tự tài liệu trong gói (${totalCount} sách đã chọn)`}
+                      selectedIds={pkg.product_ids || []}
+                      allProducts={allProducts}
+                      enableOptionalToggle
+                      optionalIds={currentOptionalIds}
+                      optionalPickCount={selectionCfg.pickCount}
+                      onChange={(updatedIds) => {
+                        const updatedSet = new Set(
+                          updatedIds.map((id) => String(id || '').toLowerCase().trim())
+                        );
+                        const nextOptional = currentOptionalIds.filter((id) =>
+                          updatedSet.has(String(id || '').toLowerCase().trim())
+                        );
+                        const nextPick =
+                          nextOptional.length > 0
+                            ? Math.min(nextOptional.length, Math.max(1, pkg.optional_pick_count || 1))
+                            : 0;
+                        handleUpdatePackage(idx, {
+                          product_ids: updatedIds,
+                          optional_product_ids: nextOptional,
+                          optional_pick_count: nextPick,
+                        });
+                      }}
+                      onToggleOptional={(prodId) => {
+                        const key = String(prodId || '').toLowerCase().trim();
+                        const exists = currentOptionalIds.some(
+                          (id) => String(id || '').toLowerCase().trim() === key
+                        );
+                        const nextOptional = exists
+                          ? currentOptionalIds.filter(
+                              (id) => String(id || '').toLowerCase().trim() !== key
+                            )
+                          : [...currentOptionalIds, prodId];
+                        const nextPick =
+                          nextOptional.length > 0
+                            ? Math.min(
+                                nextOptional.length,
+                                Math.max(1, pkg.optional_pick_count || 1)
+                              )
+                            : 0;
+                        handleUpdatePackage(idx, {
+                          optional_product_ids: nextOptional,
+                          optional_pick_count: nextPick,
+                        });
+                      }}
+                      onChangeOptionalPickCount={(count) => {
+                        const clamped =
+                          currentOptionalIds.length > 0
+                            ? Math.min(currentOptionalIds.length, Math.max(1, count))
+                            : 0;
+                        handleUpdatePackage(idx, { optional_pick_count: clamped });
+                      }}
+                      helpText="Thứ tự từ trên xuống dưới tương ứng với thứ tự hình ảnh & sách hiển thị trong gói Combo."
+                    />
+                  );
+                })()}
 
                 {/* BẢNG CẤU HÌNH 5 ĐỊNH DẠNG & GIÁ COMBO (Khởi tạo rỗng, tính động 100%) */}
                 <div className="border border-pink-100 rounded-md bg-white p-3 space-y-2.5">
@@ -1081,15 +1136,11 @@ export const EditComboPackagesConfig: React.FC<{
                         combo_price: '',
                       };
 
-                      const formatPrices = selectedProds.map((prod) => {
-                        const fmtObj = (prod.formats || []).find(
-                          (f) => f.format_code === fmt && f.is_active && Number(f.price) > 0
-                        );
-                        return fmtObj ? Number(fmtObj.price) : 0;
-                      });
-
-                      const totalOriginalPrice = formatPrices.reduce((sum, pr) => sum + pr, 0);
-                      const hasMissingFormat = totalCount > 0 && formatPrices.some((pr) => pr <= 0);
+                      const selectionCfg = getComboSelectionConfig(pkg);
+                      const refPrice = getComboMaxReferenceOriginalPrice(pkg, fmt, allProducts);
+                      const totalOriginalPrice = refPrice.maxOriginalPrice;
+                      const effectiveCount = selectionCfg.effectiveProductCount;
+                      const hasMissingFormat = totalCount > 0 && refPrice.hasMissingFormat;
 
                       const numEntered = fp.combo_price === '' ? null : Number(fp.combo_price);
                       let isValidPrice = true;
@@ -1101,7 +1152,7 @@ export const EditComboPackagesConfig: React.FC<{
                           priceErrorNotice = 'Giá ưu đãi phải > 0đ';
                         } else if (numEntered >= totalOriginalPrice) {
                           isValidPrice = false;
-                          priceErrorNotice = `Phải < ${formatVnd(totalOriginalPrice)} (tổng giá gốc ${totalCount} sách)`;
+                          priceErrorNotice = `Phải < ${formatVnd(totalOriginalPrice)} (tổng giá gốc tối đa ${effectiveCount} sách)`;
                         }
                       }
 
@@ -1137,9 +1188,12 @@ export const EditComboPackagesConfig: React.FC<{
                               ) : (
                                 <div className="space-y-0.5">
                                   <span>
-                                    Tổng gốc: <strong>{formatVnd(totalOriginalPrice)}</strong>
+                                    {selectionCfg.hasOptionalSelection
+                                      ? `Tổng gốc tối đa (${effectiveCount} sách): `
+                                      : 'Tổng gốc: '}
+                                    <strong>{formatVnd(totalOriginalPrice)}</strong>
                                   </span>
-                                  {totalCount >= 1 && (
+                                  {effectiveCount >= 1 && (
                                     <span className="text-gray-500 block text-[10px]">
                                       Nhập giá ưu đãi &lt; {formatVnd(totalOriginalPrice)}
                                     </span>

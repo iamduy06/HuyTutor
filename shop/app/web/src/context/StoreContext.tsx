@@ -49,6 +49,7 @@ export interface StoreContextValue {
   hasFormatConflict: boolean;
   hasMultipleProductsConflict: boolean;
   comboEvaluation: ComboCartEvaluation;
+  keptOwnedOptionalByCombo: Record<string, string[]>;
   subtotalAmount: number;
   discountPercent: number;
   discountAmount: number;
@@ -66,7 +67,11 @@ export interface StoreContextValue {
   addComboToCart: (
     pkg: ComboPackageItem,
     formatCode: UiFormatCode,
-    actionType?: 'open_checkout' | 'add_to_cart'
+    actionType?: 'open_checkout' | 'add_to_cart',
+    selection?: {
+      selectedProductIds?: string[];
+      keptOwnedOptionalIds?: string[];
+    }
   ) => void;
   buyNow: (product: Product, formatCode: UiFormatCode, quantity?: number) => void;
   toggleCartItemSelect: (cartItemId: string) => void;
@@ -349,6 +354,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return [];
   });
+
+  const [keptOwnedOptionalByCombo, setKeptOwnedOptionalByCombo] = useState<
+    Record<string, string[]>
+  >(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = sessionStorage.getItem('ht_kept_owned_combo_optional');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, string[]>;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {};
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(
+        'ht_kept_owned_combo_optional',
+        JSON.stringify(keptOwnedOptionalByCombo)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [keptOwnedOptionalByCombo]);
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -1363,12 +1398,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addComboToCart = (
     pkg: ComboPackageItem,
     formatCode: UiFormatCode,
-    actionType?: 'open_checkout' | 'add_to_cart'
+    actionType?: 'open_checkout' | 'add_to_cart',
+    selection?: {
+      selectedProductIds?: string[];
+      keptOwnedOptionalIds?: string[];
+    }
   ) => {
-    const pkgProducts = products.filter(
-      (p) => (pkg.product_ids || []).includes(p.id) || (pkg.product_ids || []).includes(p.slug)
-    );
+    const targetIds =
+      Array.isArray(selection?.selectedProductIds) && selection!.selectedProductIds!.length > 0
+        ? selection!.selectedProductIds!
+        : pkg.product_ids || [];
+
+    const pkgProducts = targetIds
+      .map((id) => products.find((p) => p.id === id || p.slug === id))
+      .filter(Boolean) as Product[];
     if (pkgProducts.length === 0) return;
+
+    setKeptOwnedOptionalByCombo((prev) => {
+      const next = { ...prev };
+      const kept = Array.isArray(selection?.keptOwnedOptionalIds)
+        ? selection!.keptOwnedOptionalIds!.filter(Boolean)
+        : [];
+      if (kept.length > 0) {
+        next[pkg.id] = kept;
+      } else {
+        delete next[pkg.id];
+      }
+      return next;
+    });
 
     // Lọc các sản phẩm chưa sở hữu ở định dạng này (canPurchase là true nếu chưa sở hữu hoặc là nâng cấp PDF -> Word)
     const unownedProducts = pkgProducts.filter((p) => {
@@ -1740,10 +1797,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const clearCart = async () => {
     setCartMutationNonce((n) => n + 1);
     setCartItems([]);
+    setKeptOwnedOptionalByCombo({});
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(CART_STORAGE_KEY);
         localStorage.removeItem(OLD_CART_STORAGE_KEY);
+        sessionStorage.removeItem('ht_kept_owned_combo_optional');
       } catch {}
     }
     if (user) {
@@ -1786,8 +1845,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       comboRules,
       allProducts: products,
       userLibrary,
+      keptOwnedOptionalByCombo,
     });
-  }, [selectedCartItems, hasFormatConflict, activeFormat, comboPackages, comboRules, products, userLibrary]);
+  }, [
+    selectedCartItems,
+    hasFormatConflict,
+    activeFormat,
+    comboPackages,
+    comboRules,
+    products,
+    userLibrary,
+    keptOwnedOptionalByCombo,
+  ]);
 
   const prevMatchedComboRef = useRef<{ id: string | null; title: string | null; count: number }>({
     id: null,
@@ -1844,6 +1913,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         hasFormatConflict,
         hasMultipleProductsConflict,
         comboEvaluation,
+        keptOwnedOptionalByCombo,
         subtotalAmount,
         discountPercent,
         discountAmount,

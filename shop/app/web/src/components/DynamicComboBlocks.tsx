@@ -17,7 +17,11 @@ import {
   UiFormatCode,
   formatVnd,
 } from '../types';
-import { ensurePackageFormatPricings, getProductRetailPrice } from '../utils/comboPricingEngine';
+import {
+  ensurePackageFormatPricings,
+  getComboMaxReferenceOriginalPrice,
+  getComboSelectionConfig,
+} from '../utils/comboPricingEngine';
 import { SmartLink } from './SmartLink';
 import { FormattedTextRenderer } from './FormattedTextRenderer';
 import { buildProductUrl } from '../utils/urlHelper';
@@ -263,10 +267,9 @@ export const ComboPackagesBlock: React.FC<{
           const currentComboPrice =
             enabledFormats.find((fp) => fp.format_code === currentFormat)?.combo_price || 0;
 
-          const totalOriginalPrice = pkgProducts.reduce(
-            (sum, p) => sum + getProductRetailPrice(p, currentFormat),
-            0
-          );
+          const selectionCfg = getComboSelectionConfig(pkg);
+          const refPricing = getComboMaxReferenceOriginalPrice(pkg, currentFormat, allProducts);
+          const totalOriginalPrice = refPricing.maxOriginalPrice;
 
           const discountPct =
             totalOriginalPrice > 0 && typeof currentComboPrice === 'number' && currentComboPrice > 0
@@ -275,17 +278,21 @@ export const ComboPackagesBlock: React.FC<{
 
           const badgeText =
             pkg.discount_badge?.trim() ||
-            (discountPct > 0 ? `GIẢM ${discountPct}%` : '');
+            (discountPct > 0
+              ? refPricing.hasPriceVariance
+                ? `GIẢM ĐẾN ${discountPct}%`
+                : `GIẢM ${discountPct}%`
+              : '');
 
           return (
             <div
               key={pkg.id}
               onClick={() => {
-                if (enabledFormats.length <= 1) {
+                if (selectionCfg.hasOptionalSelection || enabledFormats.length > 1) {
+                  openComboFormatModal(pkg, 'buy_now', currentFormat);
+                } else {
                   const targetFormat = enabledFormats[0]?.format_code || currentFormat;
                   onSelectPackage(pkg, targetFormat);
-                } else {
-                  openComboFormatModal(pkg, 'buy_now', currentFormat);
                 }
               }}
               className="bg-[#f8f9fa] border border-gray-200 rounded-md p-3.5 relative shadow-sm hover:border-[#e60049] transition cursor-pointer flex flex-col justify-between min-h-[190px]"
@@ -379,7 +386,7 @@ export const ComboPackagesBlock: React.FC<{
                     </span>
                   </div>
                   <span className="text-[10px] text-gray-500 font-semibold">
-                    ({pkgProducts.length} tài liệu)
+                    ({selectionCfg.effectiveProductCount} tài liệu)
                   </span>
                 </div>
               </div>
@@ -392,11 +399,11 @@ export const ComboPackagesBlock: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
-                    if (enabledFormats.length <= 1) {
+                    if (selectionCfg.hasOptionalSelection || enabledFormats.length > 1) {
+                      openComboFormatModal(pkg, 'buy_now', currentFormat);
+                    } else {
                       const targetFormat = enabledFormats[0]?.format_code || currentFormat;
                       addComboToCart(pkg, targetFormat, 'open_checkout');
-                    } else {
-                      openComboFormatModal(pkg, 'buy_now', currentFormat);
                     }
                   }}
                   className="w-full bg-[#e60049] hover:bg-[#cc0041] text-white font-extrabold text-[11px] py-2 px-1 rounded-xs transition shadow-2xs cursor-pointer flex items-center justify-center text-center leading-none"
@@ -406,11 +413,11 @@ export const ComboPackagesBlock: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
-                    if (enabledFormats.length <= 1) {
+                    if (selectionCfg.hasOptionalSelection || enabledFormats.length > 1) {
+                      openComboFormatModal(pkg, 'add_to_cart', currentFormat);
+                    } else {
                       const targetFormat = enabledFormats[0]?.format_code || currentFormat;
                       addComboToCart(pkg, targetFormat, 'add_to_cart');
-                    } else {
-                      openComboFormatModal(pkg, 'add_to_cart', currentFormat);
                     }
                   }}
                   className="w-full bg-white hover:bg-pink-50/50 text-[#e60049] border border-[#e60049] font-bold text-[11px] py-2 px-1 rounded-xs transition shadow-2xs cursor-pointer flex items-center justify-center text-center leading-none"

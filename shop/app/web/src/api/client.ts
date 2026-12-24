@@ -408,6 +408,7 @@ export const apiClient = {
     paymentMethod: 'sepay';
     consentOrderProcessing: boolean;
     consentMarketingEmails?: boolean;
+    keptOwnedOptionalByCombo?: Record<string, string[]>;
     items: Array<{
       productId: string;
       productTitle: string;

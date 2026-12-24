@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Product } from '../types';
+import { NumericInput } from './NumericInput';
 
 export interface ReorderableProductSelectorProps {
   label?: string;
@@ -8,6 +9,11 @@ export interface ReorderableProductSelectorProps {
   onChange: (newOrderedIds: string[]) => void;
   maxItems?: number;
   helpText?: string;
+  enableOptionalToggle?: boolean;
+  optionalIds?: string[];
+  onToggleOptional?: (prodId: string) => void;
+  optionalPickCount?: number;
+  onChangeOptionalPickCount?: (count: number) => void;
 }
 
 export const ReorderableProductSelector: React.FC<ReorderableProductSelectorProps> = ({
@@ -17,9 +23,35 @@ export const ReorderableProductSelector: React.FC<ReorderableProductSelectorProp
   onChange,
   maxItems,
   helpText,
+  enableOptionalToggle = false,
+  optionalIds = [],
+  onToggleOptional,
+  optionalPickCount = 0,
+  onChangeOptionalPickCount,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [jumpInputs, setJumpInputs] = useState<Record<string, string>>({});
+
+  const optionalSet = useMemo(
+    () =>
+      new Set(
+        (optionalIds || []).map((id) => String(id || '').toLowerCase().trim()).filter(Boolean)
+      ),
+    [optionalIds]
+  );
+
+  const optionalCount = useMemo(
+    () =>
+      enableOptionalToggle
+        ? selectedIds.filter((id) => optionalSet.has(String(id || '').toLowerCase().trim())).length
+        : 0,
+    [enableOptionalToggle, selectedIds, optionalSet]
+  );
+  const fixedCount = Math.max(0, selectedIds.length - optionalCount);
+  const safePickCount =
+    optionalCount > 0
+      ? Math.min(optionalCount, Math.max(1, Math.floor(Number(optionalPickCount) || optionalCount)))
+      : 0;
 
   // Lấy danh sách các object sản phẩm đã chọn theo đúng thứ tự mảng selectedIds
   const selectedProducts = useMemo(() => {
@@ -95,21 +127,47 @@ export const ReorderableProductSelector: React.FC<ReorderableProductSelectorProp
     <div className="space-y-3 bg-gray-50/80 border border-gray-200 rounded-md p-3.5">
       {/* Tiêu đề & Hướng dẫn */}
       <div>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <label className="block text-xs font-bold text-gray-800 uppercase tracking-wide">
             {label}
           </label>
-          <span className="text-[11px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-2 py-0.5 rounded-xs">
-            Đã chọn: {selectedIds.length} {maxItems ? `/${maxItems}` : ''} tài liệu
-          </span>
+          <div className="flex flex-col items-end shrink-0">
+            <span className="text-[11px] font-bold text-[#e60049] bg-pink-50 border border-pink-200 px-2 py-0.5 rounded-xs">
+              Đã chọn: {selectedIds.length} {maxItems ? `/${maxItems}` : ''} tài liệu
+            </span>
+            {enableOptionalToggle && selectedIds.length > 0 && (
+              <span className="text-[10px] text-gray-500 font-semibold mt-0.5">
+                {fixedCount} cố định • {optionalCount} tự chọn
+              </span>
+            )}
+          </div>
         </div>
         {helpText && <p className="text-[11px] text-gray-500 mt-0.5">{helpText}</p>}
       </div>
 
       {/* PHÂN VÙNG 1: DANH SÁCH ĐÃ CHỌN KÈM ĐÁNH SỐ THỨ TỰ VÀ NÚT DI CHUYỂN */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] font-semibold text-gray-600 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-gray-600 px-1">
           <span>Thứ tự hiển thị trên lưới (từ #1 đến #{selectedIds.length || 1}):</span>
+          {enableOptionalToggle && (
+            <div className="flex items-center gap-1.5 bg-white border border-gray-200 rounded-xs px-2 py-1 shadow-2xs">
+              <span className="text-[11px] font-semibold text-gray-700">
+                Số lượng được tùy chọn:
+              </span>
+              <NumericInput
+                min={optionalCount > 0 ? 1 : 0}
+                max={Math.max(1, optionalCount)}
+                value={optionalCount > 0 ? safePickCount : 0}
+                fallbackValue={optionalCount > 0 ? 1 : 0}
+                disabled={optionalCount === 0}
+                onValueChange={(val) => onChangeOptionalPickCount?.(val)}
+                className="w-12 text-center border border-[#e60049]/60 rounded-xs py-0.5 text-xs font-extrabold text-[#e60049] bg-white focus:outline-none focus:border-[#e60049] disabled:border-gray-200 disabled:text-gray-400 disabled:bg-gray-50"
+              />
+              <span className="text-[10px] text-gray-500 font-semibold">
+                / {optionalCount} tự chọn
+              </span>
+            </div>
+          )}
           {selectedIds.length > 1 && (
             <span className="text-[10px] text-gray-400">
               Dùng nút [▲] [▼] hoặc gõ số để đổi vị trí
@@ -176,8 +234,28 @@ export const ReorderableProductSelector: React.FC<ReorderableProductSelectorProp
                     )}
                   </div>
 
-                  {/* Cụm nút di chuyển: [▲ Lên] [▼ Xuống] [✕ Xóa] */}
+                  {/* Cụm nút: [Cố định / Tự chọn] + [▲ Lên] [▼ Xuống] [✕ Xóa] */}
                   <div className="flex items-center gap-1 shrink-0">
+                    {enableOptionalToggle && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleOptional?.(prod.id)}
+                        title={
+                          optionalSet.has(String(prod.id || '').toLowerCase().trim())
+                            ? 'Bấm để chuyển thành Cố định'
+                            : 'Bấm để chuyển thành Tự chọn'
+                        }
+                        className={`h-6 px-2 rounded-xs border text-[10px] font-bold transition cursor-pointer mr-1 ${
+                          optionalSet.has(String(prod.id || '').toLowerCase().trim())
+                            ? 'bg-[#fff0f3] border-[#e60049] text-[#e60049] hover:bg-pink-100'
+                            : 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'
+                        }`}
+                      >
+                        {optionalSet.has(String(prod.id || '').toLowerCase().trim())
+                          ? 'Tự chọn'
+                          : 'Cố định'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={idx === 0}
@@ -208,6 +286,12 @@ export const ReorderableProductSelector: React.FC<ReorderableProductSelectorProp
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {enableOptionalToggle && optionalCount > 0 && (
+          <div className="bg-[#fff0f3] border border-pink-200 rounded-xs px-3 py-1.5 text-[11px] text-gray-700">
+            <strong className="text-[#e60049]">Khách nhận:</strong> {fixedCount + safePickCount} tài liệu ({fixedCount} cố định + chọn {safePickCount} trong {optionalCount} tài liệu tự chọn) • Bấm nút Cố định / Tự chọn trên từng dòng để chuyển nhanh.
           </div>
         )}
       </div>

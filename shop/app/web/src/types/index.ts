@@ -630,6 +630,8 @@ export interface ComboPackageItem {
   format_badge: string;
   tag_text: string;
   product_ids: string[];
+  optional_product_ids?: string[];
+  optional_pick_count?: number;
   thumbnail_url?: string;
   format_pricings?: ComboFormatPricing[];
   custom_cover_urls?: string[];

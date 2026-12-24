@@ -359,6 +359,84 @@ export function createFallbackCartEvaluation(
   };
 }
 
+export interface ComboSelectionConfig {
+  fixedIds: string[];
+  optionalIds: string[];
+  pickCount: number;
+  hasOptionalSelection: boolean;
+  effectiveProductCount: number;
+}
+
+/**
+ * Chuẩn hóa cấu hình sản phẩm Cố định / Tự chọn của một gói Combo
+ */
+export function getComboSelectionConfig(pkg: ComboPackageItem): ComboSelectionConfig {
+  const allIds = Array.isArray(pkg?.product_ids) ? pkg.product_ids : [];
+  const rawOptional = Array.isArray(pkg?.optional_product_ids) ? pkg.optional_product_ids : [];
+  const optSet = new Set(
+    rawOptional.map((id) => String(id || '').toLowerCase().trim()).filter(Boolean)
+  );
+
+  const fixedIds = allIds.filter((id) => !optSet.has(String(id || '').toLowerCase().trim()));
+  const optionalIds = allIds.filter((id) => optSet.has(String(id || '').toLowerCase().trim()));
+  const hasOptionalSelection = optionalIds.length > 0;
+  const rawPick = Math.floor(Number(pkg?.optional_pick_count) || 0);
+  const pickCount = hasOptionalSelection
+    ? Math.min(optionalIds.length, Math.max(1, rawPick > 0 ? rawPick : optionalIds.length))
+    : 0;
+
+  return {
+    fixedIds,
+    optionalIds,
+    pickCount,
+    hasOptionalSelection,
+    effectiveProductCount: fixedIds.length + pickCount,
+  };
+}
+
+/**
+ * Tính giá gốc tham chiếu cao nhất (Cố định + K cuốn tự chọn có giá lẻ cao nhất)
+ * dùng cho thẻ gói Combo & validate giá ưu đãi trong Admin CMS.
+ */
+export function getComboMaxReferenceOriginalPrice(
+  pkg: ComboPackageItem,
+  formatCode: UiFormatCode,
+  allProducts: Product[]
+): {
+  maxOriginalPrice: number;
+  minOriginalPrice: number;
+  hasPriceVariance: boolean;
+  hasMissingFormat: boolean;
+} {
+  const { fixedIds, optionalIds, pickCount } = getComboSelectionConfig(pkg);
+
+  const resolvePrice = (key: string): number => {
+    const prod = allProducts.find((p) => matchesProductKey(p, key));
+    return prod ? getProductRetailPrice(prod, formatCode) : 0;
+  };
+
+  const fixedPrices = fixedIds.map(resolvePrice);
+  const optionalPrices = optionalIds.map(resolvePrice);
+
+  const hasMissingFormat =
+    (fixedPrices.length > 0 || optionalPrices.length > 0) &&
+    (fixedPrices.some((pr) => pr <= 0) || optionalPrices.some((pr) => pr <= 0));
+
+  const fixedSum = fixedPrices.reduce((sum, pr) => sum + pr, 0);
+  const optDesc = [...optionalPrices].sort((a, b) => b - a);
+  const optAsc = [...optionalPrices].sort((a, b) => a - b);
+
+  const maxOptionalSum = optDesc.slice(0, pickCount).reduce((sum, pr) => sum + pr, 0);
+  const minOptionalSum = optAsc.slice(0, pickCount).reduce((sum, pr) => sum + pr, 0);
+
+  return {
+    maxOriginalPrice: fixedSum + maxOptionalSum,
+    minOriginalPrice: fixedSum + minOptionalSum,
+    hasPriceVariance: pickCount > 0 && maxOptionalSum !== minOptionalSum,
+    hasMissingFormat,
+  };
+}
+
 /**
  * Tra cứu giá bán lẻ của một sản phẩm theo định dạng cụ thể
  */
@@ -370,11 +448,11 @@ export function getProductRetailPrice(product: Product, formatCode: UiFormatCode
 }
 
 /**
- * Thuật toán tự động ghép Gói Combo Lớn Nhất & Tối Ưu Nhất cho giỏ hàng
+ * Thuật toán tự động ghép Gói Combo Tối Ưu Nhất cho giỏ hàng (hỗ trợ cả gói cố định và gói tự chọn K trong N)
  * Ưu tiên:
- * 1. Gói có số lượng sản phẩm lớn nhất (pkg.product_ids.length lớn nhất)
- * 2. Khớp được nhiều sản phẩm trong giỏ nhất
- * 3. Tổng số tiền thanh toán thấp nhất (tiết kiệm nhất cho khách hàng)
+ * 1. Tổng số tiền thanh toán thấp nhất (tiết kiệm nhất cho khách hàng)
+ * 2. Số lượng sản phẩm của combo lớn nhất
+ * 3. Khớp được nhiều sản phẩm trong giỏ nhất
  */
 export function evaluateBestComboForCart(params: {
   selectedCartItems: CartItem[];
@@ -383,6 +461,7 @@ export function evaluateBestComboForCart(params: {
   comboRules?: ComboRule[];
   allProducts: Product[];
   userLibrary: UserLibraryItem[];
+  keptOwnedOptionalByCombo?: Record<string, string[]>;
 }): ComboCartEvaluation {
   const {
     selectedCartItems,
@@ -391,6 +470,7 @@ export function evaluateBestComboForCart(params: {
     comboRules = [],
     allProducts,
     userLibrary,
+    keptOwnedOptionalByCombo = {},
   } = params;
 
   if (selectedCartItems.length === 0) {
@@ -506,35 +586,32 @@ export function evaluateBestComboForCart(params: {
       pkg.product_ids.some((pid) => matchesProductKey(p, pid))
     );
 
+    const selectionCfg = getComboSelectionConfig(pkg);
+    const { fixedIds, optionalIds, pickCount } = selectionCfg;
+    const refOrigPrice = getComboMaxReferenceOriginalPrice(pkg, activeFormat, allProducts).maxOriginalPrice;
+
     let comboPrice = 0;
     if (formatPricing && typeof formatPricing.combo_price === 'number' && formatPricing.combo_price > 0) {
       comboPrice = formatPricing.combo_price;
     } else {
-      // Tương thích ngược: nếu gói cũ dùng format_badge
       const badgeFormat = (pkg.format_badge || '').toLowerCase().includes('pdf') ? 'PDF' : 'Word';
       if (badgeFormat === activeFormat) {
-        // Dự phòng tính từ discount_badge nếu chưa có format_pricings
         const match = (pkg.discount_badge || '').match(/(\d+)\s*%/);
         const discountPct = match ? parseInt(match[1], 10) : 0;
-        const sumOrig = pkgProds.reduce((sum, p) => sum + getProductRetailPrice(p, activeFormat), 0);
-        comboPrice = discountPct > 0 ? Math.round((sumOrig * (100 - discountPct)) / 100) : sumOrig;
+        comboPrice = discountPct > 0 ? Math.round((refOrigPrice * (100 - discountPct)) / 100) : refOrigPrice;
       }
     }
 
     if (comboPrice <= 0) continue;
 
-    // Kiểm tra xem tất cả các sản phẩm của pkg có được thỏa mãn không:
-    // Mỗi sản phẩm trong pkg.product_ids:
-    // - Phải đang nằm trong giỏ hàng (cartProductKeys), HOẶC
-    // - Đã sở hữu trong Tủ sách (cùng định dạng activeFormat)
-    const pkgProductIds = pkg.product_ids;
     let allAccountedFor = true;
     const cartProductIds: string[] = [];
     const ownedProductIds: string[] = [];
     const ownedProductTitles: string[] = [];
     let ownedOffsetAmount = 0;
 
-    for (const prodKey of pkgProductIds) {
+    // 1. Nhóm sản phẩm CỐ ĐỊNH
+    for (const prodKey of fixedIds) {
       const cleanKey = String(prodKey || '').toLowerCase().trim();
       const dbProd = allProducts.find((p) => matchesProductKey(p, cleanKey));
       const resolved = resolveProductKeys(prodKey);
@@ -548,7 +625,6 @@ export function evaluateBestComboForCart(params: {
 
       if (inCart) {
         cartProductIds.push(prodKey);
-        // Nếu mua bản Word và khách đã có bản PDF trước đó -> Khấu trừ tiền PDF đã mua
         if (activeFormat === 'Word' && isOwnedPdfForWordUpgrade(prodKey)) {
           const paidPdf = getPaidAmountForOwnedItem(prodKey, 'PDF', pdfRetailPrice);
           ownedOffsetAmount += Math.min(paidPdf, retailPrice);
@@ -556,23 +632,113 @@ export function evaluateBestComboForCart(params: {
           ownedProductTitles.push(`${title} (bản PDF)`);
         }
       } else if (isOwnedSameFormat(prodKey)) {
-        // Đã sở hữu cùng định dạng -> Khấu trừ số tiền cuốn này vào giá combo
         const paidSame = getPaidAmountForOwnedItem(prodKey, activeFormat, retailPrice);
         ownedOffsetAmount += Math.min(paidSame, retailPrice);
         ownedProductIds.push(prodKey);
         ownedProductTitles.push(title);
       } else {
-        // Sản phẩm này chưa có trong giỏ và cũng chưa sở hữu -> Không khớp trọn gói combo này
         allAccountedFor = false;
         break;
       }
     }
 
-    // Điều kiện: Phải thỏa mãn toàn bộ sản phẩm của gói VÀ phải có ít nhất 1 sản phẩm của gói đang nằm trong giỏ
-    if (!allAccountedFor || cartProductIds.length === 0) continue;
+    if (!allAccountedFor) continue;
 
-    // Tính tổng giá gốc của toàn bộ sản phẩm trong combo
-    const totalOriginalPrice = pkgProds.reduce(
+    // 2. Nhóm sản phẩm TỰ CHỌN (không tự động kéo cuốn đã sở hữu nếu khách không chủ động giữ qua Modal)
+    const chosenOptionalIds: string[] = [];
+    if (optionalIds.length > 0 && pickCount > 0) {
+      const explicitKeptList = keptOwnedOptionalByCombo?.[pkg.id] || [];
+      const explicitKeptSet = new Set(
+        explicitKeptList.flatMap((key) => {
+          const clean = String(key || '').toLowerCase().trim();
+          const r = resolveProductKeys(clean);
+          return [clean, r.id, r.slug].filter(Boolean);
+        })
+      );
+
+      interface OptionalCandidate {
+        prodKey: string;
+        orderIdx: number;
+        retailPrice: number;
+        pdfRetailPrice: number;
+        paidSame: number;
+        title: string;
+      }
+
+      const optInCart: OptionalCandidate[] = [];
+      const optKeptOwned: OptionalCandidate[] = [];
+
+      optionalIds.forEach((prodKey, orderIdx) => {
+        const cleanKey = String(prodKey || '').toLowerCase().trim();
+        const dbProd = allProducts.find((p) => matchesProductKey(p, cleanKey));
+        const resolved = resolveProductKeys(prodKey);
+        const inCart =
+          cartProductKeys.has(cleanKey) ||
+          cartProductKeys.has(resolved.id) ||
+          cartProductKeys.has(resolved.slug);
+        const retailPrice = dbProd ? getProductRetailPrice(dbProd, activeFormat) : 0;
+        const pdfRetailPrice = dbProd ? getProductRetailPrice(dbProd, 'PDF') : 0;
+        const paidSame = isOwnedSameFormat(prodKey)
+          ? getPaidAmountForOwnedItem(prodKey, activeFormat, retailPrice)
+          : 0;
+        const title = dbProd?.title || prodKey;
+
+        if (inCart) {
+          optInCart.push({ prodKey, orderIdx, retailPrice, pdfRetailPrice, paidSame, title });
+        } else if (
+          isOwnedSameFormat(prodKey) &&
+          (explicitKeptSet.has(cleanKey) ||
+            explicitKeptSet.has(resolved.id) ||
+            explicitKeptSet.has(resolved.slug))
+        ) {
+          optKeptOwned.push({ prodKey, orderIdx, retailPrice, pdfRetailPrice, paidSame, title });
+        }
+      });
+
+      if (optInCart.length + optKeptOwned.length < pickCount) {
+        continue;
+      }
+
+      optInCart.sort((a, b) => {
+        if (b.retailPrice !== a.retailPrice) return b.retailPrice - a.retailPrice;
+        return a.orderIdx - b.orderIdx;
+      });
+      const fromCart = optInCart.slice(0, pickCount);
+      const remainingSlots = pickCount - fromCart.length;
+
+      optKeptOwned.sort((a, b) => {
+        if (b.paidSame !== a.paidSame) return b.paidSame - a.paidSame;
+        return a.orderIdx - b.orderIdx;
+      });
+      const fromKeptOwned = optKeptOwned.slice(0, remainingSlots);
+
+      for (const item of fromCart) {
+        chosenOptionalIds.push(item.prodKey);
+        cartProductIds.push(item.prodKey);
+        if (activeFormat === 'Word' && isOwnedPdfForWordUpgrade(item.prodKey)) {
+          const paidPdf = getPaidAmountForOwnedItem(item.prodKey, 'PDF', item.pdfRetailPrice);
+          ownedOffsetAmount += Math.min(paidPdf, item.retailPrice);
+          ownedProductIds.push(item.prodKey);
+          ownedProductTitles.push(`${item.title} (bản PDF)`);
+        }
+      }
+
+      for (const item of fromKeptOwned) {
+        chosenOptionalIds.push(item.prodKey);
+        ownedOffsetAmount += Math.min(item.paidSame, item.retailPrice);
+        ownedProductIds.push(item.prodKey);
+        ownedProductTitles.push(item.title);
+      }
+    }
+
+    const activeComboProductIds = [...fixedIds, ...chosenOptionalIds];
+    if (cartProductIds.length === 0) continue;
+
+    const activeComboProds = allProducts.filter((p) =>
+      activeComboProductIds.some((pid) => matchesProductKey(p, pid))
+    );
+
+    const totalOriginalPrice = activeComboProds.reduce(
       (sum, p) => sum + getProductRetailPrice(p, activeFormat),
       0
     );
@@ -580,11 +746,10 @@ export function evaluateBestComboForCart(params: {
     const discountPercent =
       totalOriginalPrice > 0 ? Math.round((comboDiscountAmount / totalOriginalPrice) * 100) : 0;
 
-    // Tính tổng giá bán lẻ sau khấu trừ nâng cấp PDF->Word của các tài liệu trong gói mà khách chưa sở hữu cùng định dạng
-    const missingProds = pkgProds.filter((p) => {
+    const missingProds = activeComboProds.filter((p) => {
       const cleanId = String(p.id || '').toLowerCase().trim();
       const cleanSlug = String(p.slug || '').toLowerCase().trim();
-      return !pkgProductIds.some((oid) => {
+      return !activeComboProductIds.some((oid) => {
         const { id, slug } = resolveProductKeys(oid);
         return isOwnedSameFormat(oid) && (slug === cleanSlug || id === cleanId);
       });
@@ -610,12 +775,8 @@ export function evaluateBestComboForCart(params: {
       missingPreComboSum += Math.max(0, retailPrice - itemUpgradeOffset) * qty;
     }
 
-    // Mức thanh toán ưu đãi combo sau khi khấu trừ tiền tài liệu đã mua
     const discountedComboPayable = comboPrice - ownedOffsetAmount;
 
-    // Khách hàng luôn được hưởng mức giá tối ưu nhất:
-    // - Nếu combo sau khấu trừ > 0: lấy mức tối ưu giữa (tổng giá sau nâng cấp các cuốn còn thiếu) và (combo sau khấu trừ)
-    // - Nếu combo sau khấu trừ <= 0: khách chỉ cần thanh toán theo tổng giá sau nâng cấp các cuốn còn thiếu
     let comboPayable = 0;
     if (missingProds.length > 0) {
       if (discountedComboPayable > 0) {
@@ -627,8 +788,7 @@ export function evaluateBestComboForCart(params: {
       comboPayable = discountedComboPayable > 0 ? discountedComboPayable : 0;
     }
 
-    // Tính toán các sản phẩm còn dư nằm ngoài combo (tính giá lẻ bình thường hoặc giá nâng cấp lẻ)
-    const comboKeySet = buildComboKeySet(pkgProductIds);
+    const comboKeySet = buildComboKeySet(activeComboProductIds);
     const extraItems: ExtraCartItemCalculation[] = [];
     let comboItemsPreComboSum = 0;
     let extraItemsPayable = 0;
@@ -670,7 +830,7 @@ export function evaluateBestComboForCart(params: {
       totalOriginalPrice,
       comboDiscountAmount,
       discountPercent,
-      matchedProductIds: pkgProductIds,
+      matchedProductIds: activeComboProductIds,
       cartProductIds,
       ownedProductIds,
       ownedOffsetAmount,
@@ -802,13 +962,13 @@ export function evaluateBestComboForCart(params: {
   // 2. Số lượng sản phẩm trong giỏ được ghép vào combo nhiều nhất (cartProductIds.length giảm dần)
   // 3. Tổng số tiền thanh toán thấp nhất (totalPayable tăng dần)
   candidateCombos.sort((a, b) => {
-    if (b.pkg.product_ids.length !== a.pkg.product_ids.length) {
-      return b.pkg.product_ids.length - a.pkg.product_ids.length;
+    if (a.totalPayable !== b.totalPayable) {
+      return a.totalPayable - b.totalPayable;
     }
-    if (b.cartProductIds.length !== a.cartProductIds.length) {
-      return b.cartProductIds.length - a.cartProductIds.length;
+    if (b.matchedProductIds.length !== a.matchedProductIds.length) {
+      return b.matchedProductIds.length - a.matchedProductIds.length;
     }
-    return a.totalPayable - b.totalPayable;
+    return b.cartProductIds.length - a.cartProductIds.length;
   });
 
   const best = candidateCombos[0];
