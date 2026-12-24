@@ -1,4 +1,5 @@
 import { buildProductUrl } from '../utils/urlHelper';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../api/client';
 import { ReorderableProductSelector } from './ReorderableProductSelector';
@@ -993,6 +994,24 @@ const SectionGroupsBlockEditor: React.FC<{
                               className="w-full border border-gray-300 rounded px-2.5 py-1 bg-white font-mono text-[11px] focus:border-[#e60049]"
                             />
                           </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-gray-700 mb-0.5">
+                              Alt ảnh chuẩn SEO / AI (để trống để tự động sinh)
+                            </label>
+                            <input
+                              type="text"
+                              value={it.image_alt || ''}
+                              onChange={(e) => updateBook(sIdx, iIdx, { image_alt: e.target.value })}
+                              placeholder={buildProductImageAlt({
+                                title: it.display_title || matchedProd?.title,
+                                tagText: it.tag_text || matchedProd?.cover_tag,
+                                categoryName: matchedProd?.category_name,
+                                sectionTitle: sec.title,
+                              })}
+                              className="w-full border border-gray-300 rounded px-2.5 py-1 bg-white text-[11px] focus:border-[#e60049]"
+                            />
+                          </div>
                         </div>
 
                         {/* Cột 2: Bộ tải ảnh bìa 3D Cloudflare R2 */}
@@ -1030,6 +1049,147 @@ const SectionGroupsBlockEditor: React.FC<{
           </div>
         );
       })}
+    </div>
+  );
+};
+
+// =========================================================================
+// CategorySectionBlockEditor: Trình soạn thảo Lưới Tài Liệu (category_section / combo_sections)
+// =========================================================================
+const CategorySectionBlockEditor: React.FC<{
+  secCfg: CategorySectionBlockConfig;
+  rawCfg: any;
+  allProducts: Product[];
+  onUpdateConfig: (partial: any) => void;
+}> = ({ secCfg, rawCfg, allProducts, onUpdateConfig }) => {
+  const [isAltOpen, setIsAltOpen] = useState(false);
+
+  const existingItems: any[] = Array.isArray(secCfg.items) ? secCfg.items : [];
+  const currentSelectedIds: string[] = Array.isArray(secCfg.items)
+    ? secCfg.items.map((it: any) => it.product_id || it.id?.replace(/^card_/, '') || it.id)
+    : rawCfg?.groups?.[0]?.product_ids || [];
+
+  const handleReorderChange = (newOrderedIds: string[]) => {
+    const newItems = newOrderedIds.map((id) => {
+      const found = allProducts.find((p) => p.id === id || p.slug === id);
+      const prevItem = existingItems.find((it: any) => {
+        const itProdId = it.product_id || it.id?.replace(/^card_/, '') || it.id;
+        return itProdId === id;
+      });
+
+      const baseTitle = prevItem?.display_title || prevItem?.title || found?.title || 'Tài liệu';
+      return {
+        ...(prevItem || {}),
+        id: prevItem?.id || `card_${id}`,
+        product_id: id,
+        title: baseTitle,
+        display_title: baseTitle,
+        image_url: prevItem?.image_url || found?.thumbnail_url || '',
+        image_alt: prevItem?.image_alt || '',
+        badge_tag: prevItem?.badge_tag || found?.cover_tag || 'MỚI',
+        badge_text: prevItem?.badge_text ?? found?.badge_text ?? '',
+        tag_text: prevItem?.tag_text ?? found?.cover_tag ?? '',
+        button_text: prevItem?.button_text || 'Đọc thử',
+        image_mode: prevItem?.image_mode || 'standalone',
+        target_url:
+          prevItem?.target_url ||
+          (found ? buildProductUrl(found.category_slug, found.slug) : '#'),
+        is_active: prevItem?.is_active !== false,
+      };
+    });
+    onUpdateConfig({ items: newItems, product_ids: newOrderedIds });
+  };
+
+  const handleUpdateItemAlt = (idx: number, altValue: string) => {
+    const nextItems = existingItems.map((item, i) =>
+      i === idx ? { ...item, image_alt: altValue } : item
+    );
+    onUpdateConfig({ items: nextItems });
+  };
+
+  const customAltCount = existingItems.filter((it) => Boolean(it?.image_alt?.trim())).length;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <label className="block font-bold text-gray-700 mb-1">Tiêu đề nhóm tài liệu</label>
+        <input
+          type="text"
+          value={secCfg.title || rawCfg?.group_header || ''}
+          onChange={(e) => onUpdateConfig({ title: e.target.value, group_header: e.target.value })}
+          className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
+          placeholder="3 Bộ Đề Mới Xuất Bản / Tài Liệu Bổ Trợ"
+        />
+      </div>
+
+      <ReorderableProductSelector
+        label="Chọn & Sắp xếp thứ tự tài liệu trong nhóm (Lưới 3 cột chuẩn)"
+        selectedIds={currentSelectedIds}
+        allProducts={allProducts}
+        onChange={handleReorderChange}
+        helpText="Thứ tự từ trên xuống dưới tương ứng từ trái qua phải ngoài trang web. Dùng [▲] [▼] hoặc gõ số để đảo thứ tự."
+      />
+
+      {existingItems.length > 0 && (
+        <div className="border-t border-gray-200 pt-3">
+          <button
+            type="button"
+            onClick={() => setIsAltOpen((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 text-left py-1.5 cursor-pointer"
+            aria-expanded={isAltOpen}
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-[11px] font-extrabold text-[#e60049] uppercase">
+                [ALT ẢNH SEO / AI] - Tùy chỉnh mô tả ảnh cho công cụ tìm kiếm &amp; AI (tùy chọn)
+              </span>
+              <span className="text-[10px] font-bold bg-pink-50 text-[#e60049] px-1.5 py-0.5 rounded-xs">
+                {customAltCount}/{existingItems.length} tùy chỉnh
+              </span>
+            </div>
+            <svg
+              className={`w-4 h-4 text-gray-500 shrink-0 transition-transform duration-200 ${
+                isAltOpen ? 'rotate-180' : ''
+              }`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          {isAltOpen && (
+            <div className="mt-2 space-y-2.5">
+              {existingItems.map((it: any, idx: number) => {
+                const prodId = it.product_id || it.id?.replace(/^card_/, '') || it.id;
+                const matchedProd = allProducts.find((p) => p.id === prodId || p.slug === prodId);
+                const itemTitle = (it.display_title || it.title || matchedProd?.title || 'Tài liệu').trim();
+                const autoAlt = buildProductImageAlt({
+                  title: itemTitle,
+                  tagText: it.tag_text || matchedProd?.cover_tag,
+                  categoryName: matchedProd?.category_name,
+                  sectionTitle: secCfg.title,
+                });
+
+                return (
+                  <div key={it.id || idx} className="space-y-1">
+                    <label className="block text-[11px] font-semibold text-gray-700 truncate">
+                      {idx + 1}. {itemTitle}
+                    </label>
+                    <input
+                      type="text"
+                      value={it.image_alt || ''}
+                      onChange={(e) => handleUpdateItemAlt(idx, e.target.value)}
+                      placeholder={autoAlt}
+                      className="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-[11px] focus:border-[#e60049]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -2146,45 +2306,13 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
   // 7. LƯỚI TÀI LIỆU (category_section / combo_sections)
   // ==========================================
   if (block.type === 'category_section' || block.type === 'combo_sections') {
-    const secCfg = cfg as CategorySectionBlockConfig;
-    const currentSelectedIds: string[] = Array.isArray(secCfg.items)
-      ? secCfg.items.map((it: any) => it.product_id || it.id?.replace(/^card_/, '') || it.id)
-      : (cfg as any).groups?.[0]?.product_ids || [];
-
     return (
-      <div className="space-y-4">
-        <div>
-          <label className="block font-bold text-gray-700 mb-1">Tiêu đề nhóm tài liệu</label>
-          <input
-            type="text"
-            value={secCfg.title || (cfg as any).group_header || ''}
-            onChange={(e) => onUpdateConfig({ title: e.target.value, group_header: e.target.value })}
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049]"
-            placeholder="3 Bộ Đề Mới Xuất Bản / Tài Liệu Bổ Trợ"
-          />
-        </div>
-
-        <ReorderableProductSelector
-          label="Chọn & Sắp xếp thứ tự tài liệu trong nhóm (Lưới 3 cột chuẩn)"
-          selectedIds={currentSelectedIds}
-          allProducts={allProducts}
-          onChange={(newOrderedIds) => {
-            const newItems = newOrderedIds.map((id) => {
-              const found = allProducts.find((p) => p.id === id || p.slug === id);
-              return {
-                id: `card_${id}`,
-                product_id: id,
-                title: found?.title || 'Tài liệu',
-                image_url: found?.thumbnail_url || '',
-                badge_tag: found?.cover_tag || 'MỚI',
-                target_url: found ? buildProductUrl(found.category_slug, found.slug) : '#',
-              };
-            });
-            onUpdateConfig({ items: newItems, product_ids: newOrderedIds });
-          }}
-          helpText="Thứ tự từ trên xuống dưới tương ứng từ trái qua phải ngoài trang web. Dùng [▲] [▼] hoặc gõ số để đảo thứ tự."
-        />
-      </div>
+      <CategorySectionBlockEditor
+        secCfg={cfg as CategorySectionBlockConfig}
+        rawCfg={cfg}
+        allProducts={allProducts}
+        onUpdateConfig={onUpdateConfig}
+      />
     );
   }
 

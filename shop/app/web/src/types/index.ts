@@ -131,6 +131,7 @@ export interface HomepageSectionItem {
   id: string;
   display_title: string;
   image_url: string;
+  image_alt?: string;
   target_url: string;
   badge_text?: string;
   tag_text?: string;
@@ -368,6 +369,7 @@ export interface CategorySectionCardItem {
   id: string;
   display_title: string;
   image_url: string;
+  image_alt?: string;
   image_mode?: 'standalone' | 'card_box';
   badge_text?: string;
   tag_text?: string;
@@ -388,6 +390,7 @@ export interface CategorySectionBlockConfig {
 export interface CategoryBannerBlockConfig {
   header_label?: string;
   image_url: string;
+  alt_text?: string;
   link_url?: string;
   is_active?: boolean;
 }
@@ -550,6 +553,7 @@ export interface RelatedProductCustomCard {
   id: string;
   display_title: string;
   image_url: string;
+  image_alt?: string;
   badge_text?: string;
   tag_text?: string;
   button_text?: string;
@@ -629,6 +633,8 @@ export interface ComboPackageItem {
   thumbnail_url?: string;
   format_pricings?: ComboFormatPricing[];
   custom_cover_urls?: string[];
+  cover_items_per_row?: number;
+  cover_max_items?: number;
   action_type: 'open_checkout' | 'add_to_cart';
 }
 
