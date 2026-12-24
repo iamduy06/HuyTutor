@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import {
   CategoryBannerBlockConfig,
   CategoryBlockItem,
@@ -555,13 +556,14 @@ export const AdminCategoryCms: React.FC = () => {
 
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-gray-700 mb-1">Thứ tự hiển thị</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={editingCategory.sort_order ?? 1}
-                onChange={(e) =>
+                fallbackValue={1}
+                onValueChange={(val) =>
                   setEditingCategory((prev) => ({
                     ...prev,
-                    sort_order: Number(e.target.value) || 1,
+                    sort_order: val,
                   }))
                 }
                 className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs font-bold"

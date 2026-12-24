@@ -3,6 +3,7 @@ import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { R2ImageUploader } from './R2ImageUploader';
 import { RichTextBlockInput } from './RichTextBlockInput';
+import { NumericInput } from './NumericInput';
 import { ComboCoverGrid, computeComboCoverGrid } from './ComboCoverGrid';
 import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
@@ -985,17 +986,14 @@ export const EditComboPackagesConfig: React.FC<{
                         <label className="block text-[11px] font-bold text-gray-700 mb-1">
                           Số ảnh theo chiều ngang
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={2}
                           max={8}
                           value={pkg.cover_items_per_row ?? 5}
-                          onChange={(e) => {
-                            const raw = parseInt(e.target.value, 10);
-                            if (Number.isNaN(raw)) return;
-                            const clamped = Math.min(8, Math.max(2, raw));
-                            handleUpdatePackage(idx, { cover_items_per_row: clamped });
-                          }}
+                          fallbackValue={5}
+                          onValueChange={(val) =>
+                            handleUpdatePackage(idx, { cover_items_per_row: val })
+                          }
                           className="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-xs font-semibold focus:border-[#e60049] outline-none"
                         />
                         <span className="text-[10px] text-gray-400 mt-0.5 block">
@@ -1007,17 +1005,14 @@ export const EditComboPackagesConfig: React.FC<{
                         <label className="block text-[11px] font-bold text-gray-700 mb-1">
                           Hiển thị tối đa (0 = tất cả)
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={50}
                           value={pkg.cover_max_items ?? 0}
-                          onChange={(e) => {
-                            const raw = parseInt(e.target.value, 10);
-                            if (Number.isNaN(raw)) return;
-                            const clamped = Math.min(50, Math.max(0, raw));
-                            handleUpdatePackage(idx, { cover_max_items: clamped });
-                          }}
+                          fallbackValue={0}
+                          onValueChange={(val) =>
+                            handleUpdatePackage(idx, { cover_max_items: val })
+                          }
                           className="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-xs font-semibold focus:border-[#e60049] outline-none"
                         />
                         <span className="text-[10px] text-gray-400 mt-0.5 block">

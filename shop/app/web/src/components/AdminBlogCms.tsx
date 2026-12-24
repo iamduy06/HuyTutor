@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import {
   BlogCategoryItem,
   BlogPostPayload,
@@ -550,11 +551,11 @@ export const AdminBlogCms: React.FC = () => {
 
               <div className="md:col-span-1">
                 <label className="block font-bold text-gray-700 mb-1">Thứ tự</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={catForm.sort_order}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({ ...prev, sort_order: Number(e.target.value) || 0 }))
+                  fallbackValue={0}
+                  onValueChange={(val) =>
+                    setCatForm((prev) => ({ ...prev, sort_order: val }))
                   }
                   className="w-full border border-gray-300 rounded-sm px-2 py-1.5 bg-white outline-none focus:border-[#e60049]"
                 />

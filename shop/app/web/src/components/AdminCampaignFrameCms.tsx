@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import {
   CampaignFrameConfig,
   CampaignFramePreset,
@@ -1382,22 +1383,22 @@ export const AdminCampaignFrameCms: React.FC = () => {
                     Nhập Tỉ lệ Tự Do (W : H):
                   </label>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
+                    <NumericInput
+                      min={1}
+                      max={100}
                       value={testCustomW}
-                      onChange={(e) => setTestCustomW(Number(e.target.value) || 1)}
+                      fallbackValue={1}
+                      onValueChange={setTestCustomW}
                       className="w-20 text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded text-center font-bold"
                       placeholder="W"
                     />
                     <span className="font-bold text-gray-500">:</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
+                    <NumericInput
+                      min={1}
+                      max={100}
                       value={testCustomH}
-                      onChange={(e) => setTestCustomH(Number(e.target.value) || 1)}
+                      fallbackValue={1}
+                      onValueChange={setTestCustomH}
                       className="w-20 text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded text-center font-bold"
                       placeholder="H"
                     />

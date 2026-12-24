@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { CustomPageRenderer } from '../pages/UtilityPages';
 import { R2ImageUploader } from './R2ImageUploader';
+import { NumericInput } from './NumericInput';
 import { CustomHtmlBlockEditor } from './CustomHtmlBlockEditor';
 import { RichTextBlockInput } from './RichTextBlockInput';
 import { getClientErrorMessage } from '../utils/errorHandler';
@@ -1560,16 +1561,15 @@ export const AdminUtilityPagesCms: React.FC = () => {
                 <label className="block text-[11px] font-bold text-gray-700 mb-1">
                   Thứ tự hiển thị
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   value={activeDraft.sort_order ?? 0}
-                  onChange={(e) => {
-                    const num = Number(e.target.value);
+                  fallbackValue={0}
+                  onValueChange={(val) =>
                     updateCurrentDraft((prev) => ({
                       ...prev,
-                      sort_order: Number.isFinite(num) ? Math.round(num) : 0,
-                    }));
-                  }}
+                      sort_order: val,
+                    }))
+                  }
                   className="w-full text-xs border border-gray-300 rounded-sm px-3 py-1.5 bg-white outline-none focus:border-[#e60049]"
                 />
               </div>

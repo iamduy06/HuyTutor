@@ -57,6 +57,7 @@ import { R2ImageUploader } from './R2ImageUploader';
 import { R2MultiImageUploader } from './R2MultiImageUploader';
 import { CustomHtmlBlockEditor } from './CustomHtmlBlockEditor';
 import { FormatModeSwitcher, RichTextBlockInput } from './RichTextBlockInput';
+import { NumericInput } from './NumericInput';
 
 // =========================================================================
 // CategoriesGridBlockEditor: Trình soạn thảo Lưới Danh Mục Trang Chủ
@@ -1391,16 +1392,12 @@ const BlogPreviewBlockEditor: React.FC<{
             <label className="block font-bold text-gray-700 mb-1">
               Số lượng bài hiển thị (2 - 6 bài)
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={2}
               max={6}
               value={limit}
-              onChange={(e) => {
-                const parsed = parseInt(e.target.value, 10);
-                const clamped = Number.isNaN(parsed) ? 3 : Math.min(6, Math.max(2, parsed));
-                onUpdateConfig({ limit: clamped });
-              }}
+              fallbackValue={3}
+              onValueChange={(val) => onUpdateConfig({ limit: val })}
               className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 focus:border-[#e60049] focus:outline-none bg-white"
             />
           </div>
@@ -3420,12 +3417,12 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
 
         <div>
           <label className="block font-bold text-gray-700 mb-1">Số lượng sản phẩm hiển thị tối đa</label>
-          <input
-            type="number"
+          <NumericInput
             min={1}
             max={12}
-            value={relCfg.max_items || 3}
-            onChange={(e) => onUpdateConfig({ max_items: parseInt(e.target.value) || 3 })}
+            value={relCfg.max_items ?? 3}
+            fallbackValue={3}
+            onValueChange={(val) => onUpdateConfig({ max_items: val })}
             className="w-32 border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
           />
         </div>
@@ -3559,12 +3556,12 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
           </div>
           <div className="sm:col-span-3">
             <label className="block font-bold text-gray-700 mb-1">Chiều cao khung (px)</label>
-            <input
-              type="number"
+            <NumericInput
               min={300}
               max={2000}
-              value={formCfg.iframe_height || 800}
-              onChange={(e) => onUpdateConfig({ iframe_height: parseInt(e.target.value) || 800 })}
+              value={formCfg.iframe_height ?? 800}
+              fallbackValue={800}
+              onValueChange={(val) => onUpdateConfig({ iframe_height: val })}
               className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white text-xs"
             />
           </div>
@@ -3774,12 +3771,13 @@ export const UniversalBlockItemEditor: React.FC<UniversalBlockItemEditorProps> =
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] text-gray-500 font-bold">Giá bán (VNĐ)</label>
-                    <input
-                      type="number"
+                    <NumericInput
+                      min={0}
                       value={pkg.price}
-                      onChange={(e) => {
+                      fallbackValue={0}
+                      onValueChange={(val) => {
                         const next = [...pkgs];
-                        next[idx] = { ...next[idx], price: parseInt(e.target.value) || 0 };
+                        next[idx] = { ...next[idx], price: val };
                         onUpdateConfig({ packages: next });
                       }}
                       className="w-full border border-gray-300 rounded px-2 py-1 bg-white"

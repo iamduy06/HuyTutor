@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import {
   buildInitialFlashcardBlocks,
   extractYoutubeId,
@@ -702,13 +703,14 @@ const FeaturesBlockEditor: React.FC<{
           </div>
           <div>
             <label className="text-[10px] text-gray-500 font-bold block mb-0.5">Giá gói đăng ký</label>
-            <input
-              type="number"
-              value={cta_button.package_price || 100000}
-              onChange={(e) =>
+            <NumericInput
+              min={0}
+              value={cta_button.package_price ?? 100000}
+              fallbackValue={100000}
+              onValueChange={(val) =>
                 onUpdate({
                   ...config,
-                  cta_button: { ...cta_button, package_price: Number(e.target.value) },
+                  cta_button: { ...cta_button, package_price: val },
                 })
               }
               className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none"
@@ -988,11 +990,11 @@ const PricingBlockEditor: React.FC<{
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] text-gray-500 font-bold block">Giá (VNĐ)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={0}
                     value={pkg.price}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
+                    fallbackValue={0}
+                    onValueChange={(val) => {
                       const next = [...config.packages];
                       next[idx] = {
                         ...pkg,

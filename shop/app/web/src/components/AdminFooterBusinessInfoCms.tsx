@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import {
   FooterBlockSection,
   FooterContentItem,
@@ -1081,11 +1082,11 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                         policies.map((pol, idx) => (
                           <tr key={pol.id || idx} className="hover:bg-gray-50/80 border-b border-gray-100 last:border-b-0">
                             <td className="p-2 text-center">
-                              <input
-                                type="number"
+                              <NumericInput
                                 value={pol.order_index}
-                                onChange={(e) =>
-                                  handleUpdatePolicy(idx, 'order_index', Number(e.target.value))
+                                fallbackValue={0}
+                                onValueChange={(val) =>
+                                  handleUpdatePolicy(idx, 'order_index', val)
                                 }
                                 className="w-12 border border-gray-300 rounded-sm text-center py-1 text-xs"
                               />

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { NumericInput } from './NumericInput';
 import { getClientErrorMessage, sanitizeClientRejectionReason } from '../utils/errorHandler';
 import { trackBeginCheckout, trackPurchase } from '../utils/analytics';
 import {
@@ -738,15 +739,15 @@ export const CheckoutModal: React.FC = () => {
                     <label className="block text-[11px] font-bold text-[#e60049] mb-1">
                       Số lượng tài khoản Flashcard *
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={500}
                       value={flashcardQuantity}
-                      onChange={(e) =>
+                      fallbackValue={1}
+                      onValueChange={(val) =>
                         setFlashcardQtyOverride({
                           baseSignature: baseCheckoutSignature,
-                          quantity: Math.max(1, Number(e.target.value)),
+                          quantity: val,
                         })
                       }
                       className="w-full border border-[#e60049] rounded-sm px-3 py-2 text-xs focus:outline-none"

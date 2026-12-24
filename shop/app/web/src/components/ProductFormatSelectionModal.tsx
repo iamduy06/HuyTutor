@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { CartItem, formatVnd, UiFormatCode } from '../types';
+import { NumericInput } from './NumericInput';
 
 export const ProductFormatSelectionModal: React.FC = () => {
   const { user, isItemInLibrary } = useAuth();
@@ -252,12 +253,12 @@ export const ProductFormatSelectionModal: React.FC = () => {
                     >
                       -
                     </button>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={500}
                       value={quantity}
-                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
+                      fallbackValue={1}
+                      onValueChange={setQuantity}
                       className="w-14 text-center text-xs font-bold py-1 focus:outline-none border-x border-gray-300"
                     />
                     <button
