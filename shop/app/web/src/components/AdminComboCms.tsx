@@ -20,7 +20,6 @@ import {
   ComboSectionsBlockConfig,
   Product,
   UiFormatCode,
-  UI_FORMATS,
   formatVnd,
 } from '../types';
 import {
@@ -37,6 +36,8 @@ import { UniversalBlockRenderer } from './UniversalBlockRenderer';
 import { UniversalBlockItemEditor } from './UniversalBlockItemEditor';
 import { UNIVERSAL_BLOCK_CATALOG } from './universalCatalog';
 import { ReorderableProductSelector } from './ReorderableProductSelector';
+
+const COMBO_ALLOWED_FORMATS: UiFormatCode[] = ['Word', 'PDF'];
 
 const COMBO_BLOCK_META: Record<
   ComboBlockType,
@@ -119,7 +120,9 @@ export const AdminComboCms: React.FC = () => {
           }
 
           const pricings = ensurePackageFormatPricings(pkg);
-          const enabledPricings = pricings.filter((fp) => fp.is_enabled);
+          const enabledPricings = pricings.filter(
+            (fp) => COMBO_ALLOWED_FORMATS.includes(fp.format_code) && fp.is_enabled
+          );
           if (enabledPricings.length === 0) {
             return `Vui lòng nhập giá ưu đãi cho định dạng ${pricings[0]?.format_code || 'Word'} của gói "${comboTitle}".`;
           }
@@ -731,9 +734,9 @@ export const EditComboPackagesConfig: React.FC<{
       tag_text: 'Combo',
       thumbnail_url: '',
       product_ids: [],
-      format_pricings: UI_FORMATS.map((fmt) => ({
+      format_pricings: COMBO_ALLOWED_FORMATS.map((fmt) => ({
         format_code: fmt,
-        is_enabled: fmt === 'Word' || fmt === 'PDF',
+        is_enabled: true,
         combo_price: '',
       })),
       action_type: 'add_to_cart',
@@ -1115,12 +1118,12 @@ export const EditComboPackagesConfig: React.FC<{
                   );
                 })()}
 
-                {/* BẢNG CẤU HÌNH 5 ĐỊNH DẠNG & GIÁ COMBO (Khởi tạo rỗng, tính động 100%) */}
+                {/* BẢNG CẤU HÌNH ĐỊNH DẠNG (WORD / PDF) & GIÁ COMBO (Khởi tạo rỗng, tính động 100%) */}
                 <div className="border border-pink-100 rounded-md bg-white p-3 space-y-2.5">
                   <div className="flex items-center justify-between border-b border-pink-100 pb-2">
                     <div>
                       <span className="text-xs font-black uppercase text-[#e60049] flex items-center gap-1.5">
-                        Cấu hình 5 Định dạng &amp; Giá ưu đãi Combo
+                        Cấu hình Định dạng (Word / PDF) &amp; Giá ưu đãi Combo
                       </span>
                       <p className="text-[10px] text-gray-500 mt-0.5">
                         Tích chọn định dạng áp dụng và nhập mức giá ưu đãi Combo (yêu cầu nhỏ hơn tổng giá gốc lẻ của gói).
@@ -1129,7 +1132,7 @@ export const EditComboPackagesConfig: React.FC<{
                   </div>
 
                   <div className="space-y-2">
-                    {UI_FORMATS.map((fmt) => {
+                    {COMBO_ALLOWED_FORMATS.map((fmt) => {
                       const fp = formatPricings.find((item) => item.format_code === fmt) || {
                         format_code: fmt,
                         is_enabled: false,
