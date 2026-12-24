@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose
@@ -568,16 +569,32 @@ export default function AdminSubAdminsPage() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-bold uppercase text-gray-500">Số thành viên tối đa</Label>
-                <Input type="number" min={editGroup?.user_count || 1} value={editGroup?.max_users} 
-                  onChange={e => setEditGroup(prev => prev ? {...prev, max_users: parseInt(e.target.value)} : null)} className="mt-1" />
+                <NumericInput
+                  min={editGroup?.user_count || 1}
+                  value={editGroup?.max_users}
+                  fallbackValue={editGroup?.user_count || 1}
+                  onValueChange={(val) =>
+                    setEditGroup((prev) => (prev ? { ...prev, max_users: val } : null))
+                  }
+                  className="mt-1"
+                />
                 <p className="text-[10px] text-muted-foreground mt-1">
                   Hiện có: {editGroup?.user_count} user (∑ Quota Flashcard: {(editGroup?.group_decks ?? []).reduce((sum, gd) => sum + (gd.max_users ?? 10), 0)})
                 </p>
               </div>
               <div>
                 <Label className="text-xs font-bold uppercase text-gray-500">Thiết bị / User</Label>
-                <Input type="number" min={1} value={editGroup?.max_device_per_user} 
-                  onChange={e => setEditGroup(prev => prev ? {...prev, max_device_per_user: parseInt(e.target.value)} : null)} className="mt-1" />
+                <NumericInput
+                  min={1}
+                  value={editGroup?.max_device_per_user}
+                  fallbackValue={3}
+                  onValueChange={(val) =>
+                    setEditGroup((prev) =>
+                      prev ? { ...prev, max_device_per_user: val } : null
+                    )
+                  }
+                  className="mt-1"
+                />
                 <p className="text-[10px] text-muted-foreground mt-1">Mặc định: 3</p>
               </div>
             </div>
@@ -724,11 +741,11 @@ export default function AdminSubAdminsPage() {
                                   <Label className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">
                                     Hạn ngạch (max_users)
                                   </Label>
-                                  <Input
-                                    type="number"
+                                  <NumericInput
                                     min={1}
                                     value={editDeckMaxUsers}
-                                    onChange={e => setEditDeckMaxUsers(Math.max(1, parseInt(e.target.value) || 1))}
+                                    fallbackValue={1}
+                                    onValueChange={setEditDeckMaxUsers}
                                     className="h-8 mt-1 bg-white text-sm font-semibold"
                                   />
                                 </div>
@@ -864,15 +881,12 @@ export default function AdminSubAdminsPage() {
                   <div className="grid grid-cols-2 gap-3 p-3 bg-white/80 rounded-lg border border-brand-light/50">
                     <div>
                       <Label className="text-[10px] font-bold uppercase text-gray-500">Hạn ngạch mặc định / bộ thẻ</Label>
-                      <Input
-                        type="number"
+                      <NumericInput
                         min={1}
                         placeholder="10"
                         value={groupDecksDefaultQuota}
-                        onChange={e => {
-                          const val = Math.max(1, parseInt(e.target.value) || 10);
-                          setGroupDecksDefaultQuota(val);
-                        }}
+                        fallbackValue={10}
+                        onValueChange={setGroupDecksDefaultQuota}
                         className="mt-1 bg-white h-8 text-xs font-semibold"
                       />
                     </div>
@@ -933,21 +947,20 @@ export default function AdminSubAdminsPage() {
                               <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-blue-100 pl-7">
                                 <div>
                                   <Label className="text-[10px] font-bold text-gray-500 uppercase">Hạn ngạch (slots)</Label>
-                                  <Input
-                                    type="number"
+                                  <NumericInput
                                     min={1}
                                     value={deckCfg.max_users}
-                                    onChange={e => {
-                                      const val = Math.max(1, parseInt(e.target.value) || 1);
-                                      setNewDecksConfig(prev => ({
+                                    fallbackValue={1}
+                                    onValueChange={(val) =>
+                                      setNewDecksConfig((prev) => ({
                                         ...prev,
                                         [d.id]: {
                                           ...prev[d.id],
                                           max_users: val,
                                           expired_at: prev[d.id]?.expired_at ?? groupDecksExpiry,
                                         },
-                                      }));
-                                    }}
+                                      }))
+                                    }
                                     className="h-7 bg-white text-xs mt-0.5"
                                   />
                                 </div>

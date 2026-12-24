@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -800,17 +801,19 @@ export default function AdminDecksPage() {
               {(deckForm.access_level as any).preview && (
                 <div className="animate-in fade-in slide-in-from-top-2 duration-200 pt-3 border-t border-[#f0e0e7]">
                   <Label className="text-orange-700 font-bold">preview_word_limit</Label>
-                  <Input 
-                    type="number" 
-                    min={1} 
-                    value={(deckForm.access_level as any).preview_word_limit} 
-                    onChange={e => setDeckForm({ 
-                      ...deckForm, 
-                      access_level: { 
-                        ...deckForm.access_level as any, 
-                        preview_word_limit: Math.max(1, parseInt(e.target.value) || 0) 
-                      } 
-                    })} 
+                  <NumericInput
+                    min={1}
+                    value={(deckForm.access_level as any).preview_word_limit}
+                    fallbackValue={1}
+                    onValueChange={(val) =>
+                      setDeckForm({
+                        ...deckForm,
+                        access_level: {
+                          ...(deckForm.access_level as any),
+                          preview_word_limit: val,
+                        },
+                      })
+                    }
                     className="mt-1 bg-white"
                   />
                 </div>

@@ -10,6 +10,7 @@ import {
 import { CEFR_LEVELS } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -433,7 +434,12 @@ export default function GroupDecksPage() {
             </div>
             <div>
               <Label>Thứ tự hiển thị (càng nhỏ càng hiện trước)</Label>
-              <Input type="number" value={groupForm.order_index} onChange={e => setGroupForm({ ...groupForm, order_index: parseInt(e.target.value) || 0 })} className="mt-1" />
+              <NumericInput
+                value={groupForm.order_index}
+                fallbackValue={0}
+                onValueChange={(val) => setGroupForm({ ...groupForm, order_index: val })}
+                className="mt-1"
+              />
             </div>
           </div>
           <DialogFooter>
@@ -588,17 +594,20 @@ export default function GroupDecksPage() {
               {(deckForm.access_level as any).preview && (
                 <div className="animate-in fade-in slide-in-from-top-2 duration-200 pt-3 border-t border-[#f0e0e7]">
                   <Label>preview_word_limit</Label>
-                  <Input 
-                    type="number" 
-                    value={(deckForm.access_level as any).preview_word_limit} 
-                    onChange={e => setDeckForm({ 
-                      ...deckForm, 
-                      access_level: { 
-                        ...deckForm.access_level as any, 
-                        preview_word_limit: Math.max(1, parseInt(e.target.value) || 10) 
-                      } 
-                    })} 
-                    className="mt-1 bg-white" 
+                  <NumericInput
+                    min={1}
+                    value={(deckForm.access_level as any).preview_word_limit}
+                    fallbackValue={10}
+                    onValueChange={(val) =>
+                      setDeckForm({
+                        ...deckForm,
+                        access_level: {
+                          ...(deckForm.access_level as any),
+                          preview_word_limit: val,
+                        },
+                      })
+                    }
+                    className="mt-1 bg-white"
                   />
                 </div>
               )}

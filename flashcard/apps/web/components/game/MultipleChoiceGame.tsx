@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Check, X, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { GameResult } from "@/components/game/GameResult";
 import { GameShell } from "@/components/game/GameShell";
 import { useGameStore } from "@/features/game/store";
@@ -68,10 +69,13 @@ function MultipleChoiceInner({ vocab }: { vocab: VocabItem[] }) {
         </p>
         <div className="flex items-center gap-3">
           <label className="text-sm font-semibold text-muted-foreground">Số câu hỏi:</label>
-          <input
-            type="number" min={4} max={Math.min(30, vocab.length)}
+          <NumericInput
+            unstyled
+            min={4}
+            max={Math.min(30, vocab.length)}
             value={questionCount}
-            onChange={e => setQuestionCount(Number(e.target.value))}
+            fallbackValue={Math.min(10, vocab.length)}
+            onValueChange={setQuestionCount}
             className="w-20 text-center border-2 border-[#f0e0e7] rounded-xl px-3 py-2 font-bold text-brand focus:border-brand outline-none"
           />
           <span className="text-xs text-muted-foreground">(tối đa {Math.min(30, vocab.length)})</span>
