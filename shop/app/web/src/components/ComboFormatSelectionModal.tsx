@@ -348,9 +348,9 @@ export const ComboFormatSelectionModal: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="overflow-y-auto flex-1 grid grid-cols-1 lg:grid-cols-12">
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden flex flex-col lg:flex-row">
             {/* Cột trái: Ảnh gói, tiêu đề, chọn định dạng */}
-            <div className="lg:col-span-5 p-5 space-y-4 lg:border-r lg:border-gray-200">
+            <div className="w-full lg:w-5/12 lg:shrink-0 p-5 space-y-4 lg:border-r lg:border-gray-200 lg:overflow-y-auto lg:min-h-0">
               {comboModalPackage.thumbnail_url?.trim() ? (
                 <div className="overflow-hidden rounded-md flex items-center justify-center">
                   <img
@@ -389,7 +389,7 @@ export const ComboFormatSelectionModal: React.FC = () => {
             </div>
 
             {/* Cột phải: Danh sách tài liệu cố định & tick chọn tài liệu tự chọn */}
-            <div className="lg:col-span-7 p-5 space-y-5 bg-white">
+            <div className="w-full lg:w-7/12 p-5 space-y-5 bg-white lg:overflow-y-auto lg:min-h-0">
               {/* Nhóm 1: Tài liệu cố định */}
               {fixedProducts.length > 0 && (
                 <div className="space-y-2">
