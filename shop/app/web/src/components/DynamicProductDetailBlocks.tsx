@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ProductImageFrame } from './ProductImageFrame';
+import { BookCardFrame, BookImageWithShadow } from './BookCardFrame';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
   BottomCtaBlockConfig,
   formatVnd,
@@ -275,6 +277,11 @@ export const ProductHeroBlock: React.FC<{
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
+  const heroAlt = buildProductImageAlt({
+    title: displayTitle,
+    tagText: displayCoverTag,
+    categoryName: product.category_name,
+  });
 
   const specs = Array.isArray(config.specs)
     ? config.specs.filter((sp) => (sp.label && sp.label.trim()) || (sp.val && sp.val.trim()))
@@ -299,10 +306,11 @@ export const ProductHeroBlock: React.FC<{
               )}
               <div className="flex-1 shrink-0 flex justify-center max-w-full">
                 {displayImage ? (
-                  <img
+                  <BookImageWithShadow
                     src={displayImage}
-                    alt={displayTitle}
-                    className="max-h-[240px] sm:max-h-[280px] w-auto max-w-full object-contain drop-shadow-md block"
+                    alt={heroAlt}
+                    loading="eager"
+                    imgClassName="max-h-[240px] sm:max-h-[280px] max-w-full w-auto object-contain block"
                   />
                 ) : null}
               </div>
@@ -329,7 +337,7 @@ export const ProductHeroBlock: React.FC<{
               <div className="w-full flex justify-center">
                 <ProductImageFrame
                   src={displayImage}
-                  alt={displayTitle}
+                  alt={heroAlt}
                   ratioMode={config.ratio_mode || product.image_frame_config?.ratio_mode || 'auto'}
                   presetRatio={config.preset_ratio || product.image_frame_config?.preset_ratio}
                   customRatioW={config.custom_ratio_w || product.image_frame_config?.custom_ratio_w}
@@ -1104,7 +1112,8 @@ export const BottomCtaBlock: React.FC<{
 export const RelatedProductsBlock: React.FC<{
   config?: RelatedProductsBlockConfig | null;
   autoRelatedProducts?: Product[];
-}> = ({ config, autoRelatedProducts = [] }) => {
+  categoryName?: string;
+}> = ({ config, autoRelatedProducts = [], categoryName }) => {
   if (!config || config.is_active === false) return null;
 
   let cards: RelatedProductCustomCard[] = [];
@@ -1134,47 +1143,53 @@ export const RelatedProductsBlock: React.FC<{
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-        {cards.map((item) => (
-          <div key={item.id} className="flex flex-col group">
-            {/* Hình ảnh sản phẩm (nguyên bản, bỏ khung bao trắng 3:4 rườm rà chuẩn theo category_section) */}
-            <SmartLink to={item.target_url} className="block w-full">
-              {item.image_url && item.image_url.trim() ? (
-                <img
-                  src={item.image_url}
-                  alt={item.display_title}
-                  className="w-full h-auto object-contain rounded-lg hover:scale-[1.01] transition-transform duration-200 block"
-                  loading="lazy"
-                />
-              ) : (
-                <div className="w-full aspect-[16/10] bg-gray-100 rounded-lg border border-dashed flex items-center justify-center text-gray-400 font-bold text-xs">
-                  Chưa có ảnh bìa
-                </div>
-              )}
-            </SmartLink>
-
-            {/* Nút Đọc thử màu đỏ ngay dưới hộp */}
-            <div className="pt-2">
-              <SmartLink
+        {cards.map((item) => {
+          const matchedRel = autoRelatedProducts.find(
+            (rel) =>
+              rel.id === item.id ||
+              buildProductUrl(rel.category_slug, rel.slug) === item.target_url
+          );
+          const resolvedAlt = buildProductImageAlt({
+            customAlt: item.image_alt,
+            title: item.display_title,
+            tagText: item.tag_text,
+            categoryName: matchedRel?.category_name || categoryName,
+            sectionTitle: config.title,
+          });
+          return (
+            <div key={item.id} className="flex flex-col group">
+              {/* Khung cố định chuẩn Trang chủ kèm bóng dẹt mờ phía sau */}
+              <BookCardFrame
+                src={item.image_url}
+                alt={resolvedAlt}
                 to={item.target_url}
-                className="w-full bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs py-2 rounded-xs text-center transition block shadow-2xs cursor-pointer"
-              >
-                {item.button_text?.trim() || 'Đọc thử'}
-              </SmartLink>
-            </div>
+                fallbackLabel="Chưa có ảnh bìa"
+              />
 
-            {/* Tên tài liệu in đậm căn giữa bên dưới nút Đọc thử */}
-            {item.display_title && (
-              <div className="pt-1.5 text-center">
+              {/* Nút Đọc thử màu đỏ ngay dưới hộp */}
+              <div className="pt-2">
                 <SmartLink
                   to={item.target_url}
-                  className="text-xs font-bold text-gray-900 hover:text-[#e60049] transition line-clamp-2 leading-relaxed"
+                  className="w-full bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs py-2 rounded-xs text-center transition block shadow-2xs cursor-pointer"
                 >
-                  {item.display_title}
+                  {item.button_text?.trim() || 'Đọc thử'}
                 </SmartLink>
               </div>
-            )}
-          </div>
-        ))}
+
+              {/* Tên tài liệu in đậm căn giữa bên dưới nút Đọc thử */}
+              {item.display_title && (
+                <div className="pt-1.5 text-center">
+                  <SmartLink
+                    to={item.target_url}
+                    className="text-xs font-bold text-gray-900 hover:text-[#e60049] transition line-clamp-2 leading-relaxed"
+                  >
+                    {item.display_title}
+                  </SmartLink>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -1283,47 +1298,46 @@ export const GiftCrossSellBlock: React.FC<{
   if (crossProducts.length === 0) return null;
 
   return (
-    <section className="max-w-[720px] mx-auto pt-8 border-t border-gray-100 space-y-4">
+    <section className="w-full pt-8 border-t border-gray-100 space-y-4">
       <h2 className="text-center text-xs sm:text-sm font-extrabold text-[#e60049] uppercase">
         {heading}
       </h2>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {crossProducts.map((p) => (
-          <div
-            key={p.id}
-            className="bg-white border border-gray-200 rounded-md p-3 text-center space-y-2 shadow-2xs hover:border-[#e60049] transition"
-          >
-            <div className="w-full flex items-center justify-center mb-2">
-              <ProductImageFrame
-                src={p.thumbnail_url}
-                alt={p.title}
-                ratioMode="preset"
-                presetRatio="3:4"
-                objectFit="contain"
-                rounded="xl"
-                maxWidthPx={120}
-                showBorder={true}
-                showShadow={true}
-                productId={p.id}
-                customCampaignFrameUrl={p.custom_campaign_frame_url}
-                disableCampaignFrame={p.disable_campaign_frame}
-                fallbackText="Bìa sách"
-              />
-            </div>
-
-            <div className="text-[11px] font-bold text-gray-800 line-clamp-2 min-h-[32px]">
-              {p.title}
-            </div>
-
-            <SmartLink
-              to={buildProductUrl(p.category_slug, p.slug)}
-              className="block w-full py-1.5 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-2xs"
+        {crossProducts.map((p) => {
+          const targetUrl = buildProductUrl(p.category_slug, p.slug);
+          const resolvedAlt = buildProductImageAlt({
+            title: p.title,
+            tagText: p.cover_tag,
+            categoryName: p.category_name,
+          });
+          return (
+            <div
+              key={p.id}
+              className="group bg-white border border-gray-200 rounded-md p-3 text-center space-y-2 shadow-2xs hover:border-[#e60049] transition"
             >
-              Xem chi tiết
-            </SmartLink>
-          </div>
-        ))}
+              <BookCardFrame
+                src={p.thumbnail_url}
+                alt={resolvedAlt}
+                to={targetUrl}
+                paddingClassName="p-3 sm:p-4"
+                fallbackLabel="Bìa sách"
+                className="mb-2"
+              />
+
+              <div className="text-[11px] font-bold text-gray-800 line-clamp-2 min-h-[32px]">
+                {p.title}
+              </div>
+
+              <SmartLink
+                to={targetUrl}
+                className="block w-full py-1.5 bg-[#e60049] hover:bg-[#cc0041] text-white text-[11px] font-bold rounded-xs transition shadow-2xs"
+              >
+                Xem chi tiết
+              </SmartLink>
+            </div>
+          );
+        })}
       </div>
     </section>
   );

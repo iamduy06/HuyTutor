@@ -292,7 +292,7 @@ export const IsolatedHtmlBlock: React.FC<IsolatedHtmlBlockProps> = ({
   }
 
   const containerClasses = [
-    containerMode === 'boxed' ? 'max-w-[1200px] mx-auto px-4' : 'w-full',
+    containerMode === 'boxed' ? 'max-w-[1360px] mx-auto px-4' : 'w-full',
     noPadding ? 'py-0' : containerMode === 'boxed' ? 'py-6' : 'py-6 px-4',
     className,
   ]

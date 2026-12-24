@@ -2,6 +2,8 @@ import React from 'react';
 import { SmartLink } from './SmartLink';
 import { IsolatedHtmlBlock } from './IsolatedHtmlBlock';
 import { FormattedTextRenderer } from './FormattedTextRenderer';
+import { BookCardFrame } from './BookCardFrame';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
   CategoryItem,
   HomepageBottomBannerConfig,
@@ -77,7 +79,7 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
     if (!img?.trim()) return null;
     return (
       <section className="w-full overflow-hidden">
-        <div className="max-w-[1100px] mx-auto px-4">
+        <div className="max-w-[1360px] mx-auto px-4">
           <img
             src={img}
             alt={config.title || ''}
@@ -99,7 +101,7 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
 
   return (
     <section className="pt-8 sm:pt-12 pb-6 sm:pb-8 bg-gradient-to-b from-[#fff6f8] via-[#fffbfc] to-white border-b border-pink-50/60">
-      <div className="max-w-[1100px] mx-auto px-4">
+      <div className="max-w-[1360px] mx-auto px-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
           {/* Cột Chữ (Tiêu đề, phụ đề, gạch đầu dòng) */}
           <div className={teacherImage ? (isImageLeft ? 'md:col-span-7 md:order-2 space-y-3' : 'md:col-span-7 md:order-1 space-y-3') : 'col-span-12 space-y-3'}>
@@ -157,7 +159,7 @@ export const TopBannerBlock: React.FC<{ config?: HomepageTopBannerConfig | null 
   if (config.mode === 'custom_html') {
     if (!config.custom_html?.trim()) return null;
     return (
-      <div className="max-w-[1100px] mx-auto px-4">
+      <div className="max-w-[1360px] mx-auto px-4">
         <IsolatedHtmlBlock
           htmlContent={config.custom_html}
           containerMode="full_width"
@@ -168,10 +170,10 @@ export const TopBannerBlock: React.FC<{ config?: HomepageTopBannerConfig | null 
 
   const imageUrl = config.image_url || config.custom_image_url;
 
-  // Khi có ảnh: Ảnh đứng một mình (max-w-[1100px]), KHÔNG bao giờ bị nhốt trong khung nền vàng!
+  // Khi có ảnh: Ảnh đứng một mình (max-w-[1360px]), KHÔNG bao giờ bị nhốt trong khung nền vàng!
   if (imageUrl) {
     return (
-      <section className="max-w-[1100px] mx-auto px-4 space-y-3">
+      <section className="max-w-[1360px] mx-auto px-4 space-y-3">
         {config.header_label && (
           <h2 className="text-[#e60049] font-bold text-sm sm:text-base">{config.header_label}</h2>
         )}
@@ -196,7 +198,7 @@ export const TopBannerBlock: React.FC<{ config?: HomepageTopBannerConfig | null 
   }
 
   return (
-    <section className="max-w-[1100px] mx-auto px-4 space-y-3">
+    <section className="max-w-[1360px] mx-auto px-4 space-y-3">
       {config.header_label && (
         <h2 className="text-[#e60049] font-bold text-sm sm:text-base">{config.header_label}</h2>
       )}
@@ -269,7 +271,7 @@ export const CategoriesGridBlock: React.FC<{
   if (activeItems.length === 0) return null;
 
   return (
-    <section className="max-w-[1100px] mx-auto px-4">
+    <section className="max-w-[1360px] mx-auto px-4">
       {config.title && (
         <h2 className="text-[#e60049] font-bold text-sm sm:text-base mb-4">{config.title}</h2>
       )}
@@ -293,7 +295,12 @@ export const CategoriesGridBlock: React.FC<{
               {imageUrl ? (
                 <img
                   src={imageUrl}
-                  alt={cat.label || ''}
+                  alt={buildProductImageAlt({
+                    title: cat.label,
+                    categoryName: 'Danh mục tài liệu Tiếng Anh',
+                  })}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full aspect-square object-contain rounded-2xl shadow-xs group-hover:scale-105 transition-transform duration-200 block"
                 />
               ) : (
@@ -331,7 +338,7 @@ export const SectionGroupsBlock: React.FC<{
   if (activeSections.length === 0) return null;
 
   return (
-    <div className="max-w-[1100px] mx-auto px-4 space-y-12">
+    <div className="max-w-[1360px] mx-auto px-4 space-y-12">
       {activeSections.map((sec) => {
         const activeItems = (sec.items || []).filter((it) => {
           if (it.is_active === false) return false;
@@ -364,31 +371,23 @@ export const SectionGroupsBlock: React.FC<{
                 const displayTitle = (item.display_title || matchedProd?.title || '').trim();
                 const targetUrl = item.target_url || (matchedProd ? buildProductUrl(matchedProd.category_slug, matchedProd.slug) : '#');
                 const imageUrl = (item.image_url || matchedProd?.thumbnail_url || '').trim();
+                const resolvedAlt = buildProductImageAlt({
+                  customAlt: item.image_alt,
+                  title: displayTitle,
+                  tagText: item.tag_text || matchedProd?.cover_tag,
+                  categoryName: matchedProd?.category_name,
+                  sectionTitle: sec.title,
+                });
 
                 return (
-                  <div key={item.id} className="flex flex-col">
-                    {/* Hộp trắng: Bìa sách 3D đứng một mình ở giữa hộp */}
-                    <div className="bg-white rounded-lg border border-gray-200 p-4 h-48 sm:h-52 flex items-center justify-center shadow-2xs hover:border-gray-300 transition">
-                      <SmartLink
-                        to={targetUrl}
-                        className="w-full h-full flex items-center justify-center"
-                      >
-                        {imageUrl ? (
-                          <img
-                            src={imageUrl}
-                            alt={displayTitle || ''}
-                            className="h-40 sm:h-44 w-auto object-contain mx-auto drop-shadow-md hover:scale-105 transition-transform duration-200 block"
-                          />
-                        ) : (
-                          <div className="w-24 h-36 bg-gray-50 rounded border border-dashed border-gray-300 flex flex-col items-center justify-center text-gray-400 font-bold text-xs p-2 text-center">
-                            <svg className="w-6 h-6 mb-1 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                            </svg>
-                            <span>Bìa 3D</span>
-                          </div>
-                        )}
-                      </SmartLink>
-                    </div>
+                  <div key={item.id} className="flex flex-col group">
+                    {/* Hộp trắng cố định: Bìa sách 3D căn giữa kèm bóng dẹt mờ phía sau */}
+                    <BookCardFrame
+                      src={imageUrl}
+                      alt={resolvedAlt}
+                      to={targetUrl}
+                      fallbackLabel="Bìa 3D"
+                    />
 
                     {/* Nút Đọc thử màu đỏ ngay dưới hộp */}
                     <SmartLink
@@ -428,7 +427,7 @@ export const NoticeTextBlock: React.FC<{
   if (!config.text && !config.cta_button_text) return null;
 
   return (
-    <div className="max-w-[1100px] mx-auto px-4 space-y-3 text-center py-4">
+    <div className="max-w-[1360px] mx-auto px-4 space-y-3 text-center py-4">
       {config.text && (
         <FormattedTextRenderer
           content={config.text}
@@ -462,7 +461,7 @@ export const BottomBannerBlock: React.FC<{
   if (config.mode === 'custom_html') {
     if (!config.custom_html?.trim()) return null;
     return (
-      <div className="max-w-[1100px] mx-auto px-4">
+      <div className="max-w-[1360px] mx-auto px-4">
         <IsolatedHtmlBlock
           htmlContent={config.custom_html}
           containerMode="full_width"
@@ -473,10 +472,10 @@ export const BottomBannerBlock: React.FC<{
 
   const imageUrl = config.image_url || config.custom_image_url;
 
-  // Khi có ảnh: Ảnh đứng một mình (max-w-[1100px]), KHÔNG bị bọc trong khung màu!
+  // Khi có ảnh: Ảnh đứng một mình (max-w-[1360px]), KHÔNG bị bọc trong khung màu!
   if (imageUrl) {
     return (
-      <section className="max-w-[1100px] mx-auto px-4">
+      <section className="max-w-[1360px] mx-auto px-4">
         <SmartLink
           to={config.link_url}
           className="block w-full hover:opacity-95 transition"
@@ -497,7 +496,7 @@ export const BottomBannerBlock: React.FC<{
   }
 
   return (
-    <section className="max-w-[1100px] mx-auto px-4">
+    <section className="max-w-[1360px] mx-auto px-4">
       <SmartLink
         to={config.link_url}
         className="block rounded-2xl overflow-hidden border border-sky-200 shadow-sm bg-gradient-to-r from-sky-200 via-blue-100 to-sky-200 p-6 sm:p-8 hover:opacity-95 transition"

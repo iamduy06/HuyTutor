@@ -148,7 +148,7 @@ export const FlashcardHeroBlock: React.FC<{
   }
 
   return (
-    <section className="max-w-[760px] mx-auto px-4 pt-8 pb-8 text-center">
+    <section className="max-w-[1360px] mx-auto px-4 pt-8 pb-8 text-center">
       {hasTitle && (
         <h1 className="text-xl sm:text-2xl font-extrabold text-[#e60049] mb-1">
           {config.title}
@@ -164,7 +164,7 @@ export const FlashcardHeroBlock: React.FC<{
       )}
 
       {hasMedia && (
-        <div className="aspect-video w-full max-w-[560px] mx-auto rounded-sm overflow-hidden bg-gradient-to-br from-[#3b0014] via-[#7a0028] to-[#b3003b] relative flex flex-col items-center justify-center text-white shadow-md border border-gray-200">
+        <div className="aspect-video w-full max-w-[720px] mx-auto rounded-sm overflow-hidden bg-gradient-to-br from-[#3b0014] via-[#7a0028] to-[#b3003b] relative flex flex-col items-center justify-center text-white shadow-md border border-gray-200">
           {hasYoutube && (isPlaying || !hasCoverImage) ? (
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0${isPlaying ? '&autoplay=1' : ''}`}
@@ -248,7 +248,7 @@ export const FlashcardFeaturesBlock: React.FC<{
       style={{ backgroundColor: config.bg_color || '#e60049' }}
       className="text-white py-9 px-4"
     >
-      <div className="max-w-[760px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+      <div className="max-w-[1360px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
         {hasLeftCol && (
           <div className={validFeatures.length > 0 ? 'md:col-span-6 space-y-2.5' : 'md:col-span-12 max-w-md mx-auto w-full space-y-2.5'}>
             {hasDemoImage ? (

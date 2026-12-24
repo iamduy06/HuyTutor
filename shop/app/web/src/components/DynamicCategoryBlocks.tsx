@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ProductImageFrame } from './ProductImageFrame';
+import { BookCardFrame, BookImageWithShadow } from './BookCardFrame';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
   CategoryBannerBlockConfig,
   CategoryBlockItem,
@@ -223,7 +224,8 @@ export const CategoryHeroBlock: React.FC<{
 export const CategorySectionBlock: React.FC<{
   config?: CategorySectionBlockConfig | null;
   allCategoryProducts?: Product[];
-}> = ({ config, allCategoryProducts = [] }) => {
+  categoryName?: string;
+}> = ({ config, allCategoryProducts = [], categoryName }) => {
   if (!config || config.is_active === false) return null;
 
   let cards: CategorySectionCardItem[] = [];
@@ -319,21 +321,30 @@ export const CategorySectionBlock: React.FC<{
             .split('\n')
             .map((l) => l.trim())
             .filter(Boolean);
+          const resolvedAlt = buildProductImageAlt({
+            customAlt: item.image_alt,
+            title: displayTitle,
+            tagText: item.tag_text || matchedProd?.cover_tag,
+            categoryName: categoryName || matchedProd?.category_name,
+            sectionTitle: config.title,
+          });
 
           return (
             <div key={item.id} className="flex flex-col group">
-              {/* Hình ảnh sản phẩm (nguyên bản, bỏ khung bao 3:4 rườm rà) */}
+              {/* Hình ảnh sản phẩm trong khung cố định chuẩn Trang chủ kèm bóng dẹt mờ phía sau */}
               {isCardBox && coverLines.length > 0 ? (
-                <div className="bg-white rounded-lg border border-gray-200 p-4 min-h-[160px] flex items-center justify-center gap-4 shadow-2xs hover:border-gray-300 transition relative">
+                <div className="bg-white rounded-lg border border-gray-200/60 p-4 sm:p-5 w-full aspect-[16/10] flex items-center justify-center gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-gray-300/80 transition ht-book-frame">
                   <SmartLink
                     to={targetUrl}
+                    aria-label={resolvedAlt}
                     className="h-full flex items-center justify-center shrink-0"
                   >
                     {imageUrl ? (
-                      <img
+                      <BookImageWithShadow
                         src={imageUrl}
-                        alt={displayTitle || ''}
-                        className="max-h-[135px] w-auto max-w-full object-contain drop-shadow-md hover:scale-105 transition-transform duration-200 block"
+                        alt={resolvedAlt}
+                        stageClassName="h-full"
+                        imgClassName="h-full max-h-full max-w-full w-auto object-contain block"
                       />
                     ) : (
                       <div className="w-20 h-28 bg-gray-100 rounded border border-dashed flex items-center justify-center text-gray-400 font-bold text-[11px]">
@@ -368,21 +379,13 @@ export const CategorySectionBlock: React.FC<{
                   )}
                 </div>
               ) : (
-                /* Chế độ Chuẩn (Giống 100% Ảnh 2): Hiển thị ảnh nguyên bản theo tỉ lệ tự nhiên, bỏ khung bao 3:4 */
-                <SmartLink to={targetUrl} className="block w-full">
-                  {imageUrl ? (
-                    <img
-                      src={imageUrl}
-                      alt={displayTitle || ''}
-                      className="w-full h-auto object-contain rounded-lg hover:scale-[1.01] transition-transform duration-200 block"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="w-full aspect-[16/10] bg-gray-100 rounded-lg border border-dashed flex items-center justify-center text-gray-400 font-bold text-xs">
-                      Tài liệu
-                    </div>
-                  )}
-                </SmartLink>
+                /* Khung cố định chuẩn Trang chủ: ảnh chỉ scale bên trong khung + bóng dẹt mờ phía sau */
+                <BookCardFrame
+                  src={imageUrl}
+                  alt={resolvedAlt}
+                  to={targetUrl}
+                  fallbackLabel="Tài liệu"
+                />
               )}
 
               {/* Nút Đọc thử màu đỏ ngay dưới hộp */}
@@ -433,7 +436,14 @@ export const CategoryBannerBlock: React.FC<{
       >
         <img
           src={config.image_url}
-          alt={config.header_label || 'Banner'}
+          alt={
+            config.alt_text?.trim() ||
+            (config.header_label?.trim()
+              ? `${config.header_label.trim()} | Huy Tutor`
+              : 'Banner tài liệu Tiếng Anh Huy Tutor')
+          }
+          loading="lazy"
+          decoding="async"
           className="w-full h-auto object-contain rounded-2xl block"
         />
       </SmartLink>

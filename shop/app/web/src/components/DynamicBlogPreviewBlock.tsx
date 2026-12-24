@@ -155,7 +155,7 @@ export const DynamicBlogPreviewBlock: React.FC<{
   if (loading && posts.length === 0) {
     if (!isAdminPreview) return null;
     return (
-      <section className="max-w-[1100px] mx-auto px-4 py-6">
+      <section className="max-w-[1360px] mx-auto px-4 py-6">
         <div className="border border-gray-200 bg-gray-50 rounded-sm p-5 text-center text-xs text-gray-500">
           Đang tải danh sách bài viết Blog...
         </div>
@@ -166,7 +166,7 @@ export const DynamicBlogPreviewBlock: React.FC<{
   if (posts.length === 0) {
     if (!isAdminPreview) return null;
     return (
-      <section className="max-w-[1100px] mx-auto px-4 py-4">
+      <section className="max-w-[1360px] mx-auto px-4 py-4">
         <div className="border border-dashed border-gray-300 bg-gray-50 rounded-sm p-5 text-center space-y-1">
           <div className="text-xs font-extrabold uppercase tracking-wide text-[#e60049]">
             {config?.title || 'KHỐI XEM TRƯỚC BLOG'}
@@ -233,7 +233,7 @@ export const DynamicBlogPreviewBlock: React.FC<{
   };
 
   return (
-    <section className="max-w-[1100px] mx-auto px-4 py-6">
+    <section className="max-w-[1360px] mx-auto px-4 py-6">
       {/* Header khối */}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-gray-200 pb-3 mb-5">
         <div>
