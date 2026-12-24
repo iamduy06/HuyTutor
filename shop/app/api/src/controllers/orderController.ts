@@ -338,6 +338,7 @@ export const orderController = {
         paymentMethod,
         consentOrderProcessing,
         consentMarketingEmails,
+        keptOwnedOptionalByCombo,
         items,
       } = req.body;
 
@@ -707,14 +708,47 @@ export const orderController = {
         totalPayable: number;
       }
 
+      const rawKeptOptionalMap =
+        keptOwnedOptionalByCombo &&
+        typeof keptOwnedOptionalByCombo === 'object' &&
+        !Array.isArray(keptOwnedOptionalByCombo)
+          ? (keptOwnedOptionalByCombo as Record<string, unknown>)
+          : {};
+
       const candidateCombos: CandidateCombo[] = [];
 
       for (const pkg of comboPackages) {
         const pkgProductIds: string[] = Array.isArray(pkg.product_ids) ? pkg.product_ids : [];
         if (pkgProductIds.length === 0) continue;
 
+        const rawOptIds: string[] = Array.isArray(pkg.optional_product_ids)
+          ? pkg.optional_product_ids
+          : [];
+        const optKeySet = new Set(
+          rawOptIds.map((id) => String(id || '').toLowerCase().trim()).filter(Boolean)
+        );
+        const fixedIds = pkgProductIds.filter(
+          (id) => !optKeySet.has(String(id || '').toLowerCase().trim())
+        );
+        const optionalIds = pkgProductIds.filter((id) =>
+          optKeySet.has(String(id || '').toLowerCase().trim())
+        );
+        const rawPick = Math.floor(Number(pkg.optional_pick_count) || 0);
+        const pickCount =
+          optionalIds.length > 0
+            ? Math.min(optionalIds.length, Math.max(1, rawPick > 0 ? rawPick : optionalIds.length))
+            : 0;
+
         const pricings: any[] = Array.isArray(pkg.format_pricings) ? pkg.format_pricings : [];
         const formatPricing = pricings.find((fp: any) => fp.format_code === selectedFormat && fp.is_enabled);
+
+        const getRetailPrice = (prodKey: string): number => {
+          const prod = allProducts.find((p) => matchesProductKey(p, prodKey));
+          const fmt = prod?.formats?.find(
+            (f: any) => f.format_code === selectedFormat && f.is_active && Number(f.price) > 0
+          );
+          return fmt ? Number(fmt.price || 0) : 0;
+        };
 
         let comboPrice = 0;
         if (formatPricing && typeof formatPricing.combo_price === 'number' && formatPricing.combo_price > 0) {
@@ -724,14 +758,14 @@ export const orderController = {
           if (badgeFormat === selectedFormat) {
             const match = (pkg.discount_badge || '').match(/(\d+)\s*%/);
             const discountPct = match ? parseInt(match[1], 10) : 0;
-            const pkgProds = allProducts.filter((p) =>
-              pkgProductIds.some((pid) => matchesProductKey(p, pid))
-            );
-            const sumOrig = pkgProds.reduce((sum, p) => {
-              const fmt = p.formats?.find((f: any) => f.format_code === selectedFormat && f.is_active);
-              return sum + (fmt ? Number(fmt.price || 0) : 0);
-            }, 0);
-            comboPrice = discountPct > 0 ? Math.round((sumOrig * (100 - discountPct)) / 100) : sumOrig;
+            const fixedSum = fixedIds.reduce((sum, id) => sum + getRetailPrice(id), 0);
+            const optMaxSum = optionalIds
+              .map(getRetailPrice)
+              .sort((a, b) => b - a)
+              .slice(0, pickCount)
+              .reduce((sum, pr) => sum + pr, 0);
+            const refOrig = fixedSum + optMaxSum;
+            comboPrice = discountPct > 0 ? Math.round((refOrig * (100 - discountPct)) / 100) : refOrig;
           }
         }
 
@@ -741,7 +775,8 @@ export const orderController = {
         const cartProductIds: string[] = [];
         let ownedOffsetAmount = 0;
 
-        for (const prodKey of pkgProductIds) {
+        // 1. Nhóm sản phẩm CỐ ĐỊNH
+        for (const prodKey of fixedIds) {
           const cleanKey = String(prodKey || '').toLowerCase().trim();
           const resolved = resolveProductKeys(prodKey);
           const inOrder =
@@ -769,10 +804,109 @@ export const orderController = {
           }
         }
 
-        if (!allAccountedFor || cartProductIds.length === 0) continue;
+        if (!allAccountedFor) continue;
+
+        // 2. Nhóm sản phẩm TỰ CHỌN (không tự động kéo cuốn đã sở hữu nếu khách không chủ động giữ)
+        const chosenOptionalIds: string[] = [];
+        if (optionalIds.length > 0 && pickCount > 0) {
+          const rawKeptList = Array.isArray(rawKeptOptionalMap[pkg.id])
+            ? (rawKeptOptionalMap[pkg.id] as any[]).map((x) => String(x || ''))
+            : [];
+          const explicitKeptSet = new Set(
+            rawKeptList.flatMap((key) => {
+              const clean = key.toLowerCase().trim();
+              const r = resolveProductKeys(clean);
+              return [clean, r.id, r.slug].filter(Boolean);
+            })
+          );
+
+          interface OptCandidate {
+            prodKey: string;
+            orderIdx: number;
+            retailPrice: number;
+            pdfRetailPrice: number;
+            paidSame: number;
+          }
+
+          const optInOrder: OptCandidate[] = [];
+          const optKeptOwned: OptCandidate[] = [];
+
+          for (let orderIdx = 0; orderIdx < optionalIds.length; orderIdx++) {
+            const prodKey = optionalIds[orderIdx];
+            const cleanKey = String(prodKey || '').toLowerCase().trim();
+            const resolved = resolveProductKeys(prodKey);
+            const inOrder =
+              orderProductKeys.has(cleanKey) ||
+              orderProductKeys.has(resolved.id) ||
+              orderProductKeys.has(resolved.slug);
+            const dbProd = allProducts.find((p) => matchesProductKey(p, prodKey));
+            const fmtObj = dbProd?.formats?.find((f: any) => f.format_code === selectedFormat);
+            const retailPrice = fmtObj ? Number(fmtObj.price || 0) : 0;
+            const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
+            const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
+
+            if (inOrder) {
+              optInOrder.push({ prodKey, orderIdx, retailPrice, pdfRetailPrice, paidSame: 0 });
+            } else if (
+              isOwnedSameFormat(prodKey) &&
+              (explicitKeptSet.has(cleanKey) ||
+                explicitKeptSet.has(resolved.id) ||
+                explicitKeptSet.has(resolved.slug))
+            ) {
+              const paidSame = await getHistoricalPaidAmount(
+                userId,
+                email1,
+                prodKey,
+                selectedFormat,
+                retailPrice
+              );
+              optKeptOwned.push({ prodKey, orderIdx, retailPrice, pdfRetailPrice, paidSame });
+            }
+          }
+
+          if (optInOrder.length + optKeptOwned.length < pickCount) {
+            continue;
+          }
+
+          optInOrder.sort((a, b) => {
+            if (b.retailPrice !== a.retailPrice) return b.retailPrice - a.retailPrice;
+            return a.orderIdx - b.orderIdx;
+          });
+          const fromOrder = optInOrder.slice(0, pickCount);
+          const remainingSlots = pickCount - fromOrder.length;
+
+          optKeptOwned.sort((a, b) => {
+            if (b.paidSame !== a.paidSame) return b.paidSame - a.paidSame;
+            return a.orderIdx - b.orderIdx;
+          });
+          const fromKeptOwned = optKeptOwned.slice(0, remainingSlots);
+
+          for (const item of fromOrder) {
+            chosenOptionalIds.push(item.prodKey);
+            cartProductIds.push(item.prodKey);
+            if (selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(item.prodKey)) {
+              const paidPdf = await getHistoricalPaidAmount(
+                userId,
+                email1,
+                item.prodKey,
+                'PDF',
+                item.pdfRetailPrice
+              );
+              ownedOffsetAmount += Math.min(paidPdf, item.retailPrice);
+            }
+          }
+
+          for (const item of fromKeptOwned) {
+            chosenOptionalIds.push(item.prodKey);
+            ownedOffsetAmount += Math.min(item.paidSame, item.retailPrice);
+          }
+        }
+
+        const activeComboProductIds = [...fixedIds, ...chosenOptionalIds];
+        if (cartProductIds.length === 0) continue;
 
         const pkgProds = allProducts.filter((p) =>
-          pkgProductIds.some((pid) => matchesProductKey(p, pid))
+          activeComboProductIds.some((pid) => matchesProductKey(p, pid))
         );
         const totalOriginalPrice = pkgProds.reduce((sum, p) => {
           const fmt = p.formats?.find((f: any) => f.format_code === selectedFormat && f.is_active);
@@ -785,7 +919,7 @@ export const orderController = {
         const missingProds = pkgProds.filter((p) => {
           const cleanId = String(p.id).toLowerCase().trim();
           const cleanSlug = String(p.slug).toLowerCase().trim();
-          return !pkgProductIds.some((oid) => {
+          return !activeComboProductIds.some((oid) => {
             const { id, slug } = resolveProductKeys(oid);
             return isOwnedSameFormat(oid) && (slug === cleanSlug || id === cleanId);
           });
@@ -818,9 +952,9 @@ export const orderController = {
           comboPayable = discountedComboPayable > 0 ? discountedComboPayable : 0;
         }
 
-        // Các tài liệu ngoài combo (nếu có): Tính giá lẻ hoặc nâng cấp PDF -> Word lẻ
+        // Các tài liệu ngoài combo (kể cả cuốn tự chọn dư thứ K+1 trở đi): Tính giá lẻ hoặc nâng cấp PDF -> Word lẻ
         const comboKeySet = new Set(
-          pkgProductIds.flatMap((id) => {
+          activeComboProductIds.flatMap((id) => {
             const prod = allProducts.find((p) => matchesProductKey(p, id));
             return [
               String(id || '').toLowerCase().trim(),
@@ -864,7 +998,7 @@ export const orderController = {
           totalOriginalPrice,
           comboDiscountAmount,
           discountPercent,
-          pkgProductIds,
+          pkgProductIds: activeComboProductIds,
           cartProductIds,
           ownedOffsetAmount,
           comboPayable,
@@ -875,13 +1009,13 @@ export const orderController = {
 
       if (candidateCombos.length > 0) {
         candidateCombos.sort((a, b) => {
+          if (a.totalPayable !== b.totalPayable) {
+            return a.totalPayable - b.totalPayable;
+          }
           if (b.pkgProductIds.length !== a.pkgProductIds.length) {
             return b.pkgProductIds.length - a.pkgProductIds.length;
           }
-          if (b.cartProductIds.length !== a.cartProductIds.length) {
-            return b.cartProductIds.length - a.cartProductIds.length;
-          }
-          return a.totalPayable - b.totalPayable;
+          return b.cartProductIds.length - a.cartProductIds.length;
         });
 
         const best = candidateCombos[0];
