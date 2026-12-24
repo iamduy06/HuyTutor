@@ -1325,7 +1325,7 @@ export const GiftCrossSellBlock: React.FC<{
                 className="mb-2"
               />
 
-              <div className="text-[11px] font-bold text-gray-800 line-clamp-2 min-h-[32px]">
+              <div className="text-[11px] font-bold text-gray-800 line-clamp-2 min-h-[32px] lg:min-h-[40px]">
                 {p.title}
               </div>
 

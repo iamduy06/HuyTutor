@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -28,6 +28,123 @@ import { BlogDetailPage } from './pages/BlogDetailPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CustomDynamicPageView, NotFoundPage } from './pages/UtilityPages';
 
+const DESKTOP_TYPOGRAPHY_EXCLUDED_PREFIXES = ['/admin'];
+
+function isDesktopTypographyExcluded(pathname: string): boolean {
+  const normalized = (pathname || '/').replace(/\/+$/, '') || '/';
+  return DESKTOP_TYPOGRAPHY_EXCLUDED_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
+  );
+}
+
+const AppLayout: React.FC = () => {
+  const { pathname } = useLocation();
+  const applyDesktopTypography = !isDesktopTypographyExcluded(pathname);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white text-[#222222]">
+      <Header />
+      <div
+        className={`flex-1 ${
+          applyDesktopTypography ? 'ht-storefront-desktop-type' : ''
+        }`}
+      >
+        <Routes>
+          {/* 1. Trang chủ (/ và /home) */}
+          <Route path="/" element={<HomePage />} />
+          <Route path="/home" element={<HomePage />} />
+
+          {/* 2. Các trang Danh mục trung gian (Category Hub Pages) */}
+          <Route
+            path="/high-school"
+            element={<CategoryPage categorySlug="high-school" />}
+          />
+          <Route
+            path="/secondary-school"
+            element={<CategoryPage categorySlug="secondary-school" />}
+          />
+          <Route
+            path="/gifted-students"
+            element={<CategoryPage categorySlug="gifted-students" />}
+          />
+          <Route
+            path="/gifts"
+            element={<CategoryPage categorySlug="gifts" />}
+          />
+          <Route
+            path="/other"
+            element={<CategoryPage categorySlug="other" />}
+          />
+          <Route
+            path="/template"
+            element={<CategoryPage categorySlug="template" />}
+          />
+          <Route
+            path="/do-dung-day-hoc"
+            element={<CategoryPage categorySlug="do-dung-day-hoc" />}
+          />
+          <Route
+            path="/category/:categorySlug"
+            element={<CategoryPage />}
+          />
+
+          {/* 3. Các trang Hub Sản phẩm & Trang Tùy biến Động theo khối */}
+          <Route path="/flashcard" element={<FlashcardPage />} />
+          <Route path="/combo-thpt" element={<ComboPage />} />
+          <Route path="/p/:slug" element={<CustomDynamicPageView />} />
+          <Route path="/blog" element={<BlogListPage />} />
+          <Route path="/blog/:slug" element={<BlogDetailPage />} />
+
+          {/* 4. Trang Tủ sách cá nhân, Đặt lại mật khẩu & Quản trị Admin */}
+          <Route
+            path="/my-library"
+            element={
+              <ProtectedRoute allowedRoles={['user', 'admin']}>
+                <MyLibraryPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <AdminPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 5. Toàn bộ các trang Chi tiết Sản phẩm & Quà tặng (:categorySlug/:productSlug) */}
+          <Route
+            path="/:categorySlug/:productSlug"
+            element={<ProductDetailPage />}
+          />
+
+          {/* 6. Tự động sửa lỗi và điều hướng an toàn cho đường dẫn 1 cấp bị dính liền slug */}
+          <Route
+            path="/:singleSegment"
+            element={<SingleSegmentRedirectHandler />}
+          />
+
+          {/* 7. Catch-all 404 cho các đường dẫn 3+ segment không tồn tại */}
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </div>
+      <Footer />
+
+      {/* Global Drawers & Modals (excluded from desktop typography scale) */}
+      <CartDrawer />
+      <CheckoutModal />
+      <ProductFormatSelectionModal />
+      <ComboFormatSelectionModal />
+      <SearchModal />
+      <SampleModal />
+      <AuthModal />
+      <CookieConsentBanner />
+    </div>
+  );
+};
+
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
@@ -35,102 +152,7 @@ export const App: React.FC = () => {
       <AuthProvider>
         <StoreProvider>
           <AnalyticsTracker />
-          <div className="min-h-screen flex flex-col bg-white text-[#222222]">
-            <Header />
-            <div className="flex-1">
-              <Routes>
-                {/* 1. Trang chủ (/ và /home) */}
-                <Route path="/" element={<HomePage />} />
-                <Route path="/home" element={<HomePage />} />
-
-                {/* 2. Các trang Danh mục trung gian (Category Hub Pages) */}
-                <Route
-                  path="/high-school"
-                  element={<CategoryPage categorySlug="high-school" />}
-                />
-                <Route
-                  path="/secondary-school"
-                  element={<CategoryPage categorySlug="secondary-school" />}
-                />
-                <Route
-                  path="/gifted-students"
-                  element={<CategoryPage categorySlug="gifted-students" />}
-                />
-                <Route
-                  path="/gifts"
-                  element={<CategoryPage categorySlug="gifts" />}
-                />
-                <Route
-                  path="/other"
-                  element={<CategoryPage categorySlug="other" />}
-                />
-                <Route
-                  path="/template"
-                  element={<CategoryPage categorySlug="template" />}
-                />
-                <Route
-                  path="/do-dung-day-hoc"
-                  element={<CategoryPage categorySlug="do-dung-day-hoc" />}
-                />
-                <Route
-                  path="/category/:categorySlug"
-                  element={<CategoryPage />}
-                />
-
-                {/* 3. Các trang Hub Sản phẩm & Trang Tùy biến Động theo khối */}
-                <Route path="/flashcard" element={<FlashcardPage />} />
-                <Route path="/combo-thpt" element={<ComboPage />} />
-                <Route path="/p/:slug" element={<CustomDynamicPageView />} />
-                <Route path="/blog" element={<BlogListPage />} />
-                <Route path="/blog/:slug" element={<BlogDetailPage />} />
-
-                {/* 4. Trang Tủ sách cá nhân, Đặt lại mật khẩu & Quản trị Admin */}
-                <Route
-                  path="/my-library"
-                  element={
-                    <ProtectedRoute allowedRoles={['user', 'admin']}>
-                      <MyLibraryPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
-                <Route
-                  path="/admin"
-                  element={
-                    <ProtectedRoute allowedRoles={['admin']}>
-                      <AdminPage />
-                    </ProtectedRoute>
-                  }
-                />
-
-                {/* 5. Toàn bộ các trang Chi tiết Sản phẩm & Quà tặng (:categorySlug/:productSlug) */}
-                <Route
-                  path="/:categorySlug/:productSlug"
-                  element={<ProductDetailPage />}
-                />
-
-                {/* 6. Tự động sửa lỗi và điều hướng an toàn cho đường dẫn 1 cấp bị dính liền slug */}
-                <Route
-                  path="/:singleSegment"
-                  element={<SingleSegmentRedirectHandler />}
-                />
-
-                {/* 7. Catch-all 404 cho các đường dẫn 3+ segment không tồn tại */}
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
-            </div>
-            <Footer />
-
-            {/* Global Drawers & Modals */}
-            <CartDrawer />
-            <CheckoutModal />
-            <ProductFormatSelectionModal />
-            <ComboFormatSelectionModal />
-            <SearchModal />
-            <SampleModal />
-            <AuthModal />
-            <CookieConsentBanner />
-          </div>
+          <AppLayout />
         </StoreProvider>
       </AuthProvider>
     </BrowserRouter>
