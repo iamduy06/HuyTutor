@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { ProductImageFrame } from './ProductImageFrame';
+import { BookCardFrame } from './BookCardFrame';
+import { ComboCoverGrid, ComboCoverGridItem } from './ComboCoverGrid';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
   ComboBannerBlockConfig,
   ComboBottomCtaBlockConfig,
@@ -121,7 +123,7 @@ export const ComboHeroBlock: React.FC<{
   }
 
   return (
-    <section className="max-w-[920px] mx-auto px-4 pt-8 pb-4 text-center">
+    <section className="max-w-[1360px] mx-auto px-4 pt-8 pb-4 text-center">
       {config.top_slogan?.trim() && (
         <h1 className="text-lg sm:text-xl font-extrabold text-[#e60049] mb-4">
           {config.top_slogan}
@@ -223,10 +225,31 @@ export const ComboPackagesBlock: React.FC<{
             .map((id) => allProducts.find((p) => p.id === id || p.slug === id))
             .filter(Boolean) as Product[];
 
-          const coverImages =
+          const coverItems: ComboCoverGridItem[] =
             pkg.custom_cover_urls && pkg.custom_cover_urls.length > 0
-              ? pkg.custom_cover_urls.filter(Boolean)
-              : pkgProducts.map((p) => p.thumbnail_url).filter(Boolean);
+              ? pkg.custom_cover_urls
+                  .filter((url) => Boolean(url?.trim()))
+                  .map((url, idx) => {
+                    const matchedProd = pkgProducts[idx];
+                    return {
+                      imageUrl: url.trim(),
+                      alt: buildProductImageAlt({
+                        title: matchedProd?.title || pkg.title,
+                        tagText: matchedProd?.cover_tag,
+                        categoryName: matchedProd?.category_name,
+                      }),
+                    };
+                  })
+              : pkgProducts
+                  .filter((p) => Boolean(p.thumbnail_url?.trim()))
+                  .map((p) => ({
+                    imageUrl: p.thumbnail_url.trim(),
+                    alt: buildProductImageAlt({
+                      title: p.title,
+                      tagText: p.cover_tag,
+                      categoryName: p.category_name,
+                    }),
+                  }));
 
           const enabledFormats = ensurePackageFormatPricings(pkg).filter(
             (fp) => fp.is_enabled && typeof fp.combo_price === 'number' && fp.combo_price > 0
@@ -314,26 +337,27 @@ export const ComboPackagesBlock: React.FC<{
                 </div>
               </div>
 
-              {/* Ảnh Thumbnail gói Combo (hiển thị trọn vẹn hình ảnh, không bọc khung trắng viền vuông) */}
+              {/* Ảnh Thumbnail gói Combo (hiển thị trọn vẹn, nền trong suốt, full bề ngang thẻ) */}
               {pkg.thumbnail_url?.trim() ? (
-                <div className="my-2.5 overflow-hidden rounded-md flex items-center justify-center">
+                <div className="w-full my-3 overflow-hidden flex items-center justify-center">
                   <img
                     src={pkg.thumbnail_url.trim()}
-                    alt={pkg.title}
-                    className="w-full h-auto max-h-52 object-contain rounded-md"
+                    alt={buildProductImageAlt({
+                      title: pkg.title,
+                      tagText: pkg.tag_text,
+                    })}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-auto max-h-52 object-contain bg-transparent block"
                   />
                 </div>
-              ) : coverImages.length > 0 ? (
-                <div className="flex items-center justify-center gap-1.5 my-2.5 overflow-hidden">
-                  {coverImages.slice(0, 5).map((img, i) => (
-                    <img
-                      key={i}
-                      src={img}
-                      alt=""
-                      className="w-9 h-12 object-contain bg-white rounded-xs shadow-xs border border-white"
-                    />
-                  ))}
-                </div>
+              ) : coverItems.length > 0 ? (
+                <ComboCoverGrid
+                  items={coverItems}
+                  itemsPerRow={pkg.cover_items_per_row}
+                  maxItems={pkg.cover_max_items}
+                  className="my-3"
+                />
               ) : null}
 
               {/* Tên gói và Bảng giá niêm yết chuẩn mực (không hiển thị khấu trừ cá nhân hóa) */}
@@ -439,24 +463,22 @@ export const ComboSectionsBlock: React.FC<{
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
             {groupProducts.map((prod) => {
               const targetUrl = buildProductUrl(prod.category_slug, prod.slug);
+              const resolvedAlt = buildProductImageAlt({
+                title: prod.title,
+                tagText: prod.cover_tag,
+                categoryName: prod.category_name,
+                sectionTitle: group.title,
+              });
 
               return (
                 <div key={prod.id} className="flex flex-col group">
-                  {/* Hình ảnh sản phẩm (nguyên bản, bỏ khung bao trắng 3:4 rườm rà chuẩn theo category_section) */}
-                  <SmartLink to={targetUrl} className="block w-full">
-                    {prod.thumbnail_url ? (
-                      <img
-                        src={prod.thumbnail_url}
-                        alt={prod.title}
-                        className="w-full h-auto object-contain rounded-lg hover:scale-[1.01] transition-transform duration-200 block"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full aspect-[16/10] bg-gray-100 rounded-lg border border-dashed flex items-center justify-center text-gray-400 font-bold text-xs">
-                        Chưa có ảnh bìa
-                      </div>
-                    )}
-                  </SmartLink>
+                  {/* Khung cố định chuẩn Trang chủ kèm bóng dẹt mờ phía sau */}
+                  <BookCardFrame
+                    src={prod.thumbnail_url}
+                    alt={resolvedAlt}
+                    to={targetUrl}
+                    fallbackLabel="Chưa có ảnh bìa"
+                  />
 
                   {/* Nút Đọc thử màu đỏ ngay dưới hộp */}
                   <div className="pt-2">

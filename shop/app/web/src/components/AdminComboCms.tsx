@@ -3,6 +3,8 @@ import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { R2ImageUploader } from './R2ImageUploader';
 import { RichTextBlockInput } from './RichTextBlockInput';
+import { ComboCoverGrid, computeComboCoverGrid } from './ComboCoverGrid';
+import { buildProductImageAlt } from '../utils/seoImageAlt';
 import {
   ComboBannerBlockConfig,
   ComboBlockType,
@@ -825,10 +827,25 @@ export const EditComboPackagesConfig: React.FC<{
         <div className="space-y-4">
           {packages.map((pkg, idx) => {
             const formatPricings = ensurePackageFormatPricings(pkg);
-            const selectedProds = allProducts.filter(
-              (p) => (pkg.product_ids || []).includes(p.id) || (pkg.product_ids || []).includes(p.slug)
-            );
+            const selectedProds = (pkg.product_ids || [])
+              .map((id) => allProducts.find((p) => p.id === id || p.slug === id))
+              .filter(Boolean) as Product[];
             const totalCount = selectedProds.length;
+            const previewItems = selectedProds
+              .filter((p) => Boolean(p.thumbnail_url?.trim()))
+              .map((p) => ({
+                imageUrl: p.thumbnail_url.trim(),
+                alt: buildProductImageAlt({
+                  title: p.title,
+                  tagText: p.cover_tag,
+                  categoryName: p.category_name,
+                }),
+              }));
+            const previewLayout = computeComboCoverGrid(
+              previewItems,
+              pkg.cover_items_per_row,
+              pkg.cover_max_items
+            );
 
             const isExpanded = !!expandedMap[pkg.id];
             const pkgTitle = pkg.title?.trim() || 'Chưa đặt tên gói';
@@ -933,20 +950,110 @@ export const EditComboPackagesConfig: React.FC<{
                   </div>
                 </div>
 
-                {/* Ảnh Thumbnail gói Combo (Cloudflare R2) */}
-                <div className="border border-gray-200 rounded p-2.5 bg-white">
-                  <R2ImageUploader
-                    label="Ảnh Thumbnail Thẻ Gói Combo (Cloudflare R2)"
-                    helperText="Tải ảnh thumbnail đại diện cho gói combo này (khuyên dùng tỉ lệ 16:9, 3:2 hoặc hình chữ nhật ngang). Nếu để trống, hệ thống tự hiển thị các bìa sách mini thuộc gói."
-                    imageUrl={pkg.thumbnail_url || ''}
-                    onUrlChange={(url) => handleUpdatePackage(idx, { thumbnail_url: url })}
-                    folder="combos"
-                    pageLevel1="combo_thpt"
-                    pageLevel2={pkg.id}
-                    aspectRatioHint="16:9, 3:2 hoặc ngang"
-                    maxPreviewHeight="max-h-32"
-                    fitMode="contain"
-                  />
+                {/* Ảnh Thumbnail gói Combo (Cloudflare R2) & Cấu hình lưới ảnh tự động */}
+                <div className="border border-gray-200 rounded p-3 bg-white grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Cột trái: Upload ảnh Thumbnail ghép sẵn R2 */}
+                  <div className="lg:col-span-6">
+                    <R2ImageUploader
+                      label="Ảnh Thumbnail Thẻ Gói Combo (Cloudflare R2)"
+                      helperText="Tải ảnh thumbnail đại diện cho gói combo này (16:9, 3:2 hoặc ngang). Nếu để trống, hệ thống tự hiển thị lưới bìa sách theo cấu hình bên phải."
+                      imageUrl={pkg.thumbnail_url || ''}
+                      onUrlChange={(url) => handleUpdatePackage(idx, { thumbnail_url: url })}
+                      folder="combos"
+                      pageLevel1="combo_thpt"
+                      pageLevel2={pkg.id}
+                      aspectRatioHint="16:9, 3:2 hoặc ngang"
+                      maxPreviewHeight="max-h-32"
+                      fitMode="contain"
+                    />
+                  </div>
+
+                  {/* Cột phải: Cấu hình lưới ảnh sản phẩm tự động + Mini Preview */}
+                  <div className="lg:col-span-6 lg:border-l lg:border-gray-200 lg:pl-4 space-y-2.5">
+                    <div className="text-[11px] font-bold text-[#e60049]">
+                      Cấu hình lưới ảnh sản phẩm (khi không tải ảnh ghép sẵn)
+                    </div>
+
+                    {pkg.thumbnail_url?.trim() && (
+                      <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                        Đang ưu tiên hiển thị ảnh Thumbnail R2 bên trái. Xóa ảnh bên trái (nút ✕) để dùng lưới tự động này.
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Số ảnh theo chiều ngang
+                        </label>
+                        <input
+                          type="number"
+                          min={2}
+                          max={8}
+                          value={pkg.cover_items_per_row ?? 5}
+                          onChange={(e) => {
+                            const raw = parseInt(e.target.value, 10);
+                            if (Number.isNaN(raw)) return;
+                            const clamped = Math.min(8, Math.max(2, raw));
+                            handleUpdatePackage(idx, { cover_items_per_row: clamped });
+                          }}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-xs font-semibold focus:border-[#e60049] outline-none"
+                        />
+                        <span className="text-[10px] text-gray-400 mt-0.5 block">
+                          2 – 8 ảnh/hàng, tự động xuống dòng
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Hiển thị tối đa (0 = tất cả)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50}
+                          value={pkg.cover_max_items ?? 0}
+                          onChange={(e) => {
+                            const raw = parseInt(e.target.value, 10);
+                            if (Number.isNaN(raw)) return;
+                            const clamped = Math.min(50, Math.max(0, raw));
+                            handleUpdatePackage(idx, { cover_max_items: clamped });
+                          }}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-xs font-semibold focus:border-[#e60049] outline-none"
+                        />
+                        <span className="text-[10px] text-gray-400 mt-0.5 block">
+                          Vượt quá sẽ hiện ô +N ở vị trí cuối
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Thanh xem trước lưới ảnh mini */}
+                    <div className="bg-[#f8f9fa] border border-gray-200 rounded p-2 flex items-center gap-3">
+                      {previewItems.length > 0 ? (
+                        <div className="w-28 sm:w-36 shrink-0">
+                          <ComboCoverGrid
+                            items={previewItems}
+                            itemsPerRow={pkg.cover_items_per_row}
+                            maxItems={pkg.cover_max_items}
+                            compact
+                          />
+                        </div>
+                      ) : null}
+                      <div className="text-[10px] text-gray-600 leading-snug min-w-0">
+                        {previewItems.length === 0 ? (
+                          <span>Chưa có tài liệu nào có ảnh bìa trong gói.</span>
+                        ) : previewLayout.overflowCount > 0 ? (
+                          <span>
+                            <strong>{previewItems.length} tài liệu</strong> → {previewLayout.visibleCount} ảnh + ô{' '}
+                            <strong className="text-[#e60049]">+{previewLayout.overflowCount}</strong> ({previewLayout.rows.length} hàng, theo thứ tự bên dưới)
+                          </span>
+                        ) : (
+                          <span>
+                            <strong>{previewItems.length} tài liệu</strong> → hiện đủ {previewLayout.visibleCount} ảnh ({previewLayout.rows.length} hàng, theo thứ tự bên dưới)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Chọn tài liệu thuộc gói kèm sắp xếp thứ tự */}
@@ -955,7 +1062,7 @@ export const EditComboPackagesConfig: React.FC<{
                   selectedIds={pkg.product_ids || []}
                   allProducts={allProducts}
                   onChange={(updated) => handleUpdatePackage(idx, { product_ids: updated })}
-                  helpText="Thứ tự từ trên xuống dưới tương ứng với thứ tự sách hiển thị trong chi tiết gói Combo."
+                  helpText="Thứ tự từ trên xuống dưới tương ứng với thứ tự hình ảnh & sách hiển thị trong gói Combo."
                 />
 
                 {/* BẢNG CẤU HÌNH 5 ĐỊNH DẠNG & GIÁ COMBO (Khởi tạo rỗng, tính động 100%) */}
