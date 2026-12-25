@@ -102,6 +102,14 @@ export const STATIC_CORE_SLUGS: SlugItem[] = [
     isDynamic: false,
   },
   {
+    slug: '/flashcard/dang-ky',
+    label: 'Đăng ký & Báo giá Flashcard',
+    group: 'core',
+    badge: 'Core Hub',
+    aliases: ['/flashcard/dang-ky', '/flashcard/register'],
+    isDynamic: false,
+  },
+  {
     slug: '/my-library',
     label: 'Tủ sách Cá nhân',
     group: 'core',

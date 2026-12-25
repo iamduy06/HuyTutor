@@ -717,9 +717,9 @@ const FeaturesBlockEditor: React.FC<{
       </div>
 
       {/* NÚT CTA */}
-      <div className="p-3 bg-gray-50 border border-gray-200 rounded-md space-y-2">
+      <div className="p-3 bg-gray-50 border border-gray-200 rounded-md space-y-2.5">
         <span className="text-xs font-bold text-gray-800 block">2. Nút Hành động (CTA Button)</span>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label className="text-[10px] text-gray-500 font-bold block mb-0.5">Nhãn nút</label>
             <input
@@ -731,26 +731,87 @@ const FeaturesBlockEditor: React.FC<{
                   cta_button: { ...cta_button, text: e.target.value },
                 })
               }
-              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none"
+              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none bg-white"
               placeholder="Trải nghiệm ngay"
             />
           </div>
           <div>
-            <label className="text-[10px] text-gray-500 font-bold block mb-0.5">Giá gói đăng ký</label>
+            <label className="text-[10px] text-gray-500 font-bold block mb-0.5">Hành động khi bấm</label>
+            <select
+              value={cta_button.action_type || 'flashcard_app'}
+              onChange={(e) =>
+                onUpdate({
+                  ...config,
+                  cta_button: {
+                    ...cta_button,
+                    action_type: e.target.value as FlashcardFeaturesBlockConfig['cta_button']['action_type'],
+                  },
+                })
+              }
+              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none bg-white"
+            >
+              <option value="flashcard_app">Mở ứng dụng Flashcard (FLASHCARD_URL + đường dẫn)</option>
+              <option value="register_page">Chuyển đến /flashcard/dang-ky</option>
+              <option value="link">Liên kết tùy chỉnh</option>
+              <option value="buy_package">Chuyển đến trang đăng ký gói cá nhân</option>
+            </select>
+          </div>
+        </div>
+        {cta_button.action_type === 'flashcard_app' && (
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-0.5">
+              Đường dẫn tương đối trên ứng dụng Flashcard (tự nối sau biến môi trường FLASHCARD_URL)
+            </label>
+            <input
+              type="text"
+              value={cta_button.target_path || ''}
+              onChange={(e) =>
+                onUpdate({
+                  ...config,
+                  cta_button: { ...cta_button, target_path: e.target.value },
+                })
+              }
+              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none bg-white"
+              placeholder="/decks/<deck-id>"
+            />
+          </div>
+        )}
+        {cta_button.action_type === 'link' && (
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-0.5">
+              Đường dẫn đích (ưu tiên đường dẫn nội bộ)
+            </label>
+            <input
+              type="text"
+              value={cta_button.target_url || ''}
+              onChange={(e) =>
+                onUpdate({
+                  ...config,
+                  cta_button: { ...cta_button, target_url: e.target.value },
+                })
+              }
+              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none bg-white"
+              placeholder="/flashcard/dang-ky"
+            />
+          </div>
+        )}
+        {cta_button.action_type === 'buy_package' && (
+          <div>
+            <label className="text-[10px] text-gray-500 font-bold block mb-0.5">Giá gói tham chiếu</label>
             <NumericInput
               min={0}
-              value={cta_button.package_price ?? 100000}
-              fallbackValue={100000}
+              value={cta_button.package_price ?? 0}
+              fallbackValue={0}
               onValueChange={(val) =>
                 onUpdate({
                   ...config,
                   cta_button: { ...cta_button, package_price: val },
                 })
               }
-              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none"
+              className="w-full text-xs border border-gray-200 rounded px-2 py-1 outline-none bg-white"
             />
           </div>
-        </div>
+        )}
       </div>
 
       {/* DANH SÁCH TÍNH NĂNG NỔI BẬT */}
@@ -979,6 +1040,16 @@ const PricingBlockEditor: React.FC<{
         rows={2}
       />
 
+      <label className="flex items-center gap-2 text-xs font-bold text-gray-800 bg-pink-50 border border-pink-200 rounded-sm px-3 py-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={config.sync_from_pricing_engine !== false}
+          onChange={(e) => onUpdate({ ...config, sync_from_pricing_engine: e.target.checked })}
+          className="accent-[#e60049]"
+        />
+        <span>Tự động đồng bộ danh sách &amp; giá từ Bảng giá A.I (tab 1)</span>
+      </label>
+
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-gray-800">
@@ -1089,17 +1160,52 @@ const GroupPricingBlockEditor: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div>
-        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-          Nhãn nút Đăng ký cuối bảng
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label className="flex items-center gap-2 text-xs font-bold text-gray-800 bg-pink-50 border border-pink-200 rounded-sm px-3 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.sync_from_pricing_engine !== false}
+            onChange={(e) => onUpdate({ ...config, sync_from_pricing_engine: e.target.checked })}
+            className="accent-[#e60049]"
+          />
+          <span>Đồng bộ bảng báo giá động từ CMS (tab 1)</span>
         </label>
-        <input
-          type="text"
-          value={cta_button_text || ''}
-          onChange={(e) => onUpdate({ ...config, cta_button_text: e.target.value })}
-          className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
-          placeholder="Đăng ký ngay 1 tài khoản"
-        />
+        <label className="flex items-center gap-2 text-xs font-bold text-gray-800 bg-gray-50 border border-gray-200 rounded-sm px-3 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.show_word_table !== false}
+            onChange={(e) => onUpdate({ ...config, show_word_table: e.target.checked })}
+            className="accent-[#e60049]"
+          />
+          <span>Hiển thị kèm Bảng B (Tài liệu Word đã mua)</span>
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+            Nhãn nút Đăng ký cuối bảng
+          </label>
+          <input
+            type="text"
+            value={cta_button_text || ''}
+            onChange={(e) => onUpdate({ ...config, cta_button_text: e.target.value })}
+            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+            placeholder="Đăng ký ngay tài khoản"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+            Đường dẫn đích khi bấm nút
+          </label>
+          <input
+            type="text"
+            value={config.cta_target_url || ''}
+            onChange={(e) => onUpdate({ ...config, cta_target_url: e.target.value })}
+            className="w-full text-xs border border-gray-200 rounded px-2.5 py-1.5 focus:border-[#e60049] outline-none"
+            placeholder="/flashcard/dang-ky"
+          />
+        </div>
       </div>
 
       <div className="space-y-2">

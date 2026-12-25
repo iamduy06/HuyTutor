@@ -20,6 +20,7 @@ import {
   FlashcardHeroBlockConfig,
   FlashcardIndividualPackageItem,
   FlashcardPricingBlockConfig,
+  FlashcardPricingEngineConfig,
   HomepageBottomBannerConfig,
   HomepageCategoriesGridConfig,
   HomepageHeroConfig,
@@ -98,8 +99,10 @@ export interface UniversalBlockRendererProps {
   isProductOwnedInAnyFormat?: boolean;
   onOpenComboCheckout?: (pkg: any, selectedFormat?: UiFormatCode) => void;
   onTriggerComboBuy?: () => void;
+  flashcardPricingConfig?: FlashcardPricingEngineConfig | null;
   onSelectFlashcardPackage?: (pkg: FlashcardIndividualPackageItem) => void;
-  onRegisterFlashcardGroup?: () => void;
+  onRegisterFlashcardGroup?: (tab?: string, duration?: number, targetUrl?: string) => void;
+  onFeatureCtaClick?: (cta: FlashcardFeaturesBlockConfig['cta_button']) => void;
 }
 
 export const UniversalBlockRenderer: React.FC<UniversalBlockRendererProps> = ({
@@ -113,8 +116,10 @@ export const UniversalBlockRenderer: React.FC<UniversalBlockRendererProps> = ({
   isProductOwnedInAnyFormat = false,
   onOpenComboCheckout = () => {},
   onTriggerComboBuy = () => {},
+  flashcardPricingConfig = null,
   onSelectFlashcardPackage = () => {},
   onRegisterFlashcardGroup = () => {},
+  onFeatureCtaClick = () => {},
 }) => {
   // Chuẩn hóa danh sách khối và đảm bảo tuân thủ nghiêm ngặt quy tắc React Hooks (không gọi hook sau conditional return)
   const safeBlocks = Array.isArray(blocks) ? blocks : [];
@@ -424,9 +429,11 @@ export const UniversalBlockRenderer: React.FC<UniversalBlockRendererProps> = ({
 
           case 'flashcard_features':
             return (
-              <div key={key} className={`${blockContainerClass} py-4 empty:hidden`}>
-                <FlashcardFeaturesBlock config={cfg as FlashcardFeaturesBlockConfig} />
-              </div>
+              <FlashcardFeaturesBlock
+                key={key}
+                config={cfg as FlashcardFeaturesBlockConfig}
+                onCtaClick={onFeatureCtaClick}
+              />
             );
 
           case 'flashcard_contact_notice':
@@ -455,22 +462,22 @@ export const UniversalBlockRenderer: React.FC<UniversalBlockRendererProps> = ({
 
           case 'flashcard_pricing_packages':
             return (
-              <div key={key} className={`${blockContainerClass} py-4 empty:hidden`}>
-                <FlashcardPricingBlock
-                  config={cfg as FlashcardPricingBlockConfig}
-                  onSelectPackage={onSelectFlashcardPackage}
-                />
-              </div>
+              <FlashcardPricingBlock
+                key={key}
+                config={cfg as FlashcardPricingBlockConfig}
+                pricingConfig={flashcardPricingConfig}
+                onSelectPackage={onSelectFlashcardPackage}
+              />
             );
 
           case 'flashcard_group_pricing':
             return (
-              <div key={key} className={`${blockContainerClass} py-4 empty:hidden`}>
-                <FlashcardGroupPricingBlock
-                  config={cfg as FlashcardGroupPricingBlockConfig}
-                  onRegisterGroup={onRegisterFlashcardGroup}
-                />
-              </div>
+              <FlashcardGroupPricingBlock
+                key={key}
+                config={cfg as FlashcardGroupPricingBlockConfig}
+                pricingConfig={flashcardPricingConfig}
+                onRegisterGroup={onRegisterFlashcardGroup}
+              />
             );
 
           // ==========================================

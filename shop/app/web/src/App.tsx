@@ -19,6 +19,7 @@ import { AdminPage } from './pages/AdminPage';
 import { CategoryPage } from './pages/CategoryPage';
 import { ComboPage } from './pages/ComboPage';
 import { FlashcardPage } from './pages/FlashcardPage';
+import { FlashcardRegisterPage } from './pages/FlashcardRegisterPage';
 import { HomePage } from './pages/HomePage';
 import { MyLibraryPage } from './pages/MyLibraryPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
@@ -90,6 +91,8 @@ const AppLayout: React.FC = () => {
 
           {/* 3. Các trang Hub Sản phẩm & Trang Tùy biến Động theo khối */}
           <Route path="/flashcard" element={<FlashcardPage />} />
+          <Route path="/flashcard/dang-ky" element={<FlashcardRegisterPage />} />
+          <Route path="/flashcard/register" element={<FlashcardRegisterPage />} />
           <Route path="/combo-thpt" element={<ComboPage />} />
           <Route path="/p/:slug" element={<CustomDynamicPageView />} />
           <Route path="/blog" element={<BlogListPage />} />

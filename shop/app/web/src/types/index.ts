@@ -735,8 +735,9 @@ export interface FlashcardFeaturesBlockConfig {
   };
   cta_button: {
     text: string;
-    action_type: 'link' | 'buy_package';
+    action_type: 'link' | 'buy_package' | 'flashcard_app' | 'register_page';
     target_url?: string;
+    target_path?: string;
     package_price?: number;
     package_title?: string;
   };
@@ -761,12 +762,14 @@ export interface FlashcardIndividualPackageItem {
   badge_text?: string;
   cover_image?: string;
   is_popular?: boolean;
+  duration_months?: number;
 }
 
 export interface FlashcardPricingBlockConfig {
   title: string;
   benefit_text: string;
   benefit_format?: TextContentFormat;
+  sync_from_pricing_engine?: boolean;
   packages: FlashcardIndividualPackageItem[];
 }
 
@@ -779,6 +782,9 @@ export interface FlashcardGroupPricingBlockConfig {
   columns: string[];
   tiers: FlashcardGroupTierRow[];
   cta_button_text?: string;
+  cta_target_url?: string;
+  sync_from_pricing_engine?: boolean;
+  show_word_table?: boolean;
   default_price?: number;
   default_title?: string;
 }
