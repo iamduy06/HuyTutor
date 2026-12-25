@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS public.user_decks (
   progress_percent INTEGER NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
   learned_count INTEGER NOT NULL DEFAULT 0,
   streak INTEGER NOT NULL DEFAULT 0,
+  personal_expired_at TIMESTAMPTZ DEFAULT NULL,
+  group_expired_at TIMESTAMPTZ DEFAULT NULL,
+  is_lifetime BOOLEAN NOT NULL DEFAULT false,
   expired_at TIMESTAMPTZ DEFAULT NULL,
   last_studied_word TEXT DEFAULT NULL,
   last_studied_at TIMESTAMPTZ,
@@ -122,7 +125,14 @@ CREATE TABLE IF NOT EXISTS public.groups (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   name TEXT NOT NULL,
   description TEXT,
+  owner_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   max_users INTEGER NOT NULL DEFAULT 10,
+  student_capacity INTEGER NOT NULL DEFAULT 20,
+  word_member_quota INTEGER NOT NULL DEFAULT 0,
+  word_tier_upgraded BOOLEAN NOT NULL DEFAULT false,
+  word_plan_expired_at TIMESTAMPTZ DEFAULT NULL,
+  system_access_quota INTEGER NOT NULL DEFAULT 0,
+  system_access_expired_at TIMESTAMPTZ DEFAULT NULL,
   max_device_per_user INTEGER NOT NULL DEFAULT 3,
   is_system BOOLEAN NOT NULL DEFAULT false,
   system_type TEXT,
@@ -135,6 +145,8 @@ CREATE TABLE IF NOT EXISTS public.group_users (
   group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   is_subadmin BOOLEAN NOT NULL DEFAULT false,
+  has_system_access BOOLEAN NOT NULL DEFAULT false,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (group_id, user_id)
 );
 
@@ -263,8 +275,65 @@ CREATE TABLE IF NOT EXISTS public.orders (
   google_form_submitted BOOLEAN DEFAULT false,
   consent_order_processing BOOLEAN DEFAULT true,
   consent_marketing_emails BOOLEAN DEFAULT false,
+  order_type VARCHAR(50) NOT NULL DEFAULT 'document',
+  flashcard_order_meta JSONB DEFAULT NULL,
+  quoted_by TEXT DEFAULT NULL,
+  quoted_at TIMESTAMPTZ DEFAULT NULL,
+  quote_note TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.user_system_subscriptions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id UUID NOT NULL UNIQUE REFERENCES public.users(id) ON DELETE CASCADE,
+  last_duration_months INTEGER NOT NULL DEFAULT 12,
+  last_paid_amount INTEGER NOT NULL DEFAULT 0,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expired_at TIMESTAMPTZ NOT NULL,
+  last_order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.flashcard_pending_activations (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id UUID NOT NULL UNIQUE REFERENCES public.orders(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  current_group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
+  activation_type TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'pending_confirm'
+    CHECK (status IN ('pending_confirm', 'activated', 'cancelled')),
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  activated_at TIMESTAMPTZ DEFAULT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.group_join_requests (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
+  target_user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  requested_by UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  assign_all_decks BOOLEAN NOT NULL DEFAULT true,
+  custom_expired_at TIMESTAMPTZ DEFAULT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+  reviewed_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ DEFAULT NULL,
+  reject_reason TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.flashcard_entitlement_grants (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  grant_key TEXT NOT NULL,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  grant_type TEXT NOT NULL,
+  grant_details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_flashcard_entitlement_grant UNIQUE (order_id, grant_key)
 );
 
 CREATE TABLE IF NOT EXISTS public.order_items (
@@ -331,9 +400,24 @@ CREATE INDEX IF NOT EXISTS idx_product_decks_pid ON public.product_decks(product
 CREATE INDEX IF NOT EXISTS idx_product_decks_did ON public.product_decks(deck_id);
 CREATE INDEX IF NOT EXISTS idx_orders_uid ON public.orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_email ON public.orders(customer_email);
+CREATE INDEX IF NOT EXISTS idx_orders_type_status ON public.orders(order_type, payment_status);
 CREATE INDEX IF NOT EXISTS idx_user_library_uid ON public.user_library(user_id);
+CREATE INDEX IF NOT EXISTS idx_groups_owner_uid ON public.groups(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sys_subs_uid ON public.user_system_subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sys_subs_exp ON public.user_system_subscriptions(expired_at);
+CREATE INDEX IF NOT EXISTS idx_fc_pending_act_uid ON public.flashcard_pending_activations(user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_uq_pending_join_target
+  ON public.group_join_requests(target_user_id)
+  WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_gjr_group_status ON public.group_join_requests(group_id, status);
+CREATE INDEX IF NOT EXISTS idx_gjr_status ON public.group_join_requests(status);
+CREATE INDEX IF NOT EXISTS idx_fc_ent_grants_uid ON public.flashcard_entitlement_grants(user_id);
 
 ALTER TABLE public.product_decks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_system_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.flashcard_pending_activations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_join_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.flashcard_entitlement_grants ENABLE ROW LEVEL SECURITY;
 
 -- ── 6. CÁC HÀM BẢO MẬT & TÍNH TOÁN NGHIỆP VỤ ─────────────────────
 CREATE OR REPLACE FUNCTION public.is_admin(p_user_id UUID)
