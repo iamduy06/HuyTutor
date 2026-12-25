@@ -1431,9 +1431,17 @@ export interface UserLibraryItem {
   preview_images?: string[];
 }
 
+export interface AdminUserPurchasedDoc {
+  productId: string;
+  productSlug: string;
+  productTitle: string;
+  formatCode: string;
+}
+
 export interface AdminUserRecord extends UserProfile {
   activeSessions: number;
   purchasedDocumentsCount?: number;
+  purchasedDocuments?: AdminUserPurchasedDoc[];
 }
 
 export interface AdminUserLibrarySummary {

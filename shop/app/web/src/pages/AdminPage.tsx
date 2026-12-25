@@ -22,6 +22,10 @@ import { ProductDeleteReportModal } from '../components/ProductDeleteReportModal
 import { ManualPaymentConfirmModal } from '../components/admin/ManualPaymentConfirmModal';
 import { ManualOrderRejectModal } from '../components/admin/ManualOrderRejectModal';
 import { AdminUserPurchasedModal } from '../components/admin/AdminUserPurchasedModal';
+import {
+  AdminUserDocumentFilter,
+  UserDocMatchMode,
+} from '../components/admin/AdminUserDocumentFilter';
 import { AdminProductCatalogAccordion } from '../components/admin/AdminProductCatalogAccordion';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import { assertNotVideoFileClient } from '../utils/mediaValidation';
@@ -162,6 +166,10 @@ export const AdminPage: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'ALL' | 'admin' | 'subadmin' | 'user'>('ALL');
   const [userStatusFilter, setUserStatusFilter] = useState<'ALL' | 'active' | 'blocked'>('ALL');
+  const [userPurchaseStatusFilter, setUserPurchaseStatusFilter] = useState<'ALL' | 'HAS_PURCHASED' | 'NO_PURCHASE'>('ALL');
+  const [userSelectedDocIds, setUserSelectedDocIds] = useState<string[]>([]);
+  const [userDocMatchMode, setUserDocMatchMode] = useState<UserDocMatchMode>('ALL');
+  const [userFormatFilter, setUserFormatFilter] = useState<'ALL' | UiFormatCode>('ALL');
   const [userPage, setUserPage] = useState(1);
   const USERS_PER_PAGE = 20;
   const [inspectedPayload, setInspectedPayload] = useState<Record<string, string> | null>(null);
@@ -969,6 +977,35 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const productByIdMap = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const prod of products) {
+      map.set(prod.id, prod);
+    }
+    return map;
+  }, [products]);
+
+  const ownerCountByProductId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const u of adminUsers) {
+      const ownedKeys = new Set<string>();
+      for (const doc of u.purchasedDocuments || []) {
+        if (userFormatFilter !== 'ALL' && doc.formatCode !== userFormatFilter) continue;
+        if (doc.productId) ownedKeys.add(String(doc.productId).toLowerCase().trim());
+        if (doc.productSlug) ownedKeys.add(String(doc.productSlug).toLowerCase().trim());
+      }
+      if (ownedKeys.size === 0) continue;
+      for (const prod of products) {
+        const idKey = String(prod.id || '').toLowerCase().trim();
+        const slugKey = String(prod.slug || '').toLowerCase().trim();
+        if ((idKey && ownedKeys.has(idKey)) || (slugKey && ownedKeys.has(slugKey))) {
+          counts[prod.id] = (counts[prod.id] || 0) + 1;
+        }
+      }
+    }
+    return counts;
+  }, [adminUsers, products, userFormatFilter]);
+
   const filteredAdminUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return adminUsers.filter((u) => {
@@ -986,9 +1023,62 @@ export const AdminPage: React.FC = () => {
         (userStatusFilter === 'active' && u.isActive) ||
         (userStatusFilter === 'blocked' && !u.isActive);
 
-      return matchesSearch && matchesRole && matchesStatus;
+      if (!matchesSearch || !matchesRole || !matchesStatus) {
+        return false;
+      }
+
+      const matchingDocs = (u.purchasedDocuments || []).filter(
+        (d) => userFormatFilter === 'ALL' || d.formatCode === userFormatFilter
+      );
+      const ownedKeys = new Set<string>();
+      for (const d of matchingDocs) {
+        if (d.productId) ownedKeys.add(String(d.productId).toLowerCase().trim());
+        if (d.productSlug) ownedKeys.add(String(d.productSlug).toLowerCase().trim());
+      }
+
+      if (userPurchaseStatusFilter === 'HAS_PURCHASED' && matchingDocs.length === 0) {
+        return false;
+      }
+      if (userPurchaseStatusFilter === 'NO_PURCHASE' && matchingDocs.length > 0) {
+        return false;
+      }
+
+      const ownsProductId = (prodId: string): boolean => {
+        const idKey = String(prodId || '').toLowerCase().trim();
+        if (idKey && ownedKeys.has(idKey)) return true;
+        const slugKey = String(productByIdMap.get(prodId)?.slug || '').toLowerCase().trim();
+        return Boolean(slugKey && ownedKeys.has(slugKey));
+      };
+
+      if (userSelectedDocIds.length > 0) {
+        if (userDocMatchMode === 'ALL' && !userSelectedDocIds.every(ownsProductId)) {
+          return false;
+        }
+        if (userDocMatchMode === 'ANY' && !userSelectedDocIds.some(ownsProductId)) {
+          return false;
+        }
+        if (userDocMatchMode === 'NOT_OWNED' && userSelectedDocIds.some(ownsProductId)) {
+          return false;
+        }
+      } else if (userFormatFilter !== 'ALL' && userPurchaseStatusFilter === 'ALL') {
+        if (matchingDocs.length === 0) {
+          return false;
+        }
+      }
+
+      return true;
     });
-  }, [adminUsers, userSearch, userRoleFilter, userStatusFilter]);
+  }, [
+    adminUsers,
+    userSearch,
+    userRoleFilter,
+    userStatusFilter,
+    userPurchaseStatusFilter,
+    userSelectedDocIds,
+    userDocMatchMode,
+    userFormatFilter,
+    productByIdMap,
+  ]);
 
   const totalUserPages = Math.max(1, Math.ceil(filteredAdminUsers.length / USERS_PER_PAGE));
   const paginatedUsers = useMemo(() => {
@@ -3098,54 +3188,207 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Bộ lọc & Tìm kiếm */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-gray-50 p-3 rounded border border-gray-200 text-xs">
-              <div className="sm:col-span-6">
-                <label className="block text-[11px] font-bold text-gray-700 mb-1">Tìm kiếm</label>
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => {
-                    setUserSearch(e.target.value);
-                    setUserPage(1);
-                  }}
-                  placeholder="Tìm theo họ tên, email, số điện thoại..."
-                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#e60049]"
-                />
+            {/* Bộ lọc & Tìm kiếm (1 hàng ngang trên desktop) */}
+            <div className="bg-gray-50 p-3 rounded border border-gray-200 text-xs space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(180px,2.2fr)_minmax(115px,1.15fr)_minmax(120px,1.2fr)_minmax(130px,1.3fr)_minmax(210px,2.35fr)_minmax(125px,1.25fr)] gap-2.5 items-end">
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Tìm kiếm</label>
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => {
+                      setUserSearch(e.target.value);
+                      setUserPage(1);
+                    }}
+                    placeholder="Họ tên, email, SĐT..."
+                    className="w-full bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#e60049]"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Vai trò</label>
+                  <select
+                    value={userRoleFilter}
+                    onChange={(e) => {
+                      setUserRoleFilter(e.target.value as any);
+                      setUserPage(1);
+                    }}
+                    className="w-full border border-gray-300 rounded px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049]"
+                  >
+                    <option value="ALL">Tất cả vai trò</option>
+                    <option value="admin">Admin</option>
+                    <option value="subadmin">Subadmin</option>
+                    <option value="user">User</option>
+                  </select>
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Trạng thái</label>
+                  <select
+                    value={userStatusFilter}
+                    onChange={(e) => {
+                      setUserStatusFilter(e.target.value as any);
+                      setUserPage(1);
+                    }}
+                    className="w-full border border-gray-300 rounded px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049]"
+                  >
+                    <option value="ALL">Tất cả trạng thái</option>
+                    <option value="active">Đang hoạt động</option>
+                    <option value="blocked">Đã khóa</option>
+                  </select>
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Mua hàng</label>
+                  <select
+                    value={userPurchaseStatusFilter}
+                    onChange={(e) => {
+                      setUserPurchaseStatusFilter(e.target.value as 'ALL' | 'HAS_PURCHASED' | 'NO_PURCHASE');
+                      setUserPage(1);
+                    }}
+                    className={`w-full border rounded px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049] ${
+                      userPurchaseStatusFilter !== 'ALL'
+                        ? 'border-[#e60049] font-semibold text-[#e60049]'
+                        : 'border-gray-300'
+                    }`}
+                  >
+                    <option value="ALL">Tất cả</option>
+                    <option value="HAS_PURCHASED">Đã mua ≥ 1</option>
+                    <option value="NO_PURCHASE">Chưa mua gì</option>
+                  </select>
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Tài liệu đã mua</label>
+                  <AdminUserDocumentFilter
+                    products={products}
+                    selectedIds={userSelectedDocIds}
+                    onChangeSelectedIds={(ids) => {
+                      setUserSelectedDocIds(ids);
+                      setUserPage(1);
+                    }}
+                    matchMode={userDocMatchMode}
+                    onChangeMatchMode={(mode) => {
+                      setUserDocMatchMode(mode);
+                      setUserPage(1);
+                    }}
+                    ownerCountByProductId={ownerCountByProductId}
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Định dạng</label>
+                  <select
+                    value={userFormatFilter}
+                    onChange={(e) => {
+                      setUserFormatFilter(e.target.value as 'ALL' | UiFormatCode);
+                      setUserPage(1);
+                    }}
+                    className={`w-full border rounded px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049] ${
+                      userFormatFilter !== 'ALL'
+                        ? 'border-[#e60049] font-semibold text-[#e60049]'
+                        : 'border-gray-300'
+                    }`}
+                  >
+                    <option value="ALL">Tất cả định dạng</option>
+                    {UI_FORMATS.map((fmt) => (
+                      <option key={fmt} value={fmt}>
+                        {fmt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] font-bold text-gray-700 mb-1">Vai trò</label>
-                <select
-                  value={userRoleFilter}
-                  onChange={(e) => {
-                    setUserRoleFilter(e.target.value as any);
-                    setUserPage(1);
-                  }}
-                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049]"
-                >
-                  <option value="ALL">Tất cả vai trò</option>
-                  <option value="admin">Quản trị viên (Admin)</option>
-                  <option value="subadmin">Quản lý nhóm (Subadmin)</option>
-                  <option value="user">Học viên / User</option>
-                </select>
-              </div>
+              {(userPurchaseStatusFilter !== 'ALL' ||
+                userSelectedDocIds.length > 0 ||
+                userFormatFilter !== 'ALL') && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {userPurchaseStatusFilter === 'HAS_PURCHASED' && (
+                      <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold px-2 py-0.5 rounded-sm">
+                        Đã mua ≥ 1 tài liệu
+                      </span>
+                    )}
+                    {userPurchaseStatusFilter === 'NO_PURCHASE' && (
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 font-bold px-2 py-0.5 rounded-sm">
+                        Chưa mua tài liệu nào
+                      </span>
+                    )}
+                    {userSelectedDocIds.length > 0 && (
+                      <>
+                        <span className="bg-[#e60049] text-white font-bold px-2 py-0.5 rounded-sm">
+                          {userDocMatchMode === 'ALL'
+                            ? 'AND: Đã mua tất cả'
+                            : userDocMatchMode === 'ANY'
+                              ? 'OR: Đã mua bất kỳ'
+                              : 'Loại trừ: Chưa mua'}
+                        </span>
+                        {userSelectedDocIds.map((docId) => {
+                          const doc = productByIdMap.get(docId);
+                          const label = doc?.title || docId;
+                          return (
+                            <span
+                              key={docId}
+                              className="inline-flex items-center gap-1 bg-white border border-pink-300 text-gray-800 font-semibold px-2 py-0.5 rounded-sm"
+                            >
+                              <span className="max-w-[190px] truncate" title={label}>
+                                {label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUserSelectedDocIds((prev) => prev.filter((id) => id !== docId));
+                                  setUserPage(1);
+                                }}
+                                className="text-[#e60049] font-bold hover:text-red-700 cursor-pointer"
+                                title="Gỡ tài liệu này"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </>
+                    )}
+                    {userFormatFilter !== 'ALL' && (
+                      <span className="inline-flex items-center gap-1 bg-blue-50 border border-blue-200 text-blue-800 font-bold px-2 py-0.5 rounded-sm">
+                        <span>Định dạng: {userFormatFilter}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserFormatFilter('ALL');
+                            setUserPage(1);
+                          }}
+                          className="text-blue-700 hover:text-blue-900 cursor-pointer"
+                          title="Xóa lọc định dạng"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    )}
+                  </div>
 
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] font-bold text-gray-700 mb-1">Trạng thái</label>
-                <select
-                  value={userStatusFilter}
-                  onChange={(e) => {
-                    setUserStatusFilter(e.target.value as any);
-                    setUserPage(1);
-                  }}
-                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-[#e60049]"
-                >
-                  <option value="ALL">Tất cả trạng thái</option>
-                  <option value="active">Đang hoạt động</option>
-                  <option value="blocked">Đã khóa</option>
-                </select>
-              </div>
+                  <div className="flex items-center gap-3 ml-auto shrink-0">
+                    <span className="text-gray-600 font-semibold">
+                      Khớp: {filteredAdminUsers.length} / {adminUsers.length} tài khoản
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserPurchaseStatusFilter('ALL');
+                        setUserSelectedDocIds([]);
+                        setUserDocMatchMode('ALL');
+                        setUserFormatFilter('ALL');
+                        setUserPage(1);
+                      }}
+                      className="text-[#e60049] font-bold hover:underline cursor-pointer"
+                    >
+                      ✕ Xóa bộ lọc
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="overflow-x-auto">
