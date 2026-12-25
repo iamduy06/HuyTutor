@@ -401,6 +401,55 @@ export const telegramService = {
   },
 
   /**
+   * Bắn thông báo khi có đơn hàng Flashcard quy mô lớn ở chế độ Hướng 2 (Chờ Admin áp giá bằng tay)
+   */
+  async notifyAwaitingQuoteOrderCreated(order: SeedOrder | any): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active) return;
+      if (!effectiveBotToken || !effectiveChatId) return;
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(order.customer_name || 'Khách hàng');
+      const customerEmail = escapeTelegramHtml(order.customer_email || 'Chưa cung cấp');
+      const customerPhone = escapeTelegramHtml(order.customer_phone || '');
+      const items = Array.isArray(order.items) ? order.items : [];
+      const itemsText = items
+        .map((it: any) => `• ${escapeTelegramHtml(it.product_title || 'Gói Flashcard')} (${it.quantity || 1} tài khoản)`)
+        .join('\n');
+      const orderTime = formatVietnamDateTime(order.created_at);
+
+      const lines = [
+        '📝 <b>YÊU CẦU BÁO GIÁ THỦ CÔNG (HƯỚNG 2)</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        ...(customerPhone ? [`📱 <b>SĐT/Zalo:</b> ${customerPhone}`] : []),
+        '',
+        '📦 <b>Gói yêu cầu:</b>',
+        itemsText || '• Gói Flashcard quy mô lớn',
+        '━━━━━━━━━━━━━━━━━━━━',
+        '⏳ <b>Trạng thái:</b> Chờ Admin vào mục Đơn hàng để áp giá thủ công',
+        `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(orderTime)}`,
+      ];
+
+      await this.sendTelegramMessage(lines.join('\n'), {
+        botToken: effectiveBotToken,
+        chatId: effectiveChatId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyAwaitingQuoteOrderCreated] Lỗi gửi thông báo:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
    * Bắn thông báo khi đơn hàng đã thanh toán thành công (Trạng thái: paid)
    */
   async notifyOrderPaid(

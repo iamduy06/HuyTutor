@@ -7,6 +7,7 @@ import { adminController } from '../controllers/adminController';
 import { authController } from '../controllers/authController';
 import { userController } from '../controllers/userController';
 import { blogController } from '../controllers/blogController';
+import { flashcardController } from '../controllers/flashcardController';
 import cartRoutes from './cartRoutes';
 import { adminAuthMiddleware } from '../middlewares/adminAuth';
 import { requireAuth, optionalAuth } from '../middlewares/authMiddleware';
@@ -57,6 +58,17 @@ router.get('/blog/:slug', blogController.getPublicPostDetail);
 router.get('/orders/upgrade-quote', requireAuth, orderController.getUpgradeQuote);
 router.post('/orders', requireAuth, orderController.createOrder);
 router.get('/orders/:orderCode', optionalAuth, orderController.getOrderStatus);
+
+// 4.1 Luồng Thương mại & Quyền Flashcard (Bảng giá động, Báo giá, Đặt gói, Cách B)
+router.get('/flashcard/pricing-config', flashcardController.getPricingConfig);
+router.get('/flashcard/my-entitlements', requireAuth, flashcardController.getMyEntitlements);
+router.post('/flashcard/calculate-quote', requireAuth, flashcardController.calculateQuote);
+router.post('/flashcard/orders', requireAuth, flashcardController.createFlashcardOrder);
+router.post(
+  '/flashcard/pending-activations/:id/confirm',
+  requireAuth,
+  flashcardController.confirmPendingActivation
+);
 
 // 5. Luồng Webhook Thanh toán tự động (SePay VietQR)
 router.post('/webhook/sepay', webhookController.handleSepayWebhook);
@@ -128,6 +140,11 @@ router.post(
   '/admin/orders/:orderCode/reopen',
   adminAuthMiddleware,
   adminController.reopenRejectedOrder
+);
+router.post(
+  '/admin/orders/:orderCode/apply-quote',
+  adminAuthMiddleware,
+  adminController.applyManualQuoteToOrder
 );
 router.get('/admin/block-previews/:type', adminAuthMiddleware, adminController.getBlockPreviewImage);
 router.get('/admin/users', adminAuthMiddleware, adminController.getUsers);

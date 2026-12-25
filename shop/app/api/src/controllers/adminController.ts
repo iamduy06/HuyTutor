@@ -19,6 +19,11 @@ import {
 } from '../services/r2Service';
 import { submitOrderToGoogleForm } from '../services/googleFormService';
 import { telegramService } from '../services/telegramService';
+import { buildPaymentInstruction } from '../services/paymentService';
+import {
+  normalizePricingConfig,
+  validateFlashcardPricingConfig,
+} from '../services/flashcardPricingService';
 import { isSupabaseConfigured, supabaseAdmin } from '../config/supabase';
 import { mediaCleanupService } from '../services/mediaCleanupService';
 import type { CleanupReport } from '../services/mediaCleanupService';
@@ -1266,6 +1271,14 @@ export const adminController = {
         return;
       }
 
+      if (order.payment_status === 'awaiting_quote') {
+        res.status(400).json({
+          ok: false,
+          error: `Đơn hàng "${orderCode}" đang ở trạng thái chờ báo giá thủ công (awaiting_quote). Vui lòng áp giá thủ công trước khi duyệt thanh toán.`,
+        });
+        return;
+      }
+
       // Xử lý thời gian thanh toán thực tế do admin nhập (datetime-local hoặc ISO)
       let paidAtIso = new Date().toISOString();
       if (req.body?.paidAt) {
@@ -1509,6 +1522,87 @@ export const adminController = {
       res.status(500).json({
         ok: false,
         error: err?.message || 'Lỗi xử lý khôi phục đơn hàng về pending.',
+        details: err?.stack || String(err),
+      });
+    }
+  },
+
+  /**
+   * POST /api/admin/orders/:orderCode/apply-quote
+   * Hướng 2: Admin nhập giá áp thủ công cho đơn hàng đang awaiting_quote -> chuyển sang pending kèm VietQR
+   */
+  async applyManualQuoteToOrder(req: Request, res: Response): Promise<void> {
+    try {
+      const orderCode = String(req.params.orderCode || '').trim().toUpperCase();
+      if (!orderCode) {
+        res.status(400).json({ ok: false, error: 'Vui lòng cung cấp mã đơn hàng hợp lệ.' });
+        return;
+      }
+
+      const order = await dbService.getOrderByCode(orderCode);
+      if (!order) {
+        res.status(404).json({ ok: false, error: `Không tìm thấy đơn hàng mã "${orderCode}".` });
+        return;
+      }
+
+      if (order.payment_status !== 'awaiting_quote') {
+        res.status(400).json({
+          ok: false,
+          error: `Chỉ áp giá thủ công cho đơn hàng đang chờ báo giá (awaiting_quote). Trạng thái hiện tại: ${order.payment_status}.`,
+        });
+        return;
+      }
+
+      const rawAmount = Number(req.body?.quotedAmount);
+      if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+        res.status(400).json({
+          ok: false,
+          error: 'Số tiền báo giá áp dụng phải là số hợp lệ >= 0.',
+        });
+        return;
+      }
+
+      const quotedAmount = rawAmount;
+      const quoteNote = typeof req.body?.quoteNote === 'string' ? req.body.quoteNote.trim().slice(0, 500) : '';
+      const adminActor = req.user?.email || 'admin';
+      const nowIso = new Date().toISOString();
+
+      const updatedOrder = await dbService.updateOrderStatus(
+        order.order_code,
+        {
+          payment_status: 'pending',
+          subtotal_amount: quotedAmount,
+          discount_amount: 0,
+          total_amount: quotedAmount,
+          final_amount: quotedAmount,
+          quoted_by: adminActor,
+          quoted_at: nowIso,
+          quote_note: quoteNote,
+        },
+        { expectedCurrentStatus: 'awaiting_quote' }
+      );
+
+      if (!updatedOrder) {
+        res.status(409).json({
+          ok: false,
+          error: `Trạng thái đơn hàng ${order.order_code} đã thay đổi trước đó.`,
+        });
+        return;
+      }
+
+      const paymentInstruction = buildPaymentInstruction(updatedOrder);
+
+      res.json({
+        ok: true,
+        message: `Đã áp báo giá ${quotedAmount.toLocaleString('vi-VN')}đ cho đơn ${order.order_code} và chuyển sang trạng thái chờ thanh toán VietQR.`,
+        order: updatedOrder,
+        paymentInstruction,
+      });
+    } catch (err: any) {
+      console.error('[adminController.applyManualQuoteToOrder] Error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Lỗi áp giá thủ công cho đơn hàng.',
         details: err?.stack || String(err),
       });
     }
@@ -1844,10 +1938,23 @@ export const adminController = {
   async updateSiteConfig(req: Request, res: Response): Promise<void> {
     try {
       const key = String(req.params.key || '');
-      const { value } = req.body;
+      let { value } = req.body;
       if (!key) {
         res.status(400).json({ ok: false, error: 'Khóa cấu hình (key) không được để trống.' });
         return;
+      }
+      if (key === 'flashcard_pricing_engine_config') {
+        const normalized = normalizePricingConfig(value);
+        const validation = validateFlashcardPricingConfig(normalized);
+        if (!validation.valid) {
+          res.status(400).json({
+            ok: false,
+            error: `Cấu hình bảng giá Flashcard không hợp lệ: ${validation.errors.join(' | ')}`,
+            validationErrors: validation.errors,
+          });
+          return;
+        }
+        value = normalized;
       }
       const updatedValue = await dbService.updateSiteConfig(key, value);
       res.json({

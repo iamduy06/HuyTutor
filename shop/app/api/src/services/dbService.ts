@@ -159,8 +159,13 @@ export interface SeedOrder {
   total_amount: number;
   final_amount?: number;
   payment_method: 'sepay';
-  payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
+  payment_status: 'pending' | 'paid' | 'failed' | 'rejected' | 'awaiting_quote';
   status?: string;
+  order_type?: 'document' | 'flashcard_package';
+  flashcard_order_meta?: Record<string, any> | null;
+  quoted_by?: string | null;
+  quoted_at?: string | null;
+  quote_note?: string;
   payment_ref_id?: string;
   paid_at?: string;
   rejected_reason?: string;
@@ -772,6 +777,11 @@ function mapSupabaseOrderRow(row: any): SeedOrder {
     payment_method: row.payment_method,
     payment_status: paymentStatus,
     status: row.status,
+    order_type: row.order_type || 'document',
+    flashcard_order_meta: row.flashcard_order_meta || null,
+    quoted_by: row.quoted_by || null,
+    quoted_at: row.quoted_at || undefined,
+    quote_note: row.quote_note || '',
     payment_ref_id: row.payment_ref_id,
     paid_at: row.paid_at || undefined,
     rejected_reason: resolvedRejectedReason,
@@ -2005,18 +2015,22 @@ export const dbService = {
         invoice_company: '',
         invoice_tax_code: order.invoice_tax_or_cccd || '',
         invoice_address: order.invoice_address || '',
-        subtotal_amount: order.subtotal_amount || order.total_amount,
-        discount_percent: order.discount_percent || 0,
-        discount_amount: order.discount_amount || 0,
-        total_amount: order.subtotal_amount || order.total_amount,
-        final_amount: order.total_amount,
+        subtotal_amount: Math.round(order.subtotal_amount || order.total_amount),
+        discount_percent: Math.round(order.discount_percent || 0),
+        discount_amount: Math.round(order.discount_amount || 0),
+        total_amount: Math.round(order.subtotal_amount || order.total_amount),
+        final_amount: Math.round(order.total_amount),
         status:
           order.payment_status === 'paid'
             ? 'completed'
             : order.payment_status === 'rejected'
             ? 'cancelled'
+            : order.payment_status === 'awaiting_quote'
+            ? 'awaiting_quote'
             : 'pending',
         payment_status: order.payment_status || 'pending',
+        order_type: order.order_type || 'document',
+        flashcard_order_meta: order.flashcard_order_meta || null,
         payment_method: order.payment_method || 'vietqr',
         payment_ref_id: order.payment_ref_id || '',
         view_token: order.view_token || '',
@@ -2047,9 +2061,9 @@ export const dbService = {
             product_title: item.product_title,
             google_form_product_name: item.google_form_product_name || '',
             format_code: item.format_code,
-            unit_price: item.unit_price,
-            quantity: item.quantity,
-            subtotal: item.subtotal,
+            unit_price: Math.round(Number(item.unit_price) || 0),
+            quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
+            subtotal: Math.round(Number(item.subtotal) || 0),
           });
           if (itemErr) {
             console.error('[dbService] Error inserting order_item to Supabase:', itemErr);
@@ -2099,7 +2113,7 @@ export const dbService = {
   async updateOrderStatus(
     orderCode: string,
     updates: {
-      payment_status?: 'pending' | 'paid' | 'failed' | 'rejected';
+      payment_status?: 'pending' | 'paid' | 'failed' | 'rejected' | 'awaiting_quote';
       payment_ref_id?: string;
       paid_at?: string | null;
       google_form_submitted?: boolean;
@@ -2107,9 +2121,16 @@ export const dbService = {
       rejected_at?: string | null;
       rejected_by?: string | null;
       customer_note?: string;
+      subtotal_amount?: number;
+      discount_amount?: number;
+      total_amount?: number;
+      final_amount?: number;
+      quoted_by?: string | null;
+      quoted_at?: string | null;
+      quote_note?: string;
     },
     options?: {
-      expectedCurrentStatus?: 'pending' | 'paid' | 'failed' | 'rejected';
+      expectedCurrentStatus?: 'pending' | 'paid' | 'failed' | 'rejected' | 'awaiting_quote';
     }
   ): Promise<SeedOrder | null> {
     const normalized = orderCode.trim().toUpperCase();
@@ -2121,9 +2142,32 @@ export const dbService = {
           supabaseUpdates.status = 'completed';
         } else if (updates.payment_status === 'rejected') {
           supabaseUpdates.status = 'cancelled';
+        } else if (updates.payment_status === 'awaiting_quote') {
+          supabaseUpdates.status = 'awaiting_quote';
         } else if (updates.payment_status === 'pending') {
           supabaseUpdates.status = 'pending';
         }
+      }
+      if (updates.subtotal_amount !== undefined) {
+        supabaseUpdates.subtotal_amount = Math.round(updates.subtotal_amount);
+      }
+      if (updates.discount_amount !== undefined) {
+        supabaseUpdates.discount_amount = Math.round(updates.discount_amount);
+      }
+      if (updates.total_amount !== undefined) {
+        supabaseUpdates.total_amount = Math.round(updates.total_amount);
+      }
+      if (updates.final_amount !== undefined) {
+        supabaseUpdates.final_amount = Math.round(updates.final_amount);
+      }
+      if (updates.quoted_by !== undefined) {
+        supabaseUpdates.quoted_by = updates.quoted_by;
+      }
+      if (updates.quoted_at !== undefined) {
+        supabaseUpdates.quoted_at = updates.quoted_at;
+      }
+      if (updates.quote_note !== undefined) {
+        supabaseUpdates.quote_note = updates.quote_note;
       }
       if (updates.paid_at !== undefined) {
         supabaseUpdates.paid_at = updates.paid_at;
@@ -2251,6 +2295,18 @@ export const dbService = {
         ...(updates.payment_status !== undefined
           ? { payment_status: updates.payment_status }
           : {}),
+        ...(updates.total_amount !== undefined
+          ? { total_amount: updates.total_amount, final_amount: updates.final_amount ?? updates.total_amount }
+          : {}),
+        ...(updates.subtotal_amount !== undefined
+          ? { subtotal_amount: updates.subtotal_amount }
+          : {}),
+        ...(updates.discount_amount !== undefined
+          ? { discount_amount: updates.discount_amount }
+          : {}),
+        ...(updates.quoted_by !== undefined ? { quoted_by: updates.quoted_by } : {}),
+        ...(updates.quoted_at !== undefined ? { quoted_at: updates.quoted_at } : {}),
+        ...(updates.quote_note !== undefined ? { quote_note: updates.quote_note } : {}),
         ...(updates.payment_ref_id !== undefined
           ? { payment_ref_id: updates.payment_ref_id }
           : {}),
@@ -2300,7 +2356,15 @@ export const dbService = {
     }
 
     if (updates.payment_status === 'paid' && updatedOrder) {
-      await this.grantOrderToUserLibrary(updatedOrder);
+      if (updatedOrder.order_type !== 'flashcard_package') {
+        await this.grantOrderToUserLibrary(updatedOrder);
+      }
+      try {
+        const { flashcardEntitlementService } = await import('./flashcardEntitlementService');
+        await flashcardEntitlementService.provisionOrderEntitlements(updatedOrder);
+      } catch (entErr: any) {
+        console.error('[dbService] Flashcard entitlement provisioning error:', entErr?.message || entErr);
+      }
     }
 
     return updatedOrder;
@@ -2820,6 +2884,7 @@ export const dbService = {
   },
 
   async grantOrderToUserLibrary(order: SeedOrder): Promise<void> {
+    if (order.order_type === 'flashcard_package') return;
     let targetUser: SeedUser | null = null;
     if (order.user_id) {
       targetUser = await this.getUserById(order.user_id);
@@ -2920,6 +2985,7 @@ export const dbService = {
         .or(`user_id.eq.${user.id},customer_email.ilike.${cleanEmail}`);
       if (!error && Array.isArray(data)) {
         for (const row of data) {
+          if (row.order_type === 'flashcard_package') continue;
           const ord: SeedOrder = {
             id: row.id,
             user_id: user.id,

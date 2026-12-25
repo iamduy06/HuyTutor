@@ -1213,7 +1213,8 @@ export const orderController = {
         ok: true,
         order: safeOrder,
         mappedGoogleFormNote: mapFormatToGoogleFormNote(order.selected_format),
-        paymentInstruction: buildPaymentInstruction(order),
+        paymentInstruction:
+          order.payment_status === 'awaiting_quote' ? null : buildPaymentInstruction(order),
       });
     } catch (err: any) {
       res.status(500).json({
