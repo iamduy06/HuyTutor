@@ -11,6 +11,14 @@ export function getSsoUrl(): string {
   return "";
 }
 
+export function getShopUrl(): string {
+  const shopUrl = process.env.SHOP_URL;
+  if (shopUrl) {
+    return shopUrl.replace(/\/+$/, "");
+  }
+  return "";
+}
+
 export function getAppUrl(): string {
   const appUrl = process.env.APP_URL;
   if (appUrl) {

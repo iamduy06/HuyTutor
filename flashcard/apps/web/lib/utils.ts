@@ -41,9 +41,13 @@ export function isExpired(expiredAt: string | null): boolean {
  * Có quyền học đầy đủ khi:
  *   - Có record trong user_decks VÀ chưa hết hạn
  */
-export function hasFullAccess(expiredAt: string | null | undefined): boolean {
-  if (expiredAt === undefined) return false;  // không có record user_decks
-  return !isExpired(expiredAt);               // null → false → !false = true ✓
+export function hasFullAccess(
+  expiredAt: string | null | undefined,
+  isLifetime?: boolean
+): boolean {
+  if (isLifetime === true) return true;
+  if (expiredAt === undefined) return false;
+  return !isExpired(expiredAt);
 }
 
 export interface DeckAccess {
@@ -78,7 +82,8 @@ export interface Deck {
 export function getDeckAccess(
   user: { role: string } | null,
   deck: { access_level: any },
-  userDeck: { expired_at: string | null } | null
+  userDeck: { expired_at: string | null; is_lifetime?: boolean } | null,
+  options?: { hasSystemAccess?: boolean }
 ): DeckAccess {
   // Admin có toàn quyền
   if ((user?.role || '').toUpperCase() === "ADMIN") {
@@ -86,7 +91,10 @@ export function getDeckAccess(
   }
 
   const levels = deck.access_level || {};
-  const hasAssignment = userDeck !== null && !isExpired(userDeck.expired_at);
+  const hasAssignment =
+    userDeck !== null &&
+    (userDeck.is_lifetime === true || !isExpired(userDeck.expired_at));
+  const hasSystemAccess = Boolean(options?.hasSystemAccess);
   const isLoggedIn = user !== null;
 
   let canView = false;
@@ -102,8 +110,8 @@ export function getDeckAccess(
     canView = true;
     canLearnFull = true;
   }
-  // Rule 3: Paid - Dành cho người mua và CÒN HẠN
-  else if (levels.paid === true && hasAssignment) {
+  // Rule 3: Paid - Dành cho người mua (Toàn hệ thống hoặc deck còn hạn)
+  else if (levels.paid === true && (hasSystemAccess || hasAssignment)) {
     canView = true;
     canLearnFull = true;
   }

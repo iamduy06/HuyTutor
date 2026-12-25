@@ -3,9 +3,9 @@ import Link from "next/link";
 import { getServerToken } from "@/lib/serverAuth";
 import { hasFullAccess, formatDate } from "@/lib/utils";
 import { getApiUrl } from "@/lib/apiUrl";
+import { getShopUrl } from "@/lib/sso";
 import { Flame, BookOpen, Trophy, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FACEBOOK_URL } from "@/lib/constants";
 import { DashboardDeckList } from "./DashboardDeckList";
 
 const GAMES = [
@@ -48,6 +48,11 @@ export default async function DashboardPage() {
   const filteredUserDecks = dashboardData?.userDecks ?? [];
   const extraPublicDecks = dashboardData?.extraPublicDecks ?? [];
   const wordCountMap = dashboardData?.wordCountMap ?? {};
+  const systemAccess = dashboardData?.systemAccess ?? null;
+  const pendingActivations = dashboardData?.pendingActivations ?? [];
+  const studentGroupMembership = dashboardData?.studentGroupMembership ?? null;
+  const shopUrl = (dashboardData?.shopUrl || getShopUrl() || "").replace(/\/+$/, "");
+  const shopFlashcardHref = shopUrl ? `${shopUrl}/flashcard` : "";
 
   // Stats: count active = assigned có hạn + tất cả public
   const maxStreak = filteredUserDecks.reduce((s: number, ud: any) => Math.max(s, (ud.streak as number) ?? 0), 0);
@@ -56,7 +61,8 @@ export default async function DashboardPage() {
   const activeAssigned = filteredUserDecks.filter((ud: any) => {
     const levels = ud.deck?.access_level ?? {};
     if (levels.public === true || levels.auth === true) return true;
-    return hasFullAccess(ud.expired_at as string | null);
+    if (systemAccess?.hasAccess || ud.unlocked_by_system) return true;
+    return hasFullAccess(ud.expired_at as string | null, Boolean(ud.is_lifetime));
   }).length;
 
   const activeCount = activeAssigned + extraPublicDecks.length;
@@ -92,10 +98,25 @@ export default async function DashboardPage() {
         <div className="bg-white rounded-2xl border-2 border-dashed border-[#f0e0e7] p-10 text-center">
           <div className="text-4xl mb-3">📚</div>
           <h3 className="font-bold text-[#1a1a2e] mb-2">Bạn chưa có Flashcard nào</h3>
-          <p className="text-muted-foreground text-sm mb-4">Liên hệ admin để được cấp quyền truy cập</p>
+          <p className="text-muted-foreground text-sm mb-4">Đăng ký gói hoặc mua tài liệu có Flashcard tại Shop để bắt đầu học</p>
           <div className="flex gap-3 justify-center flex-wrap">
-            <Button variant="brand" asChild><Link href={FACEBOOK_URL} target="_blank">💬 Liên hệ</Link></Button>
+            {shopFlashcardHref && (
+              <Button variant="brand" asChild><a href={shopFlashcardHref} target="_blank" rel="noreferrer">Đăng ký gói Flashcard</a></Button>
+            )}
           </div>
+          {pendingActivations.length > 0 && (
+            <div className="mt-6 text-left">
+              <DashboardDeckList
+                filteredUserDecks={[]}
+                extraPublicDecks={[]}
+                wordCountMap={{}}
+                shopUrl={shopUrl}
+                systemAccess={systemAccess}
+                pendingActivations={pendingActivations}
+                studentGroupMembership={studentGroupMembership}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -133,107 +154,13 @@ export default async function DashboardPage() {
             filteredUserDecks={filteredUserDecks}
             extraPublicDecks={extraPublicDecks}
             wordCountMap={wordCountMap}
+            shopUrl={shopUrl}
+            systemAccess={systemAccess}
+            pendingActivations={pendingActivations}
+            studentGroupMembership={studentGroupMembership}
           />
         </>
       )}
-    </div>
-  );
-}
-
-// ── Inline DeckCard component for dashboard ──────────────────────────────────
-interface DeckCardProps {
-  title: string;
-  description: string | null;
-  accessLevel: any; // update to any for flexibility
-  active: boolean;
-  words: number;
-  streak: number;
-  progressPercent: number;
-  expiredAt: string | null;
-  deckId: string;
-  showExpiry: boolean;
-  isAssigned: boolean;
-}
-
-function DeckCard({
-  title, description, accessLevel, active, words, streak,
-  progressPercent, expiredAt, deckId, showExpiry, isAssigned
-}: DeckCardProps) {
-  const levels = accessLevel ?? {};
-  const isFree = levels.public === true || levels.auth === true;
-
-  return (
-    <div className={`bg-white rounded-2xl border-2 p-5 flex flex-col transition-all hover:shadow-md ${active ? "border-[#f0e0e7] hover:border-brand" : "border-red-200"
-      }`}>
-      {/* Title + badges */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <h3
-          className="font-bold text-[#1a1a2e] text-sm leading-snug line-clamp-2 flex-1 min-w-0 cursor-default"
-          title={title}
-        >
-          {title}
-        </h3>
-        <div className="flex flex-col items-end gap-1 flex-shrink-0">
-          {isAssigned && levels.paid === true ? (
-            <span className={`text-xs font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${active ? "bg-green-100 text-green-700" : "bg-red-100 text-red-600"}`}>
-              {active ? "Còn hạn" : "Hết hạn"}
-            </span>
-          ) : (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 whitespace-nowrap">
-              🌐 Miễn phí
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex flex-col gap-3 flex-1">
-        <div className="text-xs text-muted-foreground flex gap-3">
-          <span>📝 {words} từ</span>
-          {streak > 0 && <span>🔥 Streak: {streak} ngày</span>}
-        </div>
-
-        {progressPercent > 0 && (
-          <div>
-            <div className="flex justify-between text-xs text-muted-foreground mb-1">
-              <span>Tiến độ</span><span>{progressPercent}%</span>
-            </div>
-            <div className="h-1.5 bg-[#f0e0e7] rounded-full overflow-hidden">
-              <div className="h-full bg-brand rounded-full transition-all"
-                style={{ width: `${progressPercent}%` }} />
-            </div>
-          </div>
-        )}
-
-        {isAssigned && !active ? (
-          <div className="text-xs text-red-500 font-bold bg-red-50 p-2 rounded-lg border border-red-100">
-            ⚠️ Đã hết hạn. Vui lòng liên hệ để được hỗ trợ.
-          </div>
-        ) : (
-          <>
-            {showExpiry && expiredAt && (
-              <div className={`text-xs font-medium ${active ? "text-green-600" : "text-red-500"}`}>
-                {active ? "✅" : "⛔"} Hạn: {new Date(expiredAt).toLocaleDateString("vi-VN")}
-              </div>
-            )}
-            {showExpiry && !expiredAt && (
-              <div className="text-xs text-green-600 font-medium">♾️ Không giới hạn thời gian</div>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* Button */}
-      <div className="mt-3">
-        {active
-          ? <Link href={`/learning/${deckId}`} className="flex w-full items-center justify-center gap-1 py-2 px-4 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-[#c0003a] transition-colors">
-            Học ngay →
-          </Link>
-          : <a href={FACEBOOK_URL} target="_blank" rel="noreferrer" className="flex w-full items-center justify-center gap-1 py-2 px-4 rounded-lg border-2 border-[#f0e0e7] text-sm font-semibold hover:border-brand hover:text-brand transition-colors">
-            💬 Gia hạn
-          </a>
-        }
-      </div>
     </div>
   );
 }

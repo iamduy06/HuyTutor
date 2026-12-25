@@ -24,6 +24,7 @@ const nextConfig = {
     SSO_URL: process.env.SSO_URL,
     APP_URL: process.env.APP_URL,
     SUPPORT_URL: process.env.SUPPORT_URL,
+    SHOP_URL: process.env.SHOP_URL,
   },
   async rewrites() {
     const rawApiUrl = process.env.API_URL;

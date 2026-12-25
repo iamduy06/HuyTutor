@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { Menu, X, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -10,19 +11,21 @@ import { Button } from "@/components/ui/button";
 import { 
   LayoutDashboard, Users, BookOpen, 
   BarChart3, ArrowLeftRight, Monitor, Shield,
-  Upload, Download
+  Upload, Download, UserCheck
 } from "lucide-react";
 
 interface NavItem {
   href: string;
   label: string;
   icon: any;
+  badgeKey?: "joinRequests";
 }
 
 const navItems: NavItem[] = [
   { href: "/admin",               label: "Tổng quan",     icon: LayoutDashboard },
   { href: "/admin/users",         label: "Người dùng",    icon: Users           },
   { href: "/admin/subadmins",     label: "SubAdmin",      icon: Shield          },
+  { href: "/admin/join-requests", label: "Hàng đợi nhóm", icon: UserCheck, badgeKey: "joinRequests" },
   { href: "/admin/decks",         label: "Flashcard",    icon: BookOpen        },
   { href: "/admin/groupdecks",    label: "Nhóm bộ đề",    icon: ArrowLeftRight  },
   { href: "/admin/devices",       label: "Thiết bị",      icon: Monitor         },
@@ -34,6 +37,17 @@ const navItems: NavItem[] = [
 export function AdminSidebar() {
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
+
+  const { data: pendingBadgeCount } = useQuery({
+    queryKey: ["admin-join-requests-badge"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/join-requests?status=pending");
+      if (!res.ok) return 0;
+      const json = await res.json().catch(() => ({}));
+      return Number(json.pendingCount ?? 0);
+    },
+    staleTime: 30 * 1000,
+  });
 
   // Close sidebar when navigating
   useEffect(() => {
@@ -68,9 +82,15 @@ export function AdminSidebar() {
               )}
             >
               <item.icon className="w-4 h-4 flex-shrink-0" />
-              {item.label}
+              <span className="truncate">{item.label}</span>
+              {item.badgeKey === "joinRequests" && (pendingBadgeCount ?? 0) > 0 && (
+                <span className="ml-auto px-1.5 py-0.5 text-[10px] font-extrabold rounded-sm bg-brand text-white">
+                  {pendingBadgeCount}
+                </span>
+              )}
               <ChevronRight className={cn(
-                "w-3 h-3 ml-auto transition-opacity",
+                "w-3 h-3 transition-opacity",
+                item.badgeKey === "joinRequests" && (pendingBadgeCount ?? 0) > 0 ? "" : "ml-auto",
                 pathname === item.href ? "opacity-100" : "opacity-0 group-hover:opacity-100"
               )} />
             </Link>
@@ -118,7 +138,12 @@ export function AdminSidebar() {
                 )}
               >
                 <item.icon className="w-5 h-5 flex-shrink-0" />
-                {item.label}
+                <span>{item.label}</span>
+                {item.badgeKey === "joinRequests" && (pendingBadgeCount ?? 0) > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 text-[10px] font-extrabold rounded-sm bg-brand text-white">
+                    {pendingBadgeCount}
+                  </span>
+                )}
               </Link>
             ))}
           </nav>
