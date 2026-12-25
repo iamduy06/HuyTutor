@@ -2727,6 +2727,75 @@ export const dbService = {
     return counts;
   },
 
+  async getUserLibraryOwnershipMap(): Promise<
+    Map<string, Array<{ product_slug: string; product_title: string; format_code: string }>>
+  > {
+    const ownershipMap = new Map<
+      string,
+      Array<{ product_slug: string; product_title: string; format_code: string }>
+    >();
+
+    if (shouldTrySupabaseAuth() && supabaseAdmin) {
+      const PAGE_SIZE = 1000;
+      let from = 0;
+      let hasError = false;
+
+      while (true) {
+        const { data, error } = await supabaseAdmin
+          .from('user_library')
+          .select('user_id, product_slug, product_title, format_code')
+          .eq('is_active', true)
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (error) {
+          handleSupabaseAuthError(error);
+          hasError = true;
+          break;
+        }
+
+        if (!Array.isArray(data) || data.length === 0) {
+          break;
+        }
+
+        for (const item of data) {
+          if (!item.user_id) continue;
+          const list = ownershipMap.get(item.user_id) || [];
+          list.push({
+            product_slug: item.product_slug || '',
+            product_title: item.product_title || '',
+            format_code: item.format_code || '',
+          });
+          ownershipMap.set(item.user_id, list);
+        }
+
+        if (data.length < PAGE_SIZE) {
+          break;
+        }
+        from += PAGE_SIZE;
+      }
+
+      if (!hasError) {
+        return ownershipMap;
+      }
+      ownershipMap.clear();
+    }
+
+    const db = loadLocalDb();
+    for (const item of db.user_library || []) {
+      if (item.user_id && item.is_active !== false) {
+        const list = ownershipMap.get(item.user_id) || [];
+        list.push({
+          product_slug: item.product_slug || '',
+          product_title: item.product_title || '',
+          format_code: item.format_code || '',
+        });
+        ownershipMap.set(item.user_id, list);
+      }
+    }
+    return ownershipMap;
+  },
+
   async getUserSessions(userId: string): Promise<SeedUserSession[]> {
     const now = new Date();
     if (shouldTrySupabaseAuth() && supabaseAdmin) {

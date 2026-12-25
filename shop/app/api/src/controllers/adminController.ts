@@ -1520,16 +1520,63 @@ export const adminController = {
    */
   async getUsers(_req: Request, res: Response): Promise<void> {
     try {
-      const [users, sessionCountMap, libraryCountMap] = await Promise.all([
+      const [users, sessionCountMap, libraryOwnershipMap, allProducts] = await Promise.all([
         dbService.getAllUsers(),
         dbService.getActiveSessionCountMap(),
-        dbService.getUserLibraryCountMap(),
+        dbService.getUserLibraryOwnershipMap(),
+        dbService.getProducts({ includeInactive: true }),
       ]);
-      const enrichedUsers = users.map((u) => ({
-        ...toPublicUserProfile(u),
-        activeSessions: sessionCountMap.get(u.id) || 0,
-        purchasedDocumentsCount: libraryCountMap.get(u.id) || 0,
-      }));
+
+      const bySlug = new Map<string, (typeof allProducts)[number]>();
+      const byId = new Map<string, (typeof allProducts)[number]>();
+      const byTitle = new Map<string, (typeof allProducts)[number]>();
+      for (const prod of allProducts) {
+        if (prod.slug) bySlug.set(String(prod.slug).toLowerCase().trim(), prod);
+        if (prod.id) byId.set(String(prod.id).toLowerCase().trim(), prod);
+        if (prod.title) byTitle.set(String(prod.title).toLowerCase().trim(), prod);
+      }
+
+      const enrichedUsers = users.map((u) => {
+        const rawItems = libraryOwnershipMap.get(u.id) || [];
+        const seenKeys = new Set<string>();
+        const purchasedDocuments: Array<{
+          productId: string;
+          productSlug: string;
+          productTitle: string;
+          formatCode: string;
+        }> = [];
+
+        for (const item of rawItems) {
+          const cleanSlug = String(item.product_slug || '').toLowerCase().trim();
+          const cleanTitle = String(item.product_title || '').toLowerCase().trim();
+          const matchedProd =
+            (cleanSlug ? bySlug.get(cleanSlug) || byId.get(cleanSlug) : undefined) ||
+            (cleanTitle ? byTitle.get(cleanTitle) : undefined);
+
+          const productId = matchedProd?.id || item.product_slug || '';
+          const productSlug = matchedProd?.slug || item.product_slug || '';
+          const productTitle = matchedProd?.title || item.product_title || item.product_slug || '';
+          const formatCode = item.format_code || '';
+          const dedupeKey = `${productId.toLowerCase()}::${formatCode.toLowerCase()}`;
+
+          if (seenKeys.has(dedupeKey)) continue;
+          seenKeys.add(dedupeKey);
+
+          purchasedDocuments.push({
+            productId,
+            productSlug,
+            productTitle,
+            formatCode,
+          });
+        }
+
+        return {
+          ...toPublicUserProfile(u),
+          activeSessions: sessionCountMap.get(u.id) || 0,
+          purchasedDocumentsCount: rawItems.length,
+          purchasedDocuments,
+        };
+      });
 
       res.json({
         ok: true,
