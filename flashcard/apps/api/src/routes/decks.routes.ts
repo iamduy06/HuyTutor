@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { getAdminClient } from '../config/supabase.js';
 import { optionalAuth } from '../middlewares/auth.js';
 import { getWordCountMap, computeLevelStr, fetchAllFlashcardRowsForDeck } from '../services/deckService.js';
+import { getUserSystemAccess } from '../services/accessService.js';
 import { validate } from '../middlewares/validate.js';
 import { 
   extractTabs, 
@@ -154,21 +155,26 @@ router.get('/decks/:id/content', validate({ params: deckIdParamSchema }), option
     return res.status(404).json({ error: 'Not found' });
   }
 
-  // Check user permission
+  // Check user permission (Unified Deck Access: A.I / A.II System Access + user_decks)
   const user = req.user;
-  let userDeck: { expired_at: string | null } | null = null;
+  let userDeck: { expired_at: string | null; is_lifetime?: boolean } | null = null;
+  let hasSystemAccess = false;
 
   if (user) {
-    const { data: ud } = await admin
-      .from('user_decks')
-      .select('expired_at')
-      .eq('user_id', user.id)
-      .eq('deck_id', id)
-      .maybeSingle();
+    const [{ data: ud }, sysAccess] = await Promise.all([
+      admin
+        .from('user_decks')
+        .select('expired_at, is_lifetime')
+        .eq('user_id', user.id)
+        .eq('deck_id', id)
+        .maybeSingle(),
+      getUserSystemAccess(admin, user.id),
+    ]);
     userDeck = ud;
+    hasSystemAccess = sysAccess.hasAccess;
   }
 
-  const access = getDeckAccess(user ?? null, deck as any, userDeck);
+  const access = getDeckAccess(user ?? null, deck as any, userDeck, { hasSystemAccess });
 
   if (!access.canLearnFull && !access.isPreview) {
     return res.status(403).json({ error: 'Forbidden: Access required' });

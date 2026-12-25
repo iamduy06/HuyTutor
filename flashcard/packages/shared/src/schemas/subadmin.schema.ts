@@ -19,6 +19,7 @@ export const subadminUpdateUserSchema = z.object({
     "remove_device",
     "reset_devices",
     "change_max_devices",
+    "toggle_system_access",
   ]),
   role: z.enum(["USER", "SUBADMIN"]).optional(),
   deck_id: z.string().optional(),
@@ -26,6 +27,8 @@ export const subadminUpdateUserSchema = z.object({
   device_id: z.string().optional(),
   max_devices: z.coerce.number().nullable().optional(),
   password: z.string().min(6, "Mật khẩu tối thiểu 6 ký tự").optional(),
+  has_system_access: z.boolean().optional(),
+  group_id: z.string().optional(),
 });
 
 export const subadminBrandingSchema = z.object({

@@ -20,17 +20,17 @@ router.get('/admin/subadmins', async (_req: Request, res: Response) => {
   const { data: groups, error } = await supabase
     .from('groups')
     .select(`
-      id, name, max_users, max_device_per_user, is_system, system_type, created_at, branding,
+      id, name, max_users, student_capacity, word_member_quota, word_tier_upgraded, word_plan_expired_at, system_access_quota, system_access_expired_at, max_device_per_user, is_system, system_type, created_at, branding,
       group_decks(
         deck_id, max_users, expired_at, 
         deck:decks(title)
       ),
       group_users(
-        is_subadmin,
+        is_subadmin, has_system_access,
         user:users(
           id, email, role, created_at, max_devices,
           user_devices!user_devices_user_id_fkey(device_id, device_name, ip_address, last_seen),
-          user_decks(deck_id, expired_at, progress_percent, learned_count, deck:decks(title))
+          user_decks(deck_id, expired_at, personal_expired_at, group_expired_at, is_lifetime, progress_percent, learned_count, deck:decks(title))
         )
       )
     `)
@@ -63,6 +63,7 @@ router.get('/admin/subadmins', async (_req: Request, res: Response) => {
           max_devices: u?.max_devices,
           is_subadmin: isSubadmin,
           is_group_subadmin: isSubadmin,
+          has_system_access: Boolean(gu.has_system_access),
           device_count: u?.user_devices?.length || 0,
           deck_count: deckCount,
           personal_deck_count: deckCount,
@@ -157,9 +158,19 @@ const adminUpdateSubadminGroupHandler = async (req: Request, res: Response) => {
     }
   }
 
+  const updateFields: Record<string, any> = { name, max_users, max_device_per_user };
+  if (max_users !== undefined) {
+    const { count: subCount } = await supabase
+      .from('group_users')
+      .select('*', { count: 'exact', head: true })
+      .eq('group_id', id)
+      .eq('is_subadmin', true);
+    updateFields.student_capacity = Math.max(0, Number(max_users) - (subCount || 1));
+  }
+
   const { error } = await supabase
     .from('groups')
-    .update({ name, max_users, max_device_per_user })
+    .update(updateFields)
     .eq('id', id);
 
   if (error) return res.status(500).json({ error: error.message });
@@ -191,32 +202,15 @@ router.delete('/admin/subadmins/groups/:id', async (req: Request, res: Response)
 });
 
 /**
- * Recalculate groups.max_users as SUM(group_decks.max_users)
- * Keeps group quota automatically synchronized with deck quotas.
+ * Đọc sức chứa học viên hiện tại của nhóm từ student_capacity (không ghi đè bằng SUM(group_decks.max_users))
  */
-async function syncGroupMaxUsers(supabase: any, groupId: string): Promise<number> {
-  const { data: decks, error } = await supabase
-    .from('group_decks')
-    .select('max_users')
-    .eq('group_id', groupId);
-
-  if (error) {
-    console.error(`[syncGroupMaxUsers] Failed to fetch group_decks for group ${groupId}:`, error);
-    return 0;
-  }
-
-  const total = (decks ?? []).reduce((sum: number, d: any) => sum + (Number(d.max_users) || 0), 0);
-
-  const { error: updateError } = await supabase
+async function getGroupMaxUsers(supabase: any, groupId: string): Promise<number> {
+  const { data: grp } = await supabase
     .from('groups')
-    .update({ max_users: total })
-    .eq('id', groupId);
-
-  if (updateError) {
-    console.error(`[syncGroupMaxUsers] Failed to update groups.max_users for group ${groupId}:`, updateError);
-  }
-
-  return total;
+    .select('max_users, student_capacity')
+    .eq('id', groupId)
+    .maybeSingle();
+  return Number(grp?.max_users ?? 21);
 }
 
 // POST /admin/subadmins/groups/:id/actions - Advanced group operations
@@ -290,8 +284,7 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
 
     if (gdError) return res.status(500).json({ error: gdError.message });
 
-    // Synchronize total group quota: groups.max_users = SUM(group_decks.max_users)
-    const totalMaxUsers = await syncGroupMaxUsers(supabase, id);
+    const totalMaxUsers = await getGroupMaxUsers(supabase, id);
 
     if (assign_all_users) {
       const { data: members } = await supabase
@@ -340,8 +333,7 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
 
     if (updateError) return res.status(500).json({ error: updateError.message });
 
-    // Synchronize total group quota: groups.max_users = SUM(group_decks.max_users)
-    const totalMaxUsers = await syncGroupMaxUsers(supabase, id);
+    const totalMaxUsers = await getGroupMaxUsers(supabase, id);
 
     return res.status(200).json({ success: true, totalMaxUsers });
   }
@@ -372,8 +364,7 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
       console.warn(`[revoke_group_deck] Failed to clear group_user_decks for group ${id}, deck ${deck_id}:`, gudError.message);
     }
 
-    // Synchronize total group quota: groups.max_users = SUM(group_decks.max_users)
-    const totalMaxUsers = await syncGroupMaxUsers(supabase, id);
+    const totalMaxUsers = await getGroupMaxUsers(supabase, id);
 
     return res.status(200).json({ success: true, totalMaxUsers });
   }

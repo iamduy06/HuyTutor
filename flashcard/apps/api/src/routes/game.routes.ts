@@ -3,7 +3,8 @@ import type { Request, Response } from 'express';
 import { requireAuth } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { getAdminClient } from '../config/supabase.js';
-import { extractTabs, getGameVocabQuerySchema } from '@huytutor/shared';
+import { getUserSystemAccess } from '../services/accessService.js';
+import { extractTabs, getGameVocabQuerySchema, hasFullAccess } from '@huytutor/shared';
 import type { FlashcardRow, VocabItem } from '@huytutor/shared';
 import { shuffle, deduplicateVocab } from '../utils/gameUtils.js';
 
@@ -25,11 +26,14 @@ router.get(
 
   const admin = getAdminClient();
 
-  // 1. Fetch user_decks
-  const { data: userDecks, error: udErr } = await admin
-    .from('user_decks')
-    .select('deck_id, expired_at, deck:decks(id, title, access_level)')
-    .eq('user_id', user.id);
+  // 1. Fetch user_decks & system access
+  const [{ data: userDecks, error: udErr }, systemAccess] = await Promise.all([
+    admin
+      .from('user_decks')
+      .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
+      .eq('user_id', user.id),
+    getUserSystemAccess(admin, user.id),
+  ]);
 
   if (udErr) {
     return res.status(500).json({
@@ -41,16 +45,36 @@ router.get(
     });
   }
 
-  // 2. Filter accessible decks
-  const accessibleDecks = (userDecks ?? []).filter((ud: any) => {
-    const levels = ud.deck?.access_level ?? {};
-    if (levels.public || levels.auth) return true;
-    if (levels.paid) {
-      if (!ud.expired_at) return true;
-      return new Date(ud.expired_at) > new Date();
+  // 2. Filter accessible decks (including A.I / A.II system access & ADMIN)
+  const accessibleMap = new Map<string, { deck_id: string; title: string }>();
+  for (const ud of userDecks ?? []) {
+    const levels = (ud as any).deck?.access_level ?? {};
+    const ok =
+      user.role === 'ADMIN' ||
+      levels.public ||
+      levels.auth ||
+      (levels.paid && (systemAccess.hasAccess || hasFullAccess(ud.expired_at, Boolean((ud as any).is_lifetime))));
+    if (ok) {
+      accessibleMap.set(ud.deck_id as string, {
+        deck_id: ud.deck_id as string,
+        title: (ud as any).deck?.title ?? ud.deck_id,
+      });
     }
-    return false;
-  });
+  }
+
+  if (systemAccess.hasAccess || user.role === 'ADMIN') {
+    const { data: paidDecks } = await admin
+      .from('decks')
+      .select('id, title, access_level')
+      .eq('access_level->>paid', 'true');
+    for (const d of paidDecks ?? []) {
+      if (!accessibleMap.has(d.id)) {
+        accessibleMap.set(d.id, { deck_id: d.id, title: d.title });
+      }
+    }
+  }
+
+  const accessibleDecks = Array.from(accessibleMap.values());
 
   if (accessibleDecks.length === 0) {
     return res.status(200).json({ vocab: [], deckTitle: 'Tất cả', totalCount: 0 });
@@ -61,14 +85,14 @@ router.get(
   let deckTitle = 'Tất cả deck';
 
   if (deckId === 'all') {
-    targetDeckIds = accessibleDecks.map((ud: any) => ud.deck_id as string);
+    targetDeckIds = accessibleDecks.map((ud) => ud.deck_id);
   } else {
-    const found = accessibleDecks.find((ud: any) => ud.deck_id === deckId);
+    const found = accessibleDecks.find((ud) => ud.deck_id === deckId);
     if (!found) {
       return res.status(403).json({ error: 'Forbidden: deck not accessible' });
     }
     targetDeckIds = [deckId];
-    deckTitle = (found as any).deck?.title ?? deckId;
+    deckTitle = found.title ?? deckId;
   }
 
   // 4. Fetch flashcards
@@ -110,10 +134,13 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
   const user = req.user!;
   const admin = getAdminClient();
 
-  const { data: userDecks, error: udErr } = await admin
-    .from('user_decks')
-    .select('deck_id, expired_at, deck:decks(id, title, access_level)')
-    .eq('user_id', user.id);
+  const [{ data: userDecks, error: udErr }, systemAccess] = await Promise.all([
+    admin
+      .from('user_decks')
+      .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
+      .eq('user_id', user.id),
+    getUserSystemAccess(admin, user.id),
+  ]);
 
   if (udErr) {
     return res.status(500).json({
@@ -125,21 +152,41 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
     });
   }
 
-  const accessible = (userDecks ?? []).filter((ud: any) => {
-    const levels = ud.deck?.access_level ?? {};
-    if (levels.public || levels.auth) return true;
-    if (levels.paid) {
-      if (!ud.expired_at) return true;
-      return new Date(ud.expired_at) > new Date();
+  const accessibleMap = new Map<string, { deck_id: string; title: string }>();
+  for (const ud of userDecks ?? []) {
+    const levels = (ud as any).deck?.access_level ?? {};
+    const ok =
+      user.role === 'ADMIN' ||
+      levels.public ||
+      levels.auth ||
+      (levels.paid && (systemAccess.hasAccess || hasFullAccess(ud.expired_at, Boolean((ud as any).is_lifetime))));
+    if (ok) {
+      accessibleMap.set(ud.deck_id as string, {
+        deck_id: ud.deck_id as string,
+        title: (ud as any).deck?.title ?? ud.deck_id,
+      });
     }
-    return false;
-  });
+  }
+
+  if (systemAccess.hasAccess || user.role === 'ADMIN') {
+    const { data: paidDecks } = await admin
+      .from('decks')
+      .select('id, title, access_level')
+      .eq('access_level->>paid', 'true');
+    for (const d of paidDecks ?? []) {
+      if (!accessibleMap.has(d.id)) {
+        accessibleMap.set(d.id, { deck_id: d.id, title: d.title });
+      }
+    }
+  }
+
+  const accessible = Array.from(accessibleMap.values());
 
   if (accessible.length === 0) {
     return res.status(200).json({ decks: [] });
   }
 
-  const deckIds = accessible.map((ud: any) => ud.deck_id as string);
+  const deckIds = accessible.map((ud) => ud.deck_id);
 
   const { data: flashcards, error: fcErr } = await admin
     .from('flashcards')
@@ -177,11 +224,11 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
     });
   });
 
-  const deckOptions = accessible.map((ud: any) => ({
-    deck_id: ud.deck_id as string,
-    title: (ud.deck as any)?.title ?? ud.deck_id,
-    wordCount: wordCountMap[ud.deck_id as string] ?? 0,
-    tabs: tabsMap[ud.deck_id as string] ?? [],
+  const deckOptions = accessible.map((ud) => ({
+    deck_id: ud.deck_id,
+    title: ud.title,
+    wordCount: wordCountMap[ud.deck_id] ?? 0,
+    tabs: tabsMap[ud.deck_id] ?? [],
   }));
 
   return res.status(200).json({ decks: deckOptions });

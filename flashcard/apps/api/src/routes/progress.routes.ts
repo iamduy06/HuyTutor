@@ -3,8 +3,9 @@ import type { Request, Response } from 'express';
 import { requireAuth } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { z } from 'zod';
-import { updateProgressSchema } from '@huytutor/shared';
+import { updateProgressSchema, hasFullAccess } from '@huytutor/shared';
 import { getAdminClient } from '../config/supabase.js';
+import { EPOCH_EXPIRED_ISO, getUserSystemAccess } from '../services/accessService.js';
 
 const router = Router();
 
@@ -39,14 +40,15 @@ router.post(
     const admin = getAdminClient();
 
     // Check deck permissions
-    const [{ data: deck }, { data: existing }] = await Promise.all([
+    const [{ data: deck }, { data: existing }, systemAccess] = await Promise.all([
       admin.from('decks').select('access_level').eq('id', deck_id).single(),
       admin
         .from('user_decks')
-        .select('streak, last_studied_at, learned_count, progress_percent, expired_at')
+        .select('streak, last_studied_at, learned_count, progress_percent, expired_at, is_lifetime')
         .eq('user_id', user.id)
         .eq('deck_id', deck_id)
         .maybeSingle(),
+      getUserSystemAccess(admin, user.id),
     ]);
 
     if (!deck) {
@@ -61,12 +63,9 @@ router.post(
     const isFreeAccess = levels.public === true || levels.auth === true;
     const isPaidOnly = levels.paid === true && !isFreeAccess;
 
-    if (isPaidOnly) {
-      if (!existing) {
-        return res.status(403).json({ error: 'Forbidden: no access' });
-      }
-      if (existing.expired_at && new Date(existing.expired_at) < new Date()) {
-        return res.status(403).json({ error: 'Forbidden: Gói học đã hết hạn' });
+    if (isPaidOnly && user.role !== 'ADMIN' && !systemAccess.hasAccess) {
+      if (!existing || !hasFullAccess(existing.expired_at, Boolean(existing.is_lifetime))) {
+        return res.status(403).json({ error: 'Forbidden: Gói học chưa được kích hoạt hoặc đã hết hạn' });
       }
     }
 
@@ -111,17 +110,23 @@ router.post(
       streak = 1;
     }
 
-    const { error } = await admin.from('user_decks').upsert(
-      {
-        user_id: user.id,
-        deck_id,
-        learned_count: Math.max(learned_count ?? 0, existing?.learned_count ?? 0),
-        progress_percent: Math.max(progress_percent ?? 0, existing?.progress_percent ?? 0),
-        streak,
-        last_studied_at: now.toISOString(),
-      },
-      { onConflict: 'user_id,deck_id' }
-    );
+    const upsertPayload: Record<string, any> = {
+      user_id: user.id,
+      deck_id,
+      learned_count: Math.max(learned_count ?? 0, existing?.learned_count ?? 0),
+      progress_percent: Math.max(progress_percent ?? 0, existing?.progress_percent ?? 0),
+      streak,
+      last_studied_at: now.toISOString(),
+    };
+    if (!existing && isPaidOnly) {
+      // Bảo toàn trạng thái chưa sở hữu deck riêng khi lưu tiến độ cho người dùng Toàn hệ thống / ADMIN
+      upsertPayload.expired_at = EPOCH_EXPIRED_ISO;
+      upsertPayload.is_lifetime = false;
+    }
+
+    const { error } = await admin
+      .from('user_decks')
+      .upsert(upsertPayload, { onConflict: 'user_id,deck_id' });
 
     if (error) {
       return res.status(500).json({

@@ -7,6 +7,10 @@ import { requireRole } from '../middlewares/roleGuard.js';
 import { getAdminClient } from '../config/supabase.js';
 import { validate } from '../middlewares/validate.js';
 import { memoryCache } from '../services/cacheService.js';
+import {
+  computeEffectiveDeckExpiredAt,
+  moveUserToRegisteredSystemGroup,
+} from '../services/accessService.js';
 import { 
   generatePassword, 
   subadminCreateUserSchema, 
@@ -16,6 +20,8 @@ import {
 } from '@huytutor/shared';
 
 const router = Router();
+const GENERIC_SUBADMIN_ERROR =
+  'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.';
 
 // Middleware: must be SUBADMIN or ADMIN
 router.use('/subadmin', requireAuth, requireRole('SUBADMIN', 'ADMIN'));
@@ -206,7 +212,9 @@ router.get('/subadmin/overview', async (req: Request, res: Response) => {
 
   const { data: managedGroups } = await admin
     .from('group_users')
-    .select('group_id, groups(id, name, max_users, branding)')
+    .select(
+      'group_id, groups(id, name, max_users, student_capacity, word_member_quota, word_tier_upgraded, word_plan_expired_at, system_access_quota, system_access_expired_at, branding)'
+    )
     .eq('user_id', me.id)
     .eq('is_subadmin', true);
 
@@ -216,9 +224,40 @@ router.get('/subadmin/overview', async (req: Request, res: Response) => {
     return res.status(403).json({ error: 'No managed groups' });
   }
 
-  const { count: managedCount } = me.role === 'SUBADMIN'
-    ? await admin.from('group_users').select('*', { count: 'exact', head: true }).in('group_id', groupIds)
-    : await admin.from('users').select('*', { count: 'exact', head: true });
+  let activeStudentsCount = 0;
+  let pendingRequestsCount = 0;
+  let activeSystemStudentsCount = 0;
+
+  if (me.role === 'SUBADMIN') {
+    const [{ count: activeStud }, { count: pendCount }, { count: sysStud }] = await Promise.all([
+      admin
+        .from('group_users')
+        .select('*', { count: 'exact', head: true })
+        .in('group_id', groupIds)
+        .eq('is_subadmin', false),
+      admin
+        .from('group_join_requests')
+        .select('*', { count: 'exact', head: true })
+        .in('group_id', groupIds)
+        .eq('status', 'pending'),
+      admin
+        .from('group_users')
+        .select('*', { count: 'exact', head: true })
+        .in('group_id', groupIds)
+        .eq('is_subadmin', false)
+        .eq('has_system_access', true),
+    ]);
+    activeStudentsCount = activeStud ?? 0;
+    pendingRequestsCount = pendCount ?? 0;
+    activeSystemStudentsCount = sysStud ?? 0;
+  } else {
+    const { count: allUsersCount } = await admin
+      .from('users')
+      .select('*', { count: 'exact', head: true });
+    activeStudentsCount = allUsersCount ?? 0;
+  }
+
+  const managedCount = activeStudentsCount + pendingRequestsCount;
 
   let myDecks: any[] = [];
   if (me.role === 'SUBADMIN') {
@@ -241,7 +280,7 @@ router.get('/subadmin/overview', async (req: Request, res: Response) => {
     myDecks = (groupDecks ?? []).map((gd: any) => {
       const usedKey = `${gd.group_id}_${gd.deck_id}`;
       const used = usedSlotsMap[usedKey] ?? 0;
-      const max = gd.max_users != null ? Number(gd.max_users) : 10;
+      const max = gd.max_users != null ? Number(gd.max_users) : 20;
       return {
         id: gd.deck_id,
         title: gd.deck?.title ?? 'Flashcard',
@@ -267,20 +306,46 @@ router.get('/subadmin/overview', async (req: Request, res: Response) => {
     }));
   }
 
-  const totalMaxUsers = me.role === 'SUBADMIN'
-    ? (managedGroups ?? []).reduce((acc: number, g: any) => acc + (g.groups?.max_users ?? 0), 0)
-    : 0;
+  const totalMaxUsers =
+    me.role === 'SUBADMIN'
+      ? (managedGroups ?? []).reduce((acc: number, g: any) => {
+          const cap =
+            g.groups?.student_capacity !== undefined && g.groups?.student_capacity !== null
+              ? Number(g.groups.student_capacity)
+              : Math.max(0, Number(g.groups?.max_users ?? 21) - 1);
+          return acc + cap;
+        }, 0)
+      : 0;
 
-  const hasBrandingAccess = me.role === 'ADMIN' || (managedGroups ?? []).some(
-    (g: any) => g.groups?.branding?.allow_custom_branding === true
+  const totalSystemQuota = (managedGroups ?? []).reduce(
+    (acc: number, g: any) => acc + Math.max(0, Number(g.groups?.system_access_quota ?? 0) - 1),
+    0
   );
+
+  const primaryGroupRaw = (managedGroups ?? [])[0]?.groups;
+  const primaryGroup: any = Array.isArray(primaryGroupRaw) ? primaryGroupRaw[0] : primaryGroupRaw;
+  const hasBrandingAccess =
+    me.role === 'ADMIN' ||
+    (managedGroups ?? []).some((g: any) => g.groups?.branding?.allow_custom_branding === true);
 
   return res.status(200).json({
     me,
     managedGroups: managedGroups ?? [],
-    managedCount: managedCount ?? 0,
+    managedCount,
+    activeStudentsCount,
+    pendingRequestsCount,
     myDecks: myDecks ?? [],
     totalMaxUsers,
+    systemAccessSummary: {
+      studentSlotsMax: totalSystemQuota,
+      activeSystemStudentsCount,
+      expiredAt: primaryGroup?.system_access_expired_at || null,
+    },
+    wordPlanSummary: {
+      wordMemberQuota: Number(primaryGroup?.word_member_quota || 0),
+      wordPlanExpiredAt: primaryGroup?.word_plan_expired_at || null,
+    },
+    shopUrl: (process.env.SHOP_URL || '').replace(/\/+$/, ''),
     hasBrandingAccess,
   });
 });
@@ -293,7 +358,9 @@ router.get('/subadmin/users', async (req: Request, res: Response) => {
 
   const { data: managedGroups } = await admin
     .from('group_users')
-    .select('group_id, groups(id, name, max_users, max_device_per_user)')
+    .select(
+      'group_id, groups(id, name, max_users, student_capacity, word_member_quota, word_tier_upgraded, word_plan_expired_at, system_access_quota, system_access_expired_at, max_device_per_user)'
+    )
     .eq('user_id', me.id)
     .eq('is_subadmin', true);
 
@@ -304,9 +371,19 @@ router.get('/subadmin/users', async (req: Request, res: Response) => {
       users: [],
       managed_groups: [],
       me: { ...me, current_managed: 0, max_managed_users: 0 },
-      ...(page !== undefined || limit !== undefined ? {
-        pagination: { page: 1, limit: 20, totalItems: 0, totalPages: 1, hasNextPage: false, hasPrevPage: false }
-      } : {})
+      shopUrl: (process.env.SHOP_URL || '').replace(/\/+$/, ''),
+      ...(page !== undefined || limit !== undefined
+        ? {
+            pagination: {
+              page: 1,
+              limit: 20,
+              totalItems: 0,
+              totalPages: 1,
+              hasNextPage: false,
+              hasPrevPage: false,
+            },
+          }
+        : {}),
     });
   }
 
@@ -314,27 +391,99 @@ router.get('/subadmin/users', async (req: Request, res: Response) => {
   const selectOpts = isPaginated ? { count: 'exact' as const } : undefined;
   const rawLimit = Number(limit);
   const limitNum = [10, 20, 30, 50, 100].includes(rawLimit) ? rawLimit : 20;
-  const totalMax = (managedGroups ?? []).reduce(
-    (acc: number, g: any) => acc + (g.groups?.max_users ?? 0),
-    0
-  );
+  const totalMax = (managedGroups ?? []).reduce((acc: number, g: any) => {
+    const cap =
+      g.groups?.student_capacity !== undefined && g.groups?.student_capacity !== null
+        ? Number(g.groups.student_capacity)
+        : Math.max(0, Number(g.groups?.max_users ?? 21) - 1);
+    return acc + cap;
+  }, 0);
 
-  let userQuery = admin
-    .from('users')
-    .select(
-      'id, email, role, created_at, max_devices, user_devices(id, device_id, device_name, ip_address, last_seen), user_decks(id, deck_id, expired_at, learned_count, progress_percent, streak, deck:decks(title))',
-      selectOpts
-    )
-    .order('created_at', { ascending: false });
+  let pendingCount = 0;
+  let activeStudentsCount = 0;
+  let activeSystemStudentsCount = 0;
+  const sysAccessMap = new Map<string, { group_id: string; has_system_access: boolean; is_subadmin: boolean }>();
+  const activePerGroup = new Map<string, number>();
+  const activeSysPerGroup = new Map<string, number>();
+  const pendingPerGroup = new Map<string, number>();
 
   if (me.role !== 'ADMIN') {
-    const { data: groupMemberIds } = await admin
-      .from('group_users')
-      .select('user_id')
-      .in('group_id', groupIds);
+    const [{ data: groupMembers }, { data: pendingReqs }] = await Promise.all([
+      admin
+        .from('group_users')
+        .select('user_id, group_id, is_subadmin, has_system_access')
+        .in('group_id', groupIds)
+        .eq('is_subadmin', false),
+      admin
+        .from('group_join_requests')
+        .select('group_id')
+        .in('group_id', groupIds)
+        .eq('status', 'pending'),
+    ]);
 
-    const memberIds = Array.from(new Set((groupMemberIds ?? []).map((m: any) => m.user_id)));
+    pendingCount = (pendingReqs ?? []).length;
+    for (const pr of pendingReqs ?? []) {
+      pendingPerGroup.set(pr.group_id, (pendingPerGroup.get(pr.group_id) ?? 0) + 1);
+    }
+
+    for (const gm of groupMembers ?? []) {
+      sysAccessMap.set(gm.user_id, {
+        group_id: gm.group_id,
+        has_system_access: Boolean(gm.has_system_access),
+        is_subadmin: Boolean(gm.is_subadmin),
+      });
+      activePerGroup.set(gm.group_id, (activePerGroup.get(gm.group_id) ?? 0) + 1);
+      if (gm.has_system_access) {
+        activeSystemStudentsCount++;
+        activeSysPerGroup.set(gm.group_id, (activeSysPerGroup.get(gm.group_id) ?? 0) + 1);
+      }
+    }
+    activeStudentsCount = (groupMembers ?? []).length;
+
+    const perGroupQuotas: Record<string, any> = {};
+    let totalSysQuota = 0;
+    let totalSysStudentSlotsMax = 0;
+    let totalWordMemberQuota = 0;
+    let firstActiveSysGroup: any = null;
+    let firstWordGroup: any = null;
+
+    for (const mg of managedGroups ?? []) {
+      const grpRaw = mg.groups;
+      const grp: any = Array.isArray(grpRaw) ? grpRaw[0] : grpRaw;
+      const gid = mg.group_id;
+      const cap =
+        grp?.student_capacity !== undefined && grp?.student_capacity !== null
+          ? Number(grp.student_capacity)
+          : Math.max(0, Number(grp?.max_users ?? 21) - 1);
+      const sysQuota = Number(grp?.system_access_quota ?? 0);
+      const sysSlotsMax = Math.max(0, sysQuota - 1);
+      const wordQuota = Number(grp?.word_member_quota ?? 0);
+
+      totalSysQuota += sysQuota;
+      totalSysStudentSlotsMax += sysSlotsMax;
+      totalWordMemberQuota += wordQuota;
+      if (sysQuota > 0 && !firstActiveSysGroup) firstActiveSysGroup = grp;
+      if (wordQuota > 0 && !firstWordGroup) firstWordGroup = grp;
+
+      perGroupQuotas[gid] = {
+        group_id: gid,
+        group_name: grp?.name || '',
+        student_capacity: cap,
+        active_students: activePerGroup.get(gid) ?? 0,
+        pending_requests: pendingPerGroup.get(gid) ?? 0,
+        system_access_quota: sysQuota,
+        system_student_slots_max: sysSlotsMax,
+        active_system_students: activeSysPerGroup.get(gid) ?? 0,
+        system_access_expired_at: grp?.system_access_expired_at || null,
+        word_member_quota: wordQuota,
+        word_plan_expired_at: grp?.word_plan_expired_at || null,
+      };
+    }
+
+    const memberIds = Array.from(new Set((groupMembers ?? []).map((m: any) => m.user_id)));
     if (memberIds.length === 0) {
+      const primaryGrpRaw = (managedGroups ?? [])[0]?.groups;
+      const primaryGrp: any = Array.isArray(primaryGrpRaw) ? primaryGrpRaw[0] : primaryGrpRaw;
       return res.status(200).json({
         users: [],
         managed_groups: managedGroups ?? [],
@@ -343,8 +492,25 @@ router.get('/subadmin/users', async (req: Request, res: Response) => {
           email: me.email,
           role: me.role,
           max_managed_users: totalMax,
-          current_managed: 0,
+          current_managed: pendingCount,
+          active_students: 0,
+          pending_requests_count: pendingCount,
         },
+        group_quotas: {
+          student_capacity: totalMax,
+          active_students: 0,
+          pending_requests: pendingCount,
+          system_access_quota: totalSysQuota,
+          system_student_slots_max: totalSysStudentSlotsMax,
+          active_system_students: 0,
+          system_access_expired_at:
+            firstActiveSysGroup?.system_access_expired_at || primaryGrp?.system_access_expired_at || null,
+          word_member_quota: totalWordMemberQuota,
+          word_plan_expired_at:
+            firstWordGroup?.word_plan_expired_at || primaryGrp?.word_plan_expired_at || null,
+        },
+        per_group_quotas: perGroupQuotas,
+        shopUrl: (process.env.SHOP_URL || '').replace(/\/+$/, ''),
         ...(isPaginated
           ? {
               pagination: {
@@ -359,56 +525,243 @@ router.get('/subadmin/users', async (req: Request, res: Response) => {
           : {}),
       });
     }
-    userQuery = userQuery.in('id', memberIds);
+
+    let userQuery = admin
+      .from('users')
+      .select(
+        'id, email, role, created_at, max_devices, user_devices(id, device_id, device_name, ip_address, last_seen), user_decks(id, deck_id, expired_at, personal_expired_at, group_expired_at, is_lifetime, learned_count, progress_percent, streak, deck:decks(title))',
+        selectOpts
+      )
+      .in('id', memberIds)
+      .order('created_at', { ascending: false });
+
+    if (search && typeof search === 'string' && search.trim()) {
+      userQuery = userQuery.ilike('email', `%${search.trim()}%`);
+    }
+
+    let users: any[] | null = null;
+    let totalCount = 0;
+    let pageNum = 1;
+
+    if (isPaginated) {
+      pageNum = Math.max(1, parseInt((page as string) || '1', 10));
+      const from = (pageNum - 1) * limitNum;
+      const to = from + limitNum - 1;
+      const { data, count, error } = await userQuery.range(from, to);
+      if (error) {
+        console.error('[subadmin] GET /subadmin/users paginated query error:', error);
+        return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
+      users = data;
+      totalCount = count ?? 0;
+    } else {
+      const { data, error } = await userQuery;
+      if (error) {
+        console.error('[subadmin] GET /subadmin/users query error:', error);
+        return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
+      users = data;
+      totalCount = users?.length || 0;
+    }
+
+    const enrichedUsers = (users ?? []).map((u: any) => ({
+      ...u,
+      has_system_access: sysAccessMap.get(u.id)?.has_system_access ?? false,
+      group_id: sysAccessMap.get(u.id)?.group_id || null,
+    }));
+
+    const totalPages = Math.ceil(totalCount / limitNum) || 1;
+    const primaryGrpRaw = (managedGroups ?? [])[0]?.groups;
+    const primaryGrp: any = Array.isArray(primaryGrpRaw) ? primaryGrpRaw[0] : primaryGrpRaw;
+
+    return res.status(200).json({
+      users: enrichedUsers,
+      managed_groups: managedGroups ?? [],
+      me: {
+        id: me.id,
+        email: me.email,
+        role: me.role,
+        max_managed_users: totalMax,
+        current_managed: activeStudentsCount + pendingCount,
+        active_students: activeStudentsCount,
+        pending_requests_count: pendingCount,
+      },
+      group_quotas: {
+        student_capacity: totalMax,
+        active_students: activeStudentsCount,
+        pending_requests: pendingCount,
+        system_access_quota: totalSysQuota,
+        system_student_slots_max: totalSysStudentSlotsMax,
+        active_system_students: activeSystemStudentsCount,
+        system_access_expired_at:
+          firstActiveSysGroup?.system_access_expired_at || primaryGrp?.system_access_expired_at || null,
+        word_member_quota: totalWordMemberQuota,
+        word_plan_expired_at:
+          firstWordGroup?.word_plan_expired_at || primaryGrp?.word_plan_expired_at || null,
+      },
+      per_group_quotas: perGroupQuotas,
+      shopUrl: (process.env.SHOP_URL || '').replace(/\/+$/, ''),
+      ...(isPaginated
+        ? {
+            pagination: {
+              page: pageNum,
+              limit: limitNum,
+              totalItems: totalCount,
+              totalPages,
+              hasNextPage: pageNum < totalPages,
+              hasPrevPage: pageNum > 1,
+            },
+          }
+        : {}),
+    });
   }
+
+  // ADMIN view of /subadmin/users
+  let adminUserQuery = admin
+    .from('users')
+    .select(
+      'id, email, role, created_at, max_devices, user_devices(id, device_id, device_name, ip_address, last_seen), user_decks(id, deck_id, expired_at, personal_expired_at, group_expired_at, is_lifetime, learned_count, progress_percent, streak, deck:decks(title))',
+      selectOpts
+    )
+    .order('created_at', { ascending: false });
 
   if (search && typeof search === 'string' && search.trim()) {
-    userQuery = userQuery.ilike('email', `%${search.trim()}%`);
+    adminUserQuery = adminUserQuery.ilike('email', `%${search.trim()}%`);
   }
 
-  let users: any[] | null = null;
-  let totalCount = 0;
-  let pageNum = 1;
+  let adminUsers: any[] | null = null;
+  let adminTotal = 0;
+  let adminPage = 1;
 
   if (isPaginated) {
-    pageNum = Math.max(1, parseInt((page as string) || '1', 10));
-    const from = (pageNum - 1) * limitNum;
+    adminPage = Math.max(1, parseInt((page as string) || '1', 10));
+    const from = (adminPage - 1) * limitNum;
     const to = from + limitNum - 1;
-
-    const { data, count, error } = await userQuery.range(from, to);
-    if (error) return res.status(500).json({ error: error.message });
-    users = data;
-    totalCount = count ?? 0;
-  } else {
-    const { data, error } = await userQuery;
-    if (error) return res.status(500).json({ error: error.message });
-    users = data;
-    totalCount = users?.length || 0;
+      const { data, count, error } = await adminUserQuery.range(from, to);
+      if (error) {
+        console.error('[subadmin] ADMIN paginated users query error:', error);
+        return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
+      adminUsers = data;
+      adminTotal = count ?? 0;
+    } else {
+      const { data, error } = await adminUserQuery;
+      if (error) {
+        console.error('[subadmin] ADMIN users query error:', error);
+        return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
+    adminUsers = data;
+    adminTotal = adminUsers?.length || 0;
   }
 
-  const totalPages = Math.ceil(totalCount / limitNum) || 1;
-
+  const adminTotalPages = Math.ceil(adminTotal / limitNum) || 1;
   return res.status(200).json({
-    users: users ?? [],
+    users: adminUsers ?? [],
     managed_groups: managedGroups ?? [],
     me: {
       id: me.id,
       email: me.email,
       role: me.role,
-      max_managed_users: totalMax,
-      current_managed: totalCount,
+      max_managed_users: 999999,
+      current_managed: adminTotal,
     },
-    ...(isPaginated ? {
-      pagination: {
-        page: pageNum,
-        limit: limitNum,
-        totalItems: totalCount,
-        totalPages,
-        hasNextPage: pageNum < totalPages,
-        hasPrevPage: pageNum > 1,
-      }
-    } : {})
+    shopUrl: (process.env.SHOP_URL || '').replace(/\/+$/, ''),
+    ...(isPaginated
+      ? {
+          pagination: {
+            page: adminPage,
+            limit: limitNum,
+            totalItems: adminTotal,
+            totalPages: adminTotalPages,
+            hasNextPage: adminPage < adminTotalPages,
+            hasPrevPage: adminPage > 1,
+          },
+        }
+      : {}),
   });
+});
+
+// GET /subadmin/join-requests - Danh sách yêu cầu thêm tài khoản đã tồn tại đang chờ Super Admin duyệt
+router.get('/subadmin/join-requests', async (req: Request, res: Response) => {
+  const me = req.user!;
+  const admin = getAdminClient();
+
+  let groupIds: string[] = [];
+  if (me.role !== 'ADMIN') {
+    const { data: managed } = await admin
+      .from('group_users')
+      .select('group_id')
+      .eq('user_id', me.id)
+      .eq('is_subadmin', true);
+    groupIds = (managed ?? []).map((g: any) => g.group_id);
+    if (groupIds.length === 0) {
+      return res.status(200).json({ requests: [] });
+    }
+  }
+
+  let query = admin
+    .from('group_join_requests')
+    .select(
+      'id, group_id, target_user_id, assign_all_decks, custom_expired_at, status, reject_reason, created_at, reviewed_at, target_user:users!group_join_requests_target_user_id_fkey(id, email, full_name), group:groups(id, name)'
+    )
+    .order('created_at', { ascending: false });
+
+  if (me.role !== 'ADMIN') {
+    query = query.in('group_id', groupIds);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    console.error('[subadmin] GET /subadmin/join-requests error:', error);
+    return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+  }
+
+  return res.status(200).json({ requests: data ?? [] });
+});
+
+// DELETE /subadmin/join-requests/:id - Group Admin hủy yêu cầu chờ duyệt để thu hồi slot tạm giữ
+router.delete('/subadmin/join-requests/:id', validate({ params: idParamSchema }), async (req: Request, res: Response) => {
+  const me = req.user!;
+  const id = req.params.id as string;
+  const admin = getAdminClient();
+
+  const { data: jr } = await admin
+    .from('group_join_requests')
+    .select('id, group_id, status')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (!jr) {
+    return res.status(404).json({ error: 'Không tìm thấy yêu cầu.' });
+  }
+  if (jr.status !== 'pending') {
+    return res.status(400).json({ error: 'Chỉ có thể hủy yêu cầu đang ở trạng thái chờ duyệt.' });
+  }
+
+  if (me.role !== 'ADMIN') {
+    const { data: isManaged } = await admin
+      .from('group_users')
+      .select('id')
+      .eq('user_id', me.id)
+      .eq('group_id', jr.group_id)
+      .eq('is_subadmin', true)
+      .maybeSingle();
+    if (!isManaged) {
+      return res.status(403).json({ error: 'Bạn không có quyền hủy yêu cầu này.' });
+    }
+  }
+
+  const { error } = await admin
+    .from('group_join_requests')
+    .update({ status: 'cancelled' })
+    .eq('id', id)
+    .eq('status', 'pending');
+
+  if (error) {
+    console.error('[subadmin] DELETE /subadmin/join-requests error:', error);
+    return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+  }
+  return res.status(200).json({ success: true, message: 'Đã hủy yêu cầu và giải phóng slot.' });
 });
 
 // POST /subadmin/users
@@ -417,7 +770,7 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
   const { email, role = 'USER', password: customPw, group_id, assign_all_decks, expired_at } = req.body;
 
   if (!email) {
-    return res.status(400).json({ error: 'Email required' });
+    return res.status(400).json({ error: 'Vui lòng nhập Email học viên.' });
   }
 
   const admin = getAdminClient();
@@ -437,6 +790,7 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
     return res.status(403).json({ error: 'Bạn không quản lý nhóm nào để thêm thành viên' });
   }
 
+  let groupStudentCapacity = 20;
   if (me.role !== 'ADMIN') {
     const { data: isManaged } = await admin
       .from('group_users')
@@ -450,19 +804,30 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
       return res.status(403).json({ error: 'Bạn không có quyền quản lý nhóm này' });
     }
 
-    const { data: group } = await admin
-      .from('groups')
-      .select('max_users')
-      .eq('id', targetGroupId)
-      .single();
+    const [{ data: group }, { count: activeStud }, { count: pendCount }] = await Promise.all([
+      admin.from('groups').select('max_users, student_capacity').eq('id', targetGroupId).single(),
+      admin
+        .from('group_users')
+        .select('*', { count: 'exact', head: true })
+        .eq('group_id', targetGroupId)
+        .eq('is_subadmin', false),
+      admin
+        .from('group_join_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('group_id', targetGroupId)
+        .eq('status', 'pending'),
+    ]);
 
-    const { count } = await admin
-      .from('group_users')
-      .select('*', { count: 'exact', head: true })
-      .eq('group_id', targetGroupId);
+    groupStudentCapacity =
+      group?.student_capacity !== undefined && group?.student_capacity !== null
+        ? Number(group.student_capacity)
+        : Math.max(0, Number(group?.max_users ?? 21) - 1);
 
-    if (group && count !== null && count >= group.max_users) {
-      return res.status(403).json({ error: 'Nhóm đã đạt giới hạn thành viên tối đa' });
+    const usedTotal = (activeStud ?? 0) + (pendCount ?? 0);
+    if (usedTotal >= groupStudentCapacity) {
+      return res.status(403).json({
+        error: 'Nhóm đã đạt giới hạn học viên tối đa (bao gồm các yêu cầu đang chờ Admin duyệt).',
+      });
     }
   }
 
@@ -471,21 +836,97 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
   // 1. Kiểm tra tài khoản đã tồn tại hay chưa
   const { data: existingUser } = await admin
     .from('users')
-    .select('id')
+    .select('id, role')
     .eq('email', cleanEmail)
     .maybeSingle();
 
   if (existingUser) {
-    return res.status(400).json({ error: 'Email này đã tồn tại trên hệ thống' });
+    // Chặn tìm kiếm/lộ thông tin nếu là ADMIN hoặc SUBADMIN
+    const exRole = String(existingUser.role || '').toUpperCase();
+    if (exRole === 'ADMIN' || exRole === 'SUBADMIN') {
+      return res.status(400).json({
+        error: 'Không tìm thấy tài khoản khả dụng để thêm vào nhóm.',
+      });
+    }
+
+    // Kiểm tra nhóm hiện tại của user: Nếu đang thuộc bất kỳ nhóm thường nào (is_system = false) -> CHẶN
+    const { data: exGroups } = await admin
+      .from('group_users')
+      .select('group_id, group:groups(is_system)')
+      .eq('user_id', existingUser.id);
+
+    const inRegularGroup = (exGroups ?? []).some(
+      (g: any) => g.group && g.group.is_system === false
+    );
+    if (inRegularGroup) {
+      return res.status(400).json({
+        error: 'Không tìm thấy tài khoản khả dụng để thêm vào nhóm.',
+      });
+    }
+
+    // Kiểm tra đã có yêu cầu pending ở nhóm nào chưa -> CHẶN
+    const { data: existingPending } = await admin
+      .from('group_join_requests')
+      .select('id, group_id')
+      .eq('target_user_id', existingUser.id)
+      .eq('status', 'pending')
+      .maybeSingle();
+
+    if (existingPending) {
+      return res.status(400).json({
+        error: 'Tài khoản này đang có yêu cầu thêm vào nhóm chờ Super Admin duyệt.',
+      });
+    }
+
+    if (!targetGroupId) {
+      return res.status(400).json({ error: 'Vui lòng chọn nhóm để gửi yêu cầu.' });
+    }
+
+    // Tài khoản hợp lệ (chỉ ở nhóm hệ thống hoặc chưa có nhóm) -> Tạo yêu cầu hàng đợi chờ Super Admin duyệt
+    const customExpiryIso = expired_at
+      ? expired_at.includes('T')
+        ? expired_at
+        : `${expired_at}T23:59:59Z`
+      : null;
+
+    const { data: insertedReq, error: reqErr } = await admin
+      .from('group_join_requests')
+      .insert({
+        group_id: targetGroupId,
+        target_user_id: existingUser.id,
+        requested_by: me.id,
+        assign_all_decks: Boolean(assign_all_decks),
+        custom_expired_at: customExpiryIso,
+        status: 'pending',
+      })
+      .select('*')
+      .single();
+
+    if (reqErr) {
+      if (reqErr.code === '23505') {
+        return res.status(400).json({
+        error: 'Tài khoản này đang có yêu cầu chờ duyệt ở nhóm khác.',
+      });
+    }
+    console.error('[subadmin] Insert join request error:', reqErr);
+    return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+  }
+
+    return res.status(200).json({
+      queued: true,
+      request: insertedReq,
+      message:
+        'Tài khoản đã tồn tại trên hệ thống. Yêu cầu đã được gửi tới Super Admin xét duyệt và tạm giữ 1 slot.',
+    });
   }
 
   const password = customPw?.trim() || 'goidangkyflashcard';
-  // CRITICAL SECURITY FIX (SEC-002): Subadmins can NEVER create accounts with ADMIN or SUBADMIN role
+  // CRITICAL SECURITY FIX: Subadmins can NEVER create accounts with ADMIN or SUBADMIN role
   const targetRole = me.role === 'ADMIN' ? role : 'USER';
   const hashedPassword = await bcrypt.hash(password, 10);
   const userId = crypto.randomUUID();
 
-  // 2. Tạo tài khoản trong public.users với password_hash tự chủ
+  // 2. Tạo tài khoản mới trong public.users với password_hash tự chủ
   const { data: newUser, error: insertErr } = await admin
     .from('users')
     .insert({
@@ -500,7 +941,8 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
     .single();
 
   if (insertErr) {
-    return res.status(400).json({ error: insertErr.message });
+    console.error('[subadmin] Create student account error:', insertErr);
+    return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
   }
 
   // 3. Gán thành viên vào nhóm
@@ -509,20 +951,28 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
       group_id: targetGroupId,
       user_id: userId,
       is_subadmin: false,
+      has_system_access: false,
     });
 
-    // Race condition post-verification for max_users
+    // Race condition post-verification for student_capacity
     if (me.role !== 'ADMIN') {
-      const { data: grp } = await admin.from('groups').select('max_users').eq('id', targetGroupId).single();
-      const { count: finalCount } = await admin
-        .from('group_users')
-        .select('*', { count: 'exact', head: true })
-        .eq('group_id', targetGroupId);
+      const [{ count: finalStud }, { count: finalPend }] = await Promise.all([
+        admin
+          .from('group_users')
+          .select('*', { count: 'exact', head: true })
+          .eq('group_id', targetGroupId)
+          .eq('is_subadmin', false),
+        admin
+          .from('group_join_requests')
+          .select('*', { count: 'exact', head: true })
+          .eq('group_id', targetGroupId)
+          .eq('status', 'pending'),
+      ]);
 
-      if (grp && finalCount !== null && finalCount > grp.max_users) {
+      if ((finalStud ?? 0) + (finalPend ?? 0) > groupStudentCapacity) {
         await admin.from('group_users').delete().eq('group_id', targetGroupId).eq('user_id', userId);
         await admin.from('users').delete().eq('id', userId);
-        return res.status(403).json({ error: 'Nhóm đã đạt giới hạn thành viên tối đa' });
+        return res.status(403).json({ error: 'Nhóm đã đạt giới hạn học viên tối đa' });
       }
     }
   }
@@ -539,7 +989,7 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
       const groupUserDeckRows: any[] = [];
 
       for (const gd of groupDecks) {
-        const max = gd.max_users != null ? Number(gd.max_users) : 10;
+        const max = gd.max_users != null ? Number(gd.max_users) : 20;
         const { count: used } = await admin
           .from('group_user_decks')
           .select('*', { count: 'exact', head: true })
@@ -554,7 +1004,8 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
             ).getTime();
             if (gd.expired_at) {
               const groupTime = new Date(gd.expired_at).getTime();
-              finalExpiry = chosenTime < groupTime ? new Date(chosenTime).toISOString() : gd.expired_at;
+              finalExpiry =
+                chosenTime < groupTime ? new Date(chosenTime).toISOString() : gd.expired_at;
             } else {
               finalExpiry = new Date(chosenTime).toISOString();
             }
@@ -563,7 +1014,9 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
           userDeckRows.push({
             user_id: userId,
             deck_id: gd.deck_id,
-            expired_at: finalExpiry,
+            group_expired_at: finalExpiry,
+            expired_at: computeEffectiveDeckExpiredAt(null, finalExpiry, false),
+            is_lifetime: false,
           });
 
           groupUserDeckRows.push({
@@ -577,7 +1030,9 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
       }
 
       if (groupUserDeckRows.length > 0) {
-        await admin.from('group_user_decks').upsert(groupUserDeckRows, { onConflict: 'group_id,user_id,deck_id' });
+        await admin
+          .from('group_user_decks')
+          .upsert(groupUserDeckRows, { onConflict: 'group_id,user_id,deck_id' });
       }
       if (userDeckRows.length > 0) {
         await admin.from('user_decks').upsert(userDeckRows, { onConflict: 'user_id,deck_id' });
@@ -585,7 +1040,7 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
     }
   }
 
-  return res.status(200).json({ user: newUser, tempPassword: password });
+  return res.status(200).json({ user: newUser, tempPassword: password, queued: false });
 });
 
 // PATCH /subadmin/users/:id
@@ -602,13 +1057,77 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
   const admin = getAdminClient();
 
   if (body.action === 'reset_password') {
+    if (me.role !== 'ADMIN') {
+      return res.status(403).json({
+        error: 'Chức năng Reset mật khẩu đã bị khóa đối với Quản trị viên nhóm.',
+      });
+    }
     const pw = generatePassword(8);
     const hashedPassword = await bcrypt.hash(pw, 10);
     const { error } = await admin.from('users').update({ password_hash: hashedPassword }).eq('id', id);
-    if (error) return res.status(400).json({ error: error.message });
+    if (error) {
+      console.error('[subadmin] reset_password error:', error);
+      return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
     await admin.from('user_sessions').update({ is_revoked: true }).eq('user_id', id);
     memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ tempPassword: pw });
+  }
+
+  if (body.action === 'toggle_system_access') {
+    const enableSystem = Boolean(body.has_system_access);
+    let ugQuery = admin
+      .from('group_users')
+      .select('id, group_id, is_subadmin, has_system_access, group:groups(id, is_system, system_access_quota, system_access_expired_at)')
+      .eq('user_id', id)
+      .eq('is_subadmin', false);
+    if (body.group_id) {
+      ugQuery = ugQuery.eq('group_id', String(body.group_id));
+    }
+    const { data: userGroup } = await ugQuery.limit(1).maybeSingle();
+
+    const grp = (userGroup as any)?.group;
+    if (!userGroup || !grp || grp.is_system) {
+      return res.status(400).json({ error: 'Học viên không thuộc nhóm thường hợp lệ.' });
+    }
+
+    const sysQuota = Number(grp.system_access_quota || 0);
+    const studentSysMax = Math.max(0, sysQuota - 1);
+    const sysExp = grp.system_access_expired_at ? new Date(grp.system_access_expired_at) : null;
+
+    if (enableSystem) {
+      if (studentSysMax <= 0 || !sysExp || sysExp <= new Date()) {
+        return res.status(400).json({
+          error: 'Nhóm chưa có gói Toàn hệ thống còn hạn hoặc không còn slot cho học viên.',
+        });
+      }
+
+      if (!userGroup.has_system_access) {
+        const { count: usedSys } = await admin
+          .from('group_users')
+          .select('*', { count: 'exact', head: true })
+          .eq('group_id', userGroup.group_id)
+          .eq('is_subadmin', false)
+          .eq('has_system_access', true);
+
+        if ((usedSys ?? 0) >= studentSysMax) {
+          return res.status(400).json({
+            error: `Đã hết slot Toàn hệ thống (${usedSys ?? 0}/${studentSysMax}).`,
+          });
+        }
+      }
+    }
+
+    const { error: updErr } = await admin
+      .from('group_users')
+      .update({ has_system_access: enableSystem })
+      .eq('id', userGroup.id);
+
+    if (updErr) {
+      console.error('[subadmin] toggle_system_access error:', updErr);
+      return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
+    return res.status(200).json({ success: true, has_system_access: enableSystem });
   }
 
   if (body.action === 'assign_deck') {
@@ -687,7 +1206,8 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
     );
 
     if (gudErr) {
-      return res.status(500).json({ error: gudErr.message });
+      console.error('[subadmin] group_user_decks upsert error:', gudErr);
+      return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
     }
 
     // Race condition guard: verify slot limit hasn't been exceeded
@@ -709,19 +1229,36 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       }
     }
 
+    const { data: existingUD } = await admin
+      .from('user_decks')
+      .select('personal_expired_at, is_lifetime, progress_percent, learned_count, streak')
+      .eq('user_id', id)
+      .eq('deck_id', deck_id)
+      .maybeSingle();
+
+    const effectiveExp = computeEffectiveDeckExpiredAt(
+      existingUD?.personal_expired_at,
+      finalExpiredAt || null,
+      Boolean(existingUD?.is_lifetime)
+    );
+
     const { error } = await admin.from('user_decks').upsert(
       {
         user_id: id,
         deck_id,
-        expired_at: finalExpiredAt || null,
-        progress_percent: 0,
-        learned_count: 0,
-        streak: 0,
+        group_expired_at: finalExpiredAt || null,
+        expired_at: effectiveExp,
+        progress_percent: existingUD?.progress_percent ?? 0,
+        learned_count: existingUD?.learned_count ?? 0,
+        streak: existingUD?.streak ?? 0,
       },
       { onConflict: 'user_id,deck_id' }
     );
 
-    if (error) return res.status(400).json({ error: error.message });
+    if (error) {
+      console.error('[subadmin] assign_deck user_decks upsert error:', error);
+      return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
     return res.status(200).json({ success: true });
   }
 
@@ -750,24 +1287,47 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
         .eq('deck_id', deck_id);
     }
 
-    const { error } = await admin
+    // Bảo toàn user_decks (tiến độ học, streak, personal_expired_at): chỉ ngắt group_expired_at
+    const { data: existingUD } = await admin
       .from('user_decks')
-      .delete()
+      .select('id, personal_expired_at, is_lifetime')
       .eq('user_id', id)
-      .eq('deck_id', deck_id);
+      .eq('deck_id', deck_id)
+      .maybeSingle();
 
-    if (error) return res.status(400).json({ error: error.message });
+    if (existingUD) {
+      const nextExp = computeEffectiveDeckExpiredAt(
+        existingUD.personal_expired_at,
+        null,
+        Boolean(existingUD.is_lifetime)
+      );
+      const { error } = await admin
+        .from('user_decks')
+        .update({ group_expired_at: null, expired_at: nextExp })
+        .eq('id', existingUD.id);
+      if (error) {
+        console.error('[subadmin] revoke_deck user_decks update error:', error);
+        return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
+    }
     return res.status(200).json({ success: true });
   }
 
   if (body.action === 'change_role') {
+    if (me.role !== 'ADMIN') {
+      return res.status(403).json({
+        error: 'Quản trị viên nhóm không được phép phong hoặc thay đổi quyền SubAdmin.',
+      });
+    }
     const { role } = body;
-    // CRITICAL SECURITY FIX (SEC-002): Subadmins can NEVER assign ADMIN role!
-    if (!role || !['USER', 'SUBADMIN'].includes(role) || (me.role !== 'ADMIN' && role === 'ADMIN')) {
+    if (!role || !['USER', 'SUBADMIN'].includes(role)) {
       return res.status(403).json({ error: 'Forbidden: Bạn chỉ có thể phân quyền USER hoặc SUBADMIN' });
     }
     const { error: roleErr } = await admin.from('users').update({ role }).eq('id', id);
-    if (roleErr) return res.status(400).json({ error: roleErr.message });
+    if (roleErr) {
+      console.error('[subadmin] change_role error:', roleErr);
+      return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
 
     const { data: meGroups } = await admin
       .from('group_users')
@@ -803,7 +1363,10 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       .eq('user_id', id)
       .eq('device_id', body.device_id);
 
-    if (error) return res.status(400).json({ error: error.message });
+    if (error) {
+      console.error('[subadmin] revoke_device error:', error);
+      return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
     await admin.from('user_sessions').update({ is_revoked: true }).eq('user_id', id).eq('device_id', body.device_id);
     memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
@@ -812,7 +1375,10 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
   if (body.action === 'reset_devices') {
     if (me.role === 'ADMIN') {
       const { error } = await admin.from('user_devices').delete().eq('user_id', id);
-      if (error) return res.status(400).json({ error: error.message });
+      if (error) {
+        console.error('[subadmin] reset_devices error:', error);
+        return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+      }
     }
     await admin.from('user_sessions').update({ is_revoked: true }).eq('user_id', id);
     memoryCache.invalidateUserTokens(id);
@@ -847,7 +1413,10 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       .update({ max_devices: max_devices || null })
       .eq('id', id);
 
-    if (error) return res.status(400).json({ error: error.message });
+    if (error) {
+      console.error('[subadmin] change_max_devices error:', error);
+      return res.status(400).json({ error: GENERIC_SUBADMIN_ERROR });
+    }
     memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
   }
@@ -857,7 +1426,7 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
 router.patch('/subadmin/users/:id', validate({ params: idParamSchema, body: subadminUpdateUserSchema }), subadminUpdateUserHandler);
 router.put('/subadmin/users/:id', validate({ params: idParamSchema, body: subadminUpdateUserSchema }), subadminUpdateUserHandler);
 
-// DELETE /subadmin/users/:id
+// DELETE /subadmin/users/:id - Gỡ học viên khỏi nhóm (KHÔNG xóa tài khoản public.users, bảo toàn tiến độ & personal_expired_at)
 router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async (req: Request, res: Response) => {
   const me = req.user!;
   const id = req.params.id as string;
@@ -869,69 +1438,61 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
         success: false,
         error: {
           code: authCheck.code || 'FORBIDDEN',
-          message: authCheck.message || 'Bạn không có quyền xóa người dùng này',
+          message: authCheck.message || 'Bạn không có quyền gỡ người dùng này khỏi nhóm',
         },
       });
     }
 
     const admin = getAdminClient();
 
-    // 1. Cascade all learning records and deck progress in user_decks and slot assignments in group_user_decks
+    // 1. Gỡ các slot bộ thẻ nhóm trong group_user_decks
     await admin.from('group_user_decks').delete().eq('user_id', id);
-    const { error: udErr } = await admin.from('user_decks').delete().eq('user_id', id);
-    if (udErr) {
+
+    // 2. Chỉ ngắt group_expired_at trên user_decks, BẢO TOÀN 100% personal_expired_at, learned_count, progress_percent, streak
+    const { data: existingUserDecks, error: udFetchErr } = await admin
+      .from('user_decks')
+      .select('id, personal_expired_at, group_expired_at, is_lifetime')
+      .eq('user_id', id);
+
+    if (udFetchErr) {
       return res.status(500).json({
         success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: 'Đã có lỗi xảy ra trong quá trình xử lý',
-        },
+        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra trong quá trình xử lý' },
       });
     }
 
-    // 2. Cascade group membership records in group_users
+    for (const ud of existingUserDecks ?? []) {
+      if (ud.group_expired_at !== null) {
+        const eff = computeEffectiveDeckExpiredAt(
+          ud.personal_expired_at,
+          null,
+          Boolean(ud.is_lifetime)
+        );
+        await admin
+          .from('user_decks')
+          .update({ group_expired_at: null, expired_at: eff })
+          .eq('id', ud.id);
+      }
+    }
+
+    // 3. Xóa liên kết nhóm thường trong group_users
     const { error: guErr } = await admin.from('group_users').delete().eq('user_id', id);
     if (guErr) {
       return res.status(500).json({
         success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: 'Đã có lỗi xảy ra trong quá trình xử lý',
-        },
+        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra trong quá trình xử lý' },
       });
     }
 
-    // 3. Cascade/revoke user sessions in user_sessions
-    const { error: usErr } = await admin.from('user_sessions').delete().eq('user_id', id);
-    if (usErr) {
-      return res.status(500).json({
-        success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: 'Đã có lỗi xảy ra trong quá trình xử lý',
-        },
-      });
-    }
+    // 4. Đưa tài khoản về nhóm hệ thống SYSTEM_REGISTERED (tuyệt đối không xóa public.users và user_devices)
+    await moveUserToRegisteredSystemGroup(admin, id);
 
-    // 4. Invalidate RAM cache tokens
+    // 5. Thu hồi cache phiên để cập nhật quyền ngay lập tức
     memoryCache.invalidateUserTokens(id);
-
-    // 5. Permanent deletion: remove target record from public.users
-    // Device Guard hardware preservation: STRICTLY DO NOT issue any delete queries against public.user_devices!
-    const { error: userErr } = await admin.from('users').delete().eq('id', id);
-    if (userErr) {
-      return res.status(500).json({
-        success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: 'Đã có lỗi xảy ra trong quá trình xử lý',
-        },
-      });
-    }
 
     return res.status(200).json({
       success: true,
-      message: 'Đã xóa tài khoản thành viên vĩnh viễn',
+      message: 'Đã gỡ học viên khỏi nhóm và đưa về tài khoản tự do thành công.',
     });
   } catch (err: any) {
     return res.status(500).json({
@@ -1052,7 +1613,10 @@ router.get('/subadmin/branding', async (req: Request, res: Response) => {
     .in('id', groupIds)
     .order('created_at', { ascending: true });
 
-  if (error) return res.status(500).json({ error: error.message });
+  if (error) {
+    console.error('[subadmin] GET /subadmin/branding error:', error);
+    return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+  }
   return res.status(200).json({ groups: groups ?? [], isAdmin: me.role === 'ADMIN' });
 });
 
@@ -1101,7 +1665,10 @@ const subadminUpdateBrandingHandler = async (req: Request, res: Response) => {
     .update({ branding: safeBranding })
     .eq('id', group_id);
 
-  if (error) return res.status(500).json({ error: error.message });
+  if (error) {
+    console.error('[subadmin] PATCH /subadmin/branding error:', error);
+    return res.status(500).json({ error: GENERIC_SUBADMIN_ERROR });
+  }
   return res.status(200).json({ success: true, branding: safeBranding });
 };
 router.patch('/subadmin/branding', validate({ body: subadminBrandingSchema }), subadminUpdateBrandingHandler);
