@@ -180,7 +180,7 @@ export default function SubAdminUsersPage() {
   const pendingJoinRequests = joinRequests.filter((jr) => jr.status === "pending");
 
   const shopBaseUrl = (data?.shopUrl || getShopUrl() || "").replace(/\/+$/, "");
-  const shopFlashcardHref = shopBaseUrl ? `${shopBaseUrl}/flashcard` : "";
+  const shopFlashcardHref = shopBaseUrl ? `${shopBaseUrl}/flashcard/dang-ky` : "";
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const createUser = useMutation({

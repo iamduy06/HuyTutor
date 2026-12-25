@@ -52,7 +52,7 @@ export default async function DashboardPage() {
   const pendingActivations = dashboardData?.pendingActivations ?? [];
   const studentGroupMembership = dashboardData?.studentGroupMembership ?? null;
   const shopUrl = (dashboardData?.shopUrl || getShopUrl() || "").replace(/\/+$/, "");
-  const shopFlashcardHref = shopUrl ? `${shopUrl}/flashcard` : "";
+  const shopFlashcardHref = shopUrl ? `${shopUrl}/flashcard/dang-ky` : "";
 
   // Stats: count active = assigned có hạn + tất cả public
   const maxStreak = filteredUserDecks.reduce((s: number, ud: any) => Math.max(s, (ud.streak as number) ?? 0), 0);

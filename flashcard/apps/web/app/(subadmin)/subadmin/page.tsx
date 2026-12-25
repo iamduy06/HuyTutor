@@ -39,7 +39,7 @@ export default async function SubAdminPage() {
 
   const isAdmin = me.role === "ADMIN";
   const shopBaseUrl = (apiShopUrl || getShopUrl() || "").replace(/\/+$/, "");
-  const shopFlashcardHref = shopBaseUrl ? `${shopBaseUrl}/flashcard` : "";
+  const shopFlashcardHref = shopBaseUrl ? `${shopBaseUrl}/flashcard/dang-ky` : "";
 
   const sysMax = Number(systemAccessSummary?.studentSlotsMax ?? 0);
   const sysUsed = Number(systemAccessSummary?.activeSystemStudentsCount ?? 0);

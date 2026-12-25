@@ -207,7 +207,7 @@ export function DashboardDeckList({
   const [isConfirming, setIsConfirming] = useState(false);
 
   const resolvedShopBase = (shopUrl || getShopUrl() || "").replace(/\/+$/, "");
-  const renewHref = resolvedShopBase ? `${resolvedShopBase}/flashcard` : FACEBOOK_URL || "";
+  const renewHref = resolvedShopBase ? `${resolvedShopBase}/flashcard/dang-ky` : FACEBOOK_URL || "";
 
   const handleConfirmPending = async (id: string) => {
     setIsConfirming(true);
