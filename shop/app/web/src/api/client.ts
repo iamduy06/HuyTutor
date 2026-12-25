@@ -44,6 +44,10 @@ import {
   BlogListParams,
   BlogListResponse,
   BlogPostPayload,
+  FlashcardEntitlementSummary,
+  FlashcardPricingEngineConfig,
+  FlashcardQuoteResult,
+  FlashcardTransactionType,
 } from '../types';
 
 export type {
@@ -986,6 +990,87 @@ export const apiClient = {
   }> {
     return requestJson(`/api/admin/blog-categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    });
+  },
+
+  // ====================================================================
+  // NHÓM THƯƠNG MẠI & QUYỀN FLASHCARD + BÁO GIÁ HƯỚNG 2
+  // ====================================================================
+  async getFlashcardPricingConfig(): Promise<{
+    ok: boolean;
+    config: FlashcardPricingEngineConfig;
+    flashcardUrl: string;
+  }> {
+    return requestJson('/api/flashcard/pricing-config');
+  },
+
+  async getMyFlashcardEntitlements(): Promise<FlashcardEntitlementSummary> {
+    return requestJson('/api/flashcard/my-entitlements');
+  },
+
+  async calculateFlashcardQuote(payload: {
+    transactionType: FlashcardTransactionType;
+    durationMonths?: number;
+    accountCount?: number;
+    groupId?: string;
+    targetGroupChoice?: 'new_group' | 'add_to_existing';
+  }): Promise<{ ok: boolean; quote: FlashcardQuoteResult }> {
+    return requestJson('/api/flashcard/calculate-quote', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async createFlashcardOrder(payload: {
+    transactionType: FlashcardTransactionType;
+    durationMonths?: number;
+    accountCount?: number;
+    groupId?: string;
+    targetGroupChoice?: 'new_group' | 'add_to_existing';
+    customerName: string;
+    customerPhone?: string;
+    customerGroup: CustomerGroupType;
+    needInvoice?: boolean;
+    invoiceTaxOrCccd?: string;
+    invoiceAddress?: string;
+    consentOrderProcessing: boolean;
+    consentMarketingEmails?: boolean;
+  }): Promise<{
+    ok: boolean;
+    order: OrderRecord;
+    quote: FlashcardQuoteResult;
+    isManualQuote: boolean;
+    mappedGoogleFormNote: string;
+    paymentInstruction: PaymentInstruction | null;
+  }> {
+    return requestJson('/api/flashcard/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async confirmFlashcardPendingActivation(id: string): Promise<{
+    ok: boolean;
+    message: string;
+    activation?: any;
+  }> {
+    return requestJson(`/api/flashcard/pending-activations/${encodeURIComponent(id)}/confirm`, {
+      method: 'POST',
+    });
+  },
+
+  async applyManualQuoteToOrder(
+    orderCode: string,
+    payload: { quotedAmount: number; quoteNote?: string }
+  ): Promise<{
+    ok: boolean;
+    message: string;
+    order: OrderRecord;
+    paymentInstruction: PaymentInstruction;
+  }> {
+    return requestJson(`/api/admin/orders/${encodeURIComponent(orderCode)}/apply-quote`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

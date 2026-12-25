@@ -8,7 +8,7 @@ const sharedDir = path.resolve(__dirname, '../../../shared');
 
 export default defineConfig({
   plugins: [react()],
-  envPrefix: ['API_', 'R2_', 'SSO_'],
+  envPrefix: ['API_', 'R2_', 'SSO_', 'FLASHCARD_'],
   resolve: {
     alias: {
       '@shared': sharedDir,

@@ -8,8 +8,10 @@ import { buildProductUrl } from '../utils/urlHelper';
 import {
   CUSTOMER_GROUP_OPTIONS,
   CustomerGroupType,
+  FlashcardEntitlementSummary,
   formatVnd,
   OrderRecord,
+  PaymentInstruction,
   UiFormatCode,
   UserLibraryItem,
 } from '../types';
@@ -38,6 +40,12 @@ export const MyLibraryPage: React.FC = () => {
 
   const [libraryItems, setLibraryItems] = useState<UserLibraryItem[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [entitlements, setEntitlements] = useState<FlashcardEntitlementSummary | null>(null);
+  const [confirmingActivationId, setConfirmingActivationId] = useState<string | null>(null);
+  const [qrModalOrder, setQrModalOrder] = useState<{
+    order: OrderRecord;
+    paymentInstruction: PaymentInstruction | null;
+  } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [formatFilter, setFormatFilter] = useState<'ALL' | UiFormatCode>('ALL');
 
@@ -57,16 +65,43 @@ export const MyLibraryPage: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [libRes, ordRes] = await Promise.all([
+      const [libRes, ordRes, entRes] = await Promise.all([
         apiClient.getUserLibrary(),
         apiClient.getUserOrders(),
+        apiClient.getMyFlashcardEntitlements().catch(() => null),
       ]);
       setLibraryItems(libRes.items);
       setOrders(ordRes.orders);
+      setEntitlements(entRes);
     } catch (err: any) {
       showToast(getClientErrorMessage(err, 'Lỗi tải dữ liệu tài khoản.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmPendingActivation = async (id: string) => {
+    setConfirmingActivationId(id);
+    try {
+      const res = await apiClient.confirmFlashcardPendingActivation(id);
+      showToast(res.message);
+      await loadData();
+    } catch (err: any) {
+      showToast(getClientErrorMessage(err, 'Không thể kích hoạt gói Flashcard.'));
+    } finally {
+      setConfirmingActivationId(null);
+    }
+  };
+
+  const handleOpenOrderQr = async (ord: OrderRecord) => {
+    try {
+      const res = await apiClient.getOrderStatus(ord.order_code, ord.view_token);
+      setQrModalOrder({
+        order: res.order,
+        paymentInstruction: res.paymentInstruction,
+      });
+    } catch (err: any) {
+      showToast(getClientErrorMessage(err, 'Không thể tải thông tin thanh toán đơn hàng.'));
     }
   };
 
@@ -155,6 +190,43 @@ export const MyLibraryPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Cách B: Thông báo gói Flashcard đang chờ xác nhận rời nhóm cũ */}
+      {entitlements && entitlements.pendingActivations.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-sm p-4 space-y-3">
+          <div className="text-xs font-extrabold text-amber-900 uppercase">
+            Bạn có {entitlements.pendingActivations.length} gói Flashcard đã thanh toán đang chờ xác nhận rời nhóm cũ
+          </div>
+          {entitlements.pendingActivations.map((act) => (
+            <div
+              key={act.id}
+              className="bg-white border border-amber-200 rounded-sm p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div>
+                <div className="font-bold text-gray-900">
+                  {act.payload?.packageLabel ||
+                    (act.activation_type === 'word_document_decks'
+                      ? `Nhóm Flashcard Tài liệu Word (${(act.payload?.productTitles || []).join(', ')})`
+                      : act.activation_type)}
+                </div>
+                <div className="text-[11px] text-gray-600 mt-0.5">
+                  Thời hạn gói mới sẽ bắt đầu tính từ thời điểm bạn bấm xác nhận rời nhóm cũ. Toàn bộ tiến độ học và bộ thẻ cá nhân tự mua được bảo toàn 100%.
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={confirmingActivationId === act.id}
+                onClick={() => handleConfirmPendingActivation(act.id)}
+                className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-4 py-2 rounded-sm transition cursor-pointer shrink-0"
+              >
+                {confirmingActivationId === act.id
+                  ? 'Đang kích hoạt...'
+                  : 'Xác nhận rời nhóm hiện tại & Kích hoạt ngay'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
@@ -427,12 +499,15 @@ export const MyLibraryPage: React.FC = () => {
                         </td>
                         <td className="p-2.5 font-bold">{ord.selected_format}</td>
                         <td className="p-2.5 text-right font-extrabold text-gray-900">
-                          {formatVnd(ord.total_amount)}
+                          {ord.payment_status === 'awaiting_quote'
+                            ? 'Chờ báo giá'
+                            : formatVnd(ord.total_amount)}
                         </td>
                         <td className="p-2.5 text-center">
                           {(() => {
                             const isPaid = ord.payment_status === 'paid';
                             const isRejected = ord.payment_status === 'rejected';
+                            const isAwaitingQuote = ord.payment_status === 'awaiting_quote';
                             const safeReason = isRejected
                               ? sanitizeClientRejectionReason(ord.rejected_reason)
                               : '';
@@ -444,6 +519,8 @@ export const MyLibraryPage: React.FC = () => {
                                       ? 'bg-emerald-100 text-emerald-800'
                                       : isRejected
                                       ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                      : isAwaitingQuote
+                                      ? 'bg-purple-100 text-purple-800 border border-purple-200'
                                       : 'bg-amber-100 text-amber-800'
                                   }`}
                                 >
@@ -451,8 +528,19 @@ export const MyLibraryPage: React.FC = () => {
                                     ? 'ĐÃ THANH TOÁN'
                                     : isRejected
                                     ? 'ĐÃ TỪ CHỐI'
+                                    : isAwaitingQuote
+                                    ? 'CHỜ BÁO GIÁ'
                                     : 'CHỜ THANH TOÁN'}
                                 </span>
+                                {ord.payment_status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenOrderQr(ord)}
+                                    className="mt-0.5 bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-[10px] px-2.5 py-1 rounded-sm cursor-pointer"
+                                  >
+                                    Thanh toán VietQR
+                                  </button>
+                                )}
                                 {isRejected && safeReason && (
                                   <span className="text-[10px] text-rose-700 font-medium max-w-[220px] break-words">
                                     Lý do: {safeReason}
@@ -563,6 +651,82 @@ export const MyLibraryPage: React.FC = () => {
             </div>
           )}
         </>
+      )}
+
+      {/* Modal Thanh toán VietQR từ Lịch sử đơn hàng (Hỗ trợ đơn Hướng 2 sau khi Admin áp giá) */}
+      {qrModalOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setQrModalOrder(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-gray-200 rounded-sm shadow-2xl max-w-lg w-full overflow-hidden"
+          >
+            <div className="bg-[#e60049] text-white px-4 py-3 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase">
+                Thanh toán VietQR — Đơn hàng {qrModalOrder.order.order_code}
+              </span>
+              <button
+                type="button"
+                onClick={() => setQrModalOrder(null)}
+                className="text-white font-bold text-xs px-2 py-0.5 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              {qrModalOrder.paymentInstruction?.sepay ? (
+                <div className="flex flex-col items-center space-y-3">
+                  <img
+                    src={qrModalOrder.paymentInstruction.sepay.qrImageUrl}
+                    alt="Mã VietQR"
+                    className="w-48 h-48 object-contain border border-gray-200 p-1"
+                  />
+                  <div className="w-full bg-gray-50 border border-gray-200 rounded-sm p-3 space-y-1 text-gray-700">
+                    <div>
+                      Ngân hàng: <strong>{qrModalOrder.paymentInstruction.sepay.bankName}</strong>
+                    </div>
+                    <div>
+                      Số tài khoản: <strong>{qrModalOrder.paymentInstruction.sepay.accountNumber}</strong>
+                    </div>
+                    <div>
+                      Chủ tài khoản: <strong>{qrModalOrder.paymentInstruction.sepay.accountHolder}</strong>
+                    </div>
+                    <div>
+                      Số tiền:{' '}
+                      <strong className="text-[#e60049]">
+                        {formatVnd(qrModalOrder.paymentInstruction.amountVnd)}
+                      </strong>
+                    </div>
+                    <div>
+                      Nội dung chuyển khoản:{' '}
+                      <strong className="bg-yellow-100 text-[#e60049] px-1.5 py-0.5">
+                        {qrModalOrder.paymentInstruction.sepay.transferContent}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center text-gray-600 py-4">
+                  Chưa có thông tin mã thanh toán VietQR cho đơn hàng này.
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await loadData();
+                    setQrModalOrder(null);
+                  }}
+                  className="bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-4 py-2 rounded-sm cursor-pointer"
+                >
+                  Kiểm tra lại trạng thái
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

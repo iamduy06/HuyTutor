@@ -175,12 +175,17 @@ export const AdminPage: React.FC = () => {
   const [inspectedPayload, setInspectedPayload] = useState<Record<string, string> | null>(null);
   const [selectedUserForPurchased, setSelectedUserForPurchased] = useState<AdminUserRecord | null>(null);
 
-  // State cho Bộ lọc thời gian & Duyệt thanh toán thủ công / Từ chối / Khôi phục đơn hàng
+  // State cho Bộ lọc thời gian & Duyệt thanh toán thủ công / Từ chối / Khôi phục / Báo giá Hướng 2
   const [orderTimeFilter, setOrderTimeFilter] = useState<'ALL' | 'TODAY' | '7DAYS' | 'THIS_MONTH'>('ALL');
-  const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | 'pending' | 'paid' | 'rejected'>('ALL');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | 'awaiting_quote' | 'pending' | 'paid' | 'rejected'>('ALL');
   const [selectedOrderForPayment, setSelectedOrderForPayment] = useState<OrderRecord | null>(null);
   const [selectedOrderForReject, setSelectedOrderForReject] = useState<OrderRecord | null>(null);
   const [orderToReopen, setOrderToReopen] = useState<OrderRecord | null>(null);
+  const [orderToQuote, setOrderToQuote] = useState<OrderRecord | null>(null);
+  const [manualQuoteAmount, setManualQuoteAmount] = useState<string>('');
+  const [manualQuoteNote, setManualQuoteNote] = useState<string>('');
+  const [isApplyingQuote, setIsApplyingQuote] = useState<boolean>(false);
+  const [quoteErrorMsg, setQuoteErrorMsg] = useState<string | null>(null);
   const [isReopeningOrder, setIsReopeningOrder] = useState<boolean>(false);
   const [reopenErrorMsg, setReopenErrorMsg] = useState<string | null>(null);
   const [resyncingOrderCode, setResyncingOrderCode] = useState<string | null>(null);
@@ -1199,16 +1204,19 @@ export const AdminPage: React.FC = () => {
   }, [filteredOrders]);
 
   const orderStatusCounts = useMemo(() => {
+    let awaiting_quote = 0;
     let pending = 0;
     let paid = 0;
     let rejected = 0;
     for (const ord of filteredOrders) {
-      if (ord.payment_status === 'pending') pending++;
+      if (ord.payment_status === 'awaiting_quote') awaiting_quote++;
+      else if (ord.payment_status === 'pending') pending++;
       else if (ord.payment_status === 'paid') paid++;
       else if (ord.payment_status === 'rejected') rejected++;
     }
     return {
       all: filteredOrders.length,
+      awaiting_quote,
       pending,
       paid,
       rejected,
@@ -2820,6 +2828,7 @@ export const AdminPage: React.FC = () => {
                   {(
                     [
                       { key: 'ALL', label: 'Tất cả', count: orderStatusCounts.all },
+                      { key: 'awaiting_quote', label: 'Chờ báo giá', count: orderStatusCounts.awaiting_quote },
                       { key: 'pending', label: 'Chờ duyệt (Pending)', count: orderStatusCounts.pending },
                       { key: 'paid', label: 'Đã TT (Paid)', count: orderStatusCounts.paid },
                       { key: 'rejected', label: 'Đã từ chối (Rejected)', count: orderStatusCounts.rejected },
@@ -2905,7 +2914,13 @@ export const AdminPage: React.FC = () => {
                             )}
                           </td>
                           <td className="border border-gray-200 p-2.5 font-extrabold text-gray-900">
-                            {formatVnd(ord.total_amount)}
+                            {ord.payment_status === 'awaiting_quote' ? (
+                              <span className="text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded-sm">
+                                Chờ báo giá
+                              </span>
+                            ) : (
+                              formatVnd(ord.total_amount)
+                            )}
                           </td>
                           <td className="border border-gray-200 p-2.5">
                             <span
@@ -2914,10 +2929,14 @@ export const AdminPage: React.FC = () => {
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : ord.payment_status === 'rejected'
                                   ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                  : ord.payment_status === 'awaiting_quote'
+                                  ? 'bg-purple-100 text-purple-800 border border-purple-200'
                                   : 'bg-amber-100 text-amber-800'
                               }`}
                             >
-                              {ord.payment_status.toUpperCase()}
+                              {ord.payment_status === 'awaiting_quote'
+                                ? 'CHỜ BÁO GIÁ'
+                                : ord.payment_status.toUpperCase()}
                             </span>
                             <div className="text-[10px] mt-1">
                               Form:{' '}
@@ -2929,7 +2948,20 @@ export const AdminPage: React.FC = () => {
 
                           {/* CỘT 7: CHUYỂN TRẠNG THÁI */}
                           <td className="border border-gray-200 p-2.5 text-center">
-                            {ord.payment_status === 'pending' ? (
+                            {ord.payment_status === 'awaiting_quote' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuoteErrorMsg(null);
+                                  setManualQuoteAmount('');
+                                  setManualQuoteNote('');
+                                  setOrderToQuote(ord);
+                                }}
+                                className="bg-purple-700 hover:bg-purple-800 text-white font-bold text-[11px] px-2.5 py-1 rounded-sm shadow-xs transition cursor-pointer"
+                              >
+                                Áp giá thủ công
+                              </button>
+                            ) : ord.payment_status === 'pending' ? (
                               <div className="flex flex-wrap items-center justify-center gap-1.5">
                                 <button
                                   type="button"
@@ -4175,6 +4207,128 @@ export const AdminPage: React.FC = () => {
         onClose={() => setSelectedUserForPurchased(null)}
         showToast={showToast}
       />
+
+      {/* Modal Áp Giá Thủ Công Hướng 2 */}
+      {orderToQuote && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          onClick={() => {
+            if (!isApplyingQuote) setOrderToQuote(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-sm border border-gray-300 shadow-2xl max-w-md w-full overflow-hidden text-gray-800"
+          >
+            <div className="px-5 py-3.5 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-xs font-black text-gray-900 uppercase">
+                  ÁP GIÁ THỦ CÔNG (HƯỚNG 2) - MÃ ĐƠN {orderToQuote.order_code}
+                </h3>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Nhập số tiền chốt để chuyển đơn sang trạng thái chờ thanh toán VietQR.
+                </p>
+              </div>
+              {!isApplyingQuote && (
+                <button
+                  type="button"
+                  onClick={() => setOrderToQuote(null)}
+                  className="text-gray-400 hover:text-gray-700 text-base font-bold px-1.5 py-0.5 rounded-sm cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              {quoteErrorMsg && (
+                <div className="bg-red-50 border border-red-300 text-red-800 p-2.5 rounded-sm font-mono text-[11px]">
+                  {quoteErrorMsg}
+                </div>
+              )}
+
+              <div className="bg-gray-50 border border-gray-200 rounded-sm p-3 space-y-1 text-[11px]">
+                <div>
+                  <span className="text-gray-500">Khách hàng:</span>{' '}
+                  <strong>{orderToQuote.customer_name}</strong> ({orderToQuote.customer_email})
+                </div>
+                <div>
+                  <span className="text-gray-500">Gói đặt:</span>{' '}
+                  <strong>{orderToQuote.items?.[0]?.product_title || 'Gói Flashcard'}</strong> (
+                  {orderToQuote.flashcard_quantity || 1} tài khoản)
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Số tiền áp dụng (VNĐ) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={manualQuoteAmount}
+                  onChange={(e) => setManualQuoteAmount(e.target.value)}
+                  placeholder="Ví dụ: 5500000"
+                  className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Ghi chú báo giá (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={manualQuoteNote}
+                  onChange={(e) => setManualQuoteNote(e.target.value)}
+                  placeholder="Ví dụ: Đã thỏa thuận ưu đãi trường học qua Zalo"
+                  className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049]"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
+              <button
+                type="button"
+                disabled={isApplyingQuote}
+                onClick={() => setOrderToQuote(null)}
+                className="px-3.5 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs rounded-sm cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isApplyingQuote}
+                onClick={async () => {
+                  const amount = Number(manualQuoteAmount);
+                  if (!Number.isFinite(amount) || amount < 0 || manualQuoteAmount.trim() === '') {
+                    setQuoteErrorMsg('Vui lòng nhập số tiền hợp lệ >= 0.');
+                    return;
+                  }
+                  setIsApplyingQuote(true);
+                  setQuoteErrorMsg(null);
+                  try {
+                    const res = await apiClient.applyManualQuoteToOrder(orderToQuote.order_code, {
+                      quotedAmount: amount,
+                      quoteNote: manualQuoteNote,
+                    });
+                    showToast(res.message);
+                    setOrderToQuote(null);
+                    await loadOverview();
+                  } catch (err: any) {
+                    setQuoteErrorMsg(err?.message || 'Lỗi áp giá thủ công.');
+                  } finally {
+                    setIsApplyingQuote(false);
+                  }
+                }}
+                className="px-4 py-1.5 bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs rounded-sm cursor-pointer"
+              >
+                {isApplyingQuote ? 'Đang áp giá...' : 'Xác nhận Áp giá & Mở VietQR'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

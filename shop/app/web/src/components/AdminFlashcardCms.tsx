@@ -25,6 +25,7 @@ import { R2ImageUploader } from './R2ImageUploader';
 import { FormatModeSwitcher, RichTextBlockInput } from './RichTextBlockInput';
 import { UniversalBlockCardRepeater } from './UniversalBlockCardRepeater';
 import { UniversalBlockRenderer } from './UniversalBlockRenderer';
+import { AdminFlashcardPricingEditor } from './admin/AdminFlashcardPricingEditor';
 
 const FLASHCARD_BLOCK_META: Record<
   FlashcardBlockType,
@@ -83,6 +84,7 @@ export const AdminFlashcardCms: React.FC = () => {
   const [showPreview, setShowPreview] = useState(false);
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [cmsSubTab, setCmsSubTab] = useState<'pricing' | 'blocks'>('pricing');
 
   // Sắp xếp khối lên / xuống
   const handleMoveBlock = (index: number, direction: 'up' | 'down') => {
@@ -304,6 +306,36 @@ export const AdminFlashcardCms: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* Sub-tab switcher: 5 Khối Bảng giá động vs Khối giao diện trang /flashcard */}
+      <div className="bg-white border border-gray-200 rounded-sm p-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setCmsSubTab('pricing')}
+          className={`px-4 py-2 text-xs font-bold rounded-sm transition cursor-pointer ${
+            cmsSubTab === 'pricing'
+              ? 'bg-[#e60049] text-white'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          1. Bảng giá &amp; Quy tắc Flashcard động (5 Khối)
+        </button>
+        <button
+          type="button"
+          onClick={() => setCmsSubTab('blocks')}
+          className={`px-4 py-2 text-xs font-bold rounded-sm transition cursor-pointer ${
+            cmsSubTab === 'blocks'
+              ? 'bg-[#e60049] text-white'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          2. Bố cục Khối Giao diện Trang /flashcard ({blocks.length} khối)
+        </button>
+      </div>
+
+      {cmsSubTab === 'pricing' ? (
+        <AdminFlashcardPricingEditor />
+      ) : (
+        <>
       {/* Top Header Controls */}
       <div className="bg-white border border-gray-200 rounded-md p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -443,6 +475,8 @@ export const AdminFlashcardCms: React.FC = () => {
           return null;
         }}
       />
+        </>
+      )}
     </div>
   );
 };

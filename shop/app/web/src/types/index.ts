@@ -294,6 +294,7 @@ export interface SiteConfigs {
   checkout_config?: CheckoutConfig;
   telegram_notifications?: TelegramNotificationConfig;
   google_analytics?: GoogleAnalyticsConfig;
+  flashcard_pricing_engine_config?: FlashcardPricingEngineConfig;
   [key: string]: any;
 }
 
@@ -1031,8 +1032,13 @@ export interface OrderRecord {
   total_amount: number;
   final_amount?: number;
   payment_method: 'sepay';
-  payment_status: 'pending' | 'paid' | 'failed' | 'rejected';
+  payment_status: 'pending' | 'paid' | 'failed' | 'rejected' | 'awaiting_quote';
   status?: string;
+  order_type?: 'document' | 'flashcard_package';
+  flashcard_order_meta?: Record<string, any> | null;
+  quoted_by?: string | null;
+  quoted_at?: string | null;
+  quote_note?: string;
   payment_ref_id?: string;
   paid_at?: string;
   rejected_reason?: string;
@@ -1707,5 +1713,184 @@ export interface BlogPreviewBlockConfig {
   cta_text?: string;
   cta_link?: string;
   is_active?: boolean;
+}
+
+// ==========================================
+// Flashcard Dynamic Pricing Engine & Entitlements
+// ==========================================
+
+export type TierCalculationMode = 'flat_tier' | 'progressive';
+export type AddSlotTierBasis = 'new_total' | 'added_quantity';
+export type AddSlotDurationPricingMode = 'covering_milestone' | 'prorated';
+export type ExistingSystemGroupPurchaseMode = 'force_new_group' | 'allow_user_choice';
+
+export interface FlashcardIndividualPricingItem {
+  id: string;
+  label: string;
+  duration_months: number;
+  base_price: number;
+  renewal_price: number;
+  monthly_display_text: string;
+  google_form_product_name: string;
+  require_manual_quote?: boolean;
+}
+
+export interface FlashcardDurationColumn {
+  id: string;
+  label: string;
+  duration_months: number;
+  added_months?: number;
+  google_form_product_name?: string;
+}
+
+export interface FlashcardGroupSystemTier {
+  id: string;
+  tier_label: string;
+  min_accounts: number;
+  max_accounts: number | null;
+  new_prices: Record<string, number>;
+  renewal_prices: Record<string, number>;
+  require_manual_quote?: boolean;
+}
+
+export interface FlashcardWordTier {
+  id: string;
+  tier_label: string;
+  min_accounts: number;
+  max_accounts: number | null;
+  prices: Record<string, number>;
+  require_manual_quote?: boolean;
+}
+
+export interface FlashcardPricingEngineConfig {
+  word_default_student_slots: number;
+  sync_word_default_slots_with_b1_first_tier: boolean;
+  word_default_duration_months: number;
+  pdf_default_duration_months: number;
+  default_group_max_devices: number;
+  default_allow_custom_branding: boolean;
+  word_new_deck_sync_threshold_percent: number;
+  renewal_grace_days: number;
+  tier_calculation_mode: TierCalculationMode;
+  add_slot_tier_basis: AddSlotTierBasis;
+  add_slot_duration_pricing_mode: AddSlotDurationPricingMode;
+  existing_system_group_purchase_mode: ExistingSystemGroupPurchaseMode;
+  individual_to_group_offset_ratios: Record<string, number>;
+  a1_individual: {
+    is_active: boolean;
+    packages: FlashcardIndividualPricingItem[];
+  };
+  a2_a3_group_system: {
+    require_manual_quote: boolean;
+    duration_columns: FlashcardDurationColumn[];
+    tiers: FlashcardGroupSystemTier[];
+  };
+  b1_first_year: {
+    require_manual_quote: boolean;
+    duration_columns: FlashcardDurationColumn[];
+    tiers: FlashcardWordTier[];
+  };
+  b2_renewal: {
+    require_manual_quote: boolean;
+    duration_columns: FlashcardDurationColumn[];
+    tiers: FlashcardWordTier[];
+  };
+}
+
+export type FlashcardTransactionType =
+  | 'a1_individual_new_or_renew'
+  | 'a2_group_system_new'
+  | 'a3_group_system_renew'
+  | 'a2_group_system_add_slots'
+  | 'b1_word_add_slots'
+  | 'b1_word_upgrade_duration'
+  | 'b2_word_renew'
+  | 'b2_pdf_individual_renew';
+
+export interface FlashcardQuoteResult {
+  ok: boolean;
+  error?: string;
+  transactionType: FlashcardTransactionType;
+  packageLabel: string;
+  googleFormProductName: string;
+  durationMonths: number;
+  addedMonths: number;
+  accountCount: number;
+  deltaAccounts: number;
+  grossAmount: number;
+  offsetAmount: number;
+  finalAmount: number;
+  isRenewalPriceApplied: boolean;
+  isManualQuote: boolean;
+  expectedExpiredAt: string | null;
+  targetGroupId: string | null;
+  targetGroupChoice: 'new_group' | 'add_to_existing';
+  breakdown: Array<{ tierLabel: string; units: number; unitPrice: number; subtotal: number }>;
+  offsetDetails?: string;
+}
+
+export interface FlashcardPendingActivation {
+  id: string;
+  order_id: string;
+  user_id: string;
+  current_group_id: string | null;
+  activation_type: string;
+  payload: Record<string, any>;
+  status: 'pending_confirm' | 'activated' | 'cancelled';
+  paid_at: string;
+  activated_at: string | null;
+}
+
+export interface FlashcardEntitlementSummary {
+  ok?: boolean;
+  config: FlashcardPricingEngineConfig;
+  flashcardUrl: string;
+  individualSystemSub: {
+    last_duration_months: number;
+    expired_at: string;
+    is_active: boolean;
+    is_in_grace: boolean;
+    is_eligible_for_renewal_price: boolean;
+  } | null;
+  ownedGroups: Array<{
+    id: string;
+    name: string;
+    student_capacity: number;
+    word_member_quota: number;
+    word_tier_upgraded: boolean;
+    word_plan_expired_at: string | null;
+    system_access_quota: number;
+    system_access_expired_at: string | null;
+    active_students_count: number;
+    pending_join_requests_count: number;
+    active_system_students_count: number;
+    system_student_slots_max: number;
+    system_is_active: boolean;
+    system_is_in_grace: boolean;
+    system_renewal_eligible: boolean;
+    decks: Array<{
+      deck_id: string;
+      title: string;
+      max_users: number;
+      expired_at: string | null;
+    }>;
+  }>;
+  studentMembership: {
+    group_id: string;
+    group_name: string;
+    joined_at: string | null;
+  } | null;
+  hasWordProductWithDecks: boolean;
+  ownedPdfDeckCount: number;
+  pendingActivations: FlashcardPendingActivation[];
+}
+
+export interface FlashcardPurchaseRequest {
+  transactionType: FlashcardTransactionType;
+  durationMonths?: number;
+  accountCount?: number;
+  groupId?: string;
+  targetGroupChoice?: 'new_group' | 'add_to_existing';
+  quote: FlashcardQuoteResult;
 }
 

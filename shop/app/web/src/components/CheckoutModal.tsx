@@ -33,6 +33,8 @@ export const CheckoutModal: React.FC = () => {
     deselectAllCartItems,
     checkoutItems,
     setCheckoutItems,
+    flashcardPurchaseRequest,
+    setFlashcardPurchaseRequest,
     siteConfigs,
     comboRules,
     products,
@@ -152,12 +154,14 @@ export const CheckoutModal: React.FC = () => {
     return selectedCartItems;
   }, [checkoutItems, selectedCartItems]);
 
+  const isFlashcardPackageMode = Boolean(flashcardPurchaseRequest);
   const activeFormat: UiFormatCode = useMemo(() => {
+    if (isFlashcardPackageMode) return 'Flashcard';
     if (effectiveCheckoutItems.length > 0) {
       return effectiveCheckoutItems[0].formatCode;
     }
     return selectedFormats[0] || 'Word';
-  }, [effectiveCheckoutItems, selectedFormats]);
+  }, [isFlashcardPackageMode, effectiveCheckoutItems, selectedFormats]);
 
   const baseCheckoutSignature = useMemo(
     () => buildCheckoutSignature(effectiveCheckoutItems, user?.id),
@@ -190,7 +194,7 @@ export const CheckoutModal: React.FC = () => {
     if (!createdOrder) return true;
     if (!user) return false;
     if (createdOrder.user_id && createdOrder.user_id !== user.id) return false;
-    if (createdOrder.payment_status === 'paid' || createdOrder.payment_status === 'rejected') return true;
+    if (createdOrder.payment_status === 'paid' || createdOrder.payment_status === 'rejected' || createdOrder.payment_status === 'awaiting_quote') return true;
     if (!isCheckoutOpen) return true;
     return (
       Boolean(currentCheckoutSignature) &&
@@ -269,7 +273,8 @@ export const CheckoutModal: React.FC = () => {
       !isCheckoutOpen ||
       !activeOrderCode ||
       activeOrderPaymentStatus === 'paid' ||
-      activeOrderPaymentStatus === 'rejected'
+      activeOrderPaymentStatus === 'rejected' ||
+      activeOrderPaymentStatus === 'awaiting_quote'
     ) {
       return;
     }
@@ -350,8 +355,12 @@ export const CheckoutModal: React.FC = () => {
     keptOwnedOptionalByCombo,
   ]);
 
-  const displaySubtotal = checkoutEvaluation.originalSubtotal;
-  const displayTotal = checkoutEvaluation.finalPayableAmount;
+  const displaySubtotal = isFlashcardPackageMode && flashcardPurchaseRequest
+    ? flashcardPurchaseRequest.quote.grossAmount
+    : checkoutEvaluation.originalSubtotal;
+  const displayTotal = isFlashcardPackageMode && flashcardPurchaseRequest
+    ? flashcardPurchaseRequest.quote.finalAmount
+    : checkoutEvaluation.finalPayableAmount;
   const checkoutUpgradeOffset = useMemo(
     () =>
       Object.values(checkoutEvaluation.itemBreakdowns).reduce(
@@ -390,13 +399,15 @@ export const CheckoutModal: React.FC = () => {
     hasTrackedBeginCheckoutRef.current = false;
     setFlashcardQtyOverride(null);
     setCheckoutItems([]);
+    setFlashcardPurchaseRequest(null);
     deselectAllCartItems({ silent: true });
     setIsCheckoutOpen(false);
     setFormError(null);
     setVerifyingPayment(false);
     if (
       createdOrder?.payment_status === 'paid' ||
-      createdOrder?.payment_status === 'rejected'
+      createdOrder?.payment_status === 'rejected' ||
+      createdOrder?.payment_status === 'awaiting_quote'
     ) {
       resetOrderState();
     }
@@ -445,26 +456,28 @@ export const CheckoutModal: React.FC = () => {
       return;
     }
 
-    const hasOwnedItem = effectiveCheckoutItems.some((it) => {
-      if (it.isUpgrade) return false;
-      if (!isItemInLibrary) return false;
-      if (it.formatCode === 'PDF' && isItemInLibrary(it.slug, 'Word')) return true;
-      return isItemInLibrary(it.slug, it.formatCode);
-    });
-    if (hasOwnedItem) {
-      const isWordOwnedPdfRequest = effectiveCheckoutItems.some(
-        (it) => it.formatCode === 'PDF' && isItemInLibrary && isItemInLibrary(it.slug, 'Word')
-      );
-      if (isWordOwnedPdfRequest) {
-        setFormError(
-          'Bạn đã sở hữu định dạng Word, không cần mua thêm bản PDF vì nội dung chúng là giống nhau.'
+    if (!isFlashcardPackageMode) {
+      const hasOwnedItem = effectiveCheckoutItems.some((it) => {
+        if (it.isUpgrade) return false;
+        if (!isItemInLibrary) return false;
+        if (it.formatCode === 'PDF' && isItemInLibrary(it.slug, 'Word')) return true;
+        return isItemInLibrary(it.slug, it.formatCode);
+      });
+      if (hasOwnedItem) {
+        const isWordOwnedPdfRequest = effectiveCheckoutItems.some(
+          (it) => it.formatCode === 'PDF' && isItemInLibrary && isItemInLibrary(it.slug, 'Word')
         );
-      } else {
-        setFormError(
-          'Đơn hàng có tài liệu bạn đã sở hữu trong Tủ sách cá nhân. Không thể thanh toán lại. Vui lòng quay lại giỏ hàng và bỏ chọn tài liệu đó.'
-        );
+        if (isWordOwnedPdfRequest) {
+          setFormError(
+            'Bạn đã sở hữu định dạng Word, không cần mua thêm bản PDF vì nội dung chúng là giống nhau.'
+          );
+        } else {
+          setFormError(
+            'Đơn hàng có tài liệu bạn đã sở hữu trong Tủ sách cá nhân. Không thể thanh toán lại. Vui lòng quay lại giỏ hàng và bỏ chọn tài liệu đó.'
+          );
+        }
+        return;
       }
-      return;
     }
 
     const email1 = customerEmail.trim().toLowerCase();
@@ -510,37 +523,68 @@ export const CheckoutModal: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const response = await apiClient.createOrder({
-        customerName: customerName.trim(),
-        customerEmail: email1,
-        customerEmailConfirm: email2,
-        customerPhone: customerPhone.trim(),
-        customerGroup,
-        needInvoice: effectiveNeedInvoice,
-        invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
-        invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
-        flashcardQuantity: activeFormat === 'Flashcard' ? flashcardQuantity : null,
-        paymentMethod: 'sepay',
-        consentOrderProcessing: true,
-        consentMarketingEmails: Boolean(consentMarketingEmails),
-        keptOwnedOptionalByCombo,
-        items: effectiveCheckoutItemsWithQty.map((it) => ({
-          productId: it.slug,
-          productTitle: it.title,
-          formatCode: it.formatCode,
-          unitPrice: it.unitPrice,
-          quantity: it.quantity,
-        })),
-      });
+      if (isFlashcardPackageMode && flashcardPurchaseRequest) {
+        const fcRes = await apiClient.createFlashcardOrder({
+          transactionType: flashcardPurchaseRequest.transactionType,
+          durationMonths: flashcardPurchaseRequest.durationMonths,
+          accountCount: flashcardPurchaseRequest.accountCount,
+          groupId: flashcardPurchaseRequest.groupId,
+          targetGroupChoice: flashcardPurchaseRequest.targetGroupChoice,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          customerGroup,
+          needInvoice: effectiveNeedInvoice,
+          invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
+          invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
+          consentOrderProcessing: true,
+          consentMarketingEmails: Boolean(consentMarketingEmails),
+        });
 
-      orderSessionVersionRef.current += 1;
-      activeOrderCodeRef.current = response.order.order_code;
-      setCreatedOrder(response.order);
-      setPaymentInfo(response.paymentInstruction);
-      setPendingOrderSignature(currentCheckoutSignature);
-      setPendingOrderCartNonce(cartMutationNonce);
-      setPendingOrderItems(effectiveCheckoutItemsWithQty);
-      showToast(`Đã tạo đơn hàng ${response.order.order_code}.`);
+        orderSessionVersionRef.current += 1;
+        activeOrderCodeRef.current = fcRes.order.order_code;
+        setCreatedOrder(fcRes.order);
+        setPaymentInfo(fcRes.paymentInstruction);
+        setPendingOrderSignature(currentCheckoutSignature);
+        setPendingOrderCartNonce(cartMutationNonce);
+        setPendingOrderItems(effectiveCheckoutItemsWithQty);
+        showToast(
+          fcRes.isManualQuote
+            ? `Đã gửi yêu cầu báo giá ${fcRes.order.order_code}.`
+            : `Đã tạo đơn hàng ${fcRes.order.order_code}.`
+        );
+      } else {
+        const response = await apiClient.createOrder({
+          customerName: customerName.trim(),
+          customerEmail: email1,
+          customerEmailConfirm: email2,
+          customerPhone: customerPhone.trim(),
+          customerGroup,
+          needInvoice: effectiveNeedInvoice,
+          invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
+          invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
+          flashcardQuantity: activeFormat === 'Flashcard' ? flashcardQuantity : null,
+          paymentMethod: 'sepay',
+          consentOrderProcessing: true,
+          consentMarketingEmails: Boolean(consentMarketingEmails),
+          keptOwnedOptionalByCombo,
+          items: effectiveCheckoutItemsWithQty.map((it) => ({
+            productId: it.slug,
+            productTitle: it.title,
+            formatCode: it.formatCode,
+            unitPrice: it.unitPrice,
+            quantity: it.quantity,
+          })),
+        });
+
+        orderSessionVersionRef.current += 1;
+        activeOrderCodeRef.current = response.order.order_code;
+        setCreatedOrder(response.order);
+        setPaymentInfo(response.paymentInstruction);
+        setPendingOrderSignature(currentCheckoutSignature);
+        setPendingOrderCartNonce(cartMutationNonce);
+        setPendingOrderItems(effectiveCheckoutItemsWithQty);
+        showToast(`Đã tạo đơn hàng ${response.order.order_code}.`);
+      }
     } catch (err: any) {
       setFormError(getClientErrorMessage(err, 'Không thể tạo đơn hàng. Vui lòng thử lại sau.'));
     } finally {
@@ -676,41 +720,57 @@ export const CheckoutModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Nhập Gmail nhận tài liệu 2 lớp */}
+              {/* Nhập Gmail nhận tài liệu 2 lớp (Khóa readonly nếu là đơn gói Flashcard) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-gray-50 p-3.5 rounded-md border border-gray-200">
                 <div>
                   <label className="block text-[11px] font-bold text-gray-800 mb-1">
-                    Gmail nhận tài liệu &amp; quyền truy cập *
+                    {isFlashcardPackageMode
+                      ? 'Gmail tài khoản (Cố định cấp quyền) *'
+                      : 'Gmail nhận tài liệu & quyền truy cập *'}
                   </label>
                   <input
                     type="email"
                     required
+                    readOnly={isFlashcardPackageMode}
                     value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    onChange={(e) => {
+                      if (!isFlashcardPackageMode) setCustomerEmail(e.target.value);
+                    }}
                     placeholder="example@gmail.com"
-                    className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs bg-white focus:outline-none focus:border-[#e60049]"
+                    className={`w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049] ${
+                      isFlashcardPackageMode ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#e60049] mb-1">
-                    Xác nhận lại Gmail lần 2 *
+                    {isFlashcardPackageMode
+                      ? 'Gmail xác nhận (Tự động theo tài khoản) *'
+                      : 'Xác nhận lại Gmail lần 2 *'}
                   </label>
                   <input
                     type="email"
                     required
+                    readOnly={isFlashcardPackageMode}
                     onPaste={(e) => {
+                      if (isFlashcardPackageMode) return;
                       e.preventDefault();
                       showToast('Vui lòng tự gõ lại Gmail lần 2 để tránh nhầm lẫn địa chỉ nhận.');
                     }}
                     onDrop={(e) => {
+                      if (isFlashcardPackageMode) return;
                       e.preventDefault();
                       showToast('Vui lòng tự gõ lại Gmail lần 2 để tránh nhầm lẫn địa chỉ nhận.');
                     }}
                     value={customerEmailConfirm}
-                    onChange={(e) => setCustomerEmailConfirm(e.target.value)}
+                    onChange={(e) => {
+                      if (!isFlashcardPackageMode) setCustomerEmailConfirm(e.target.value);
+                    }}
                     placeholder="Gõ lại chính xác Gmail của bạn"
-                    className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs bg-white focus:outline-none focus:border-[#e60049]"
+                    className={`w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049] ${
+                      isFlashcardPackageMode ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white'
+                    }`}
                   />
                 </div>
               </div>
@@ -738,7 +798,7 @@ export const CheckoutModal: React.FC = () => {
                   </select>
                 </div>
 
-                {activeFormat === 'Flashcard' && (
+                {activeFormat === 'Flashcard' && !isFlashcardPackageMode && (
                   <div>
                     <label className="block text-[11px] font-bold text-[#e60049] mb-1">
                       Số lượng tài khoản Flashcard *
@@ -756,6 +816,15 @@ export const CheckoutModal: React.FC = () => {
                       }
                       className="w-full border border-[#e60049] rounded-sm px-3 py-2 text-xs focus:outline-none"
                     />
+                  </div>
+                )}
+
+                {isFlashcardPackageMode && flashcardPurchaseRequest && (
+                  <div className="bg-pink-50 border border-pink-200 rounded-sm px-3 py-2 flex flex-col justify-center">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Quy mô gói đã chọn</span>
+                    <span className="text-xs font-extrabold text-[#e60049]">
+                      {flashcardPurchaseRequest.quote.accountCount} tài khoản
+                    </span>
                   </div>
                 )}
               </div>
@@ -914,13 +983,25 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 )}
 
-                {/* Dòng 3: Khấu trừ nâng cấp / tài liệu đã sở hữu */}
-                {checkoutUpgradeOffset > 0 && (
+                {/* Dòng 3: Khấu trừ nâng cấp / tài liệu đã sở hữu hoặc A.I -> A.II */}
+                {checkoutUpgradeOffset > 0 && !isFlashcardPackageMode && (
                   <div className="flex justify-between text-emerald-700 font-bold">
                     <span>Khấu trừ nâng cấp từ PDF:</span>
                     <span>-{formatVnd(checkoutUpgradeOffset)}</span>
                   </div>
                 )}
+
+                {isFlashcardPackageMode &&
+                  flashcardPurchaseRequest &&
+                  flashcardPurchaseRequest.quote.offsetAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-bold">
+                      <span>
+                        {flashcardPurchaseRequest.quote.offsetDetails ||
+                          'Khấu trừ gói Cá nhân A.I đang còn hạn:'}
+                      </span>
+                      <span>-{formatVnd(flashcardPurchaseRequest.quote.offsetAmount)}</span>
+                    </div>
+                  )}
 
                 {checkoutEvaluation.matchedCombo &&
                   checkoutEvaluation.matchedCombo.ownedProductTitles.length > 0 &&
@@ -933,7 +1014,11 @@ export const CheckoutModal: React.FC = () => {
                 {/* Dòng 4: Tổng thanh toán */}
                 <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-1.5 border-t border-gray-200">
                   <span>Tổng thanh toán:</span>
-                  <span className="text-[#e60049]">{formatVnd(displayTotal)}</span>
+                  <span className="text-[#e60049]">
+                    {isFlashcardPackageMode && flashcardPurchaseRequest?.quote.isManualQuote
+                      ? 'Chờ Admin báo giá thủ công'
+                      : formatVnd(displayTotal)}
+                  </span>
                 </div>
               </div>
 
@@ -970,7 +1055,11 @@ export const CheckoutModal: React.FC = () => {
                 disabled={submitting}
                 className="w-full bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs py-2.5 rounded-sm transition"
               >
-                {submitting ? 'Đang xử lý đơn hàng...' : 'Tiến hành thanh toán'}
+                {submitting
+                  ? 'Đang xử lý đơn hàng...'
+                  : isFlashcardPackageMode && flashcardPurchaseRequest?.quote.isManualQuote
+                  ? 'Gửi yêu cầu báo giá thủ công'
+                  : 'Tiến hành thanh toán'}
               </button>
             </form>
           ) : (
@@ -992,6 +1081,8 @@ export const CheckoutModal: React.FC = () => {
                       ? 'bg-emerald-600 text-white'
                       : activeOrder.payment_status === 'rejected'
                       ? 'bg-rose-600 text-white'
+                      : activeOrder.payment_status === 'awaiting_quote'
+                      ? 'bg-purple-700 text-white'
                       : 'bg-amber-500 text-white'
                   }`}
                 >
@@ -999,12 +1090,37 @@ export const CheckoutModal: React.FC = () => {
                     ? 'ĐÃ THANH TOÁN THÀNH CÔNG'
                     : activeOrder.payment_status === 'rejected'
                     ? 'ĐƠN HÀNG ĐÃ BỊ TỪ CHỐI'
+                    : activeOrder.payment_status === 'awaiting_quote'
+                    ? 'CHỜ ADMIN BÁO GIÁ THỦ CÔNG'
                     : 'ĐANG CHỜ THANH TOÁN'}
                 </span>
               </div>
 
+              {activeOrder.payment_status === 'awaiting_quote' && (
+                <div className="bg-purple-50 border border-purple-200 rounded-sm p-5 text-center space-y-2.5">
+                  <div className="text-sm font-extrabold text-purple-900 uppercase">
+                    Đã gửi yêu cầu báo giá thành công!
+                  </div>
+                  <p className="text-xs text-purple-800 leading-relaxed">
+                    Đơn hàng <strong>{activeOrder.order_code}</strong> thuộc nhóm quy mô lớn đang chờ Quản trị viên áp giá thủ công.
+                    Ngay sau khi Admin chốt giá, mã thanh toán VietQR sẽ xuất hiện tại mục{' '}
+                    <strong>Tài khoản &rarr; Lịch sử đơn hàng</strong>.
+                  </p>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={handleClose}
+                      className="bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs px-5 py-2 rounded-sm transition cursor-pointer"
+                    >
+                      Đóng cửa sổ
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {activeOrder.payment_status !== 'paid' &&
                 activeOrder.payment_status !== 'rejected' &&
+                activeOrder.payment_status !== 'awaiting_quote' &&
                 activePaymentInfo?.sepay && (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center border border-gray-200 rounded-sm p-4">
                   <div className="md:col-span-5 flex flex-col items-center">
@@ -1048,7 +1164,8 @@ export const CheckoutModal: React.FC = () => {
 
               {/* Nút kiểm tra trạng thái & Tạo đơn mới dành cho khách hàng */}
               {activeOrder.payment_status !== 'paid' &&
-                activeOrder.payment_status !== 'rejected' && (
+                activeOrder.payment_status !== 'rejected' &&
+                activeOrder.payment_status !== 'awaiting_quote' && (
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-gray-50 border border-gray-200 rounded-sm">
                   <div className="text-[11px] text-gray-600">
                     Sau khi hoàn tất chuyển khoản, hệ thống sẽ tự động xác nhận trong vòng 1-2 phút.

@@ -14,6 +14,7 @@ import {
   Product,
   SiteConfigs,
   UiFormatCode,
+  FlashcardPurchaseRequest,
   formatVnd,
 } from '../types';
 import {
@@ -86,6 +87,9 @@ export interface StoreContextValue {
   cartMutationNonce: number;
   checkoutItems: CartItem[];
   setCheckoutItems: (items: CartItem[]) => void;
+  flashcardPurchaseRequest: FlashcardPurchaseRequest | null;
+  setFlashcardPurchaseRequest: (req: FlashcardPurchaseRequest | null) => void;
+  openFlashcardCheckout: (req: FlashcardPurchaseRequest) => void;
 
   // Modals & Drawers
   isCartOpen: boolean;
@@ -455,14 +459,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const PENDING_CHECKOUT_KEY = 'ht_pending_checkout';
   const [isAuthPromptOpen, setIsAuthPromptOpen] = useState(false);
   const [pendingCheckoutItems, setPendingCheckoutItems] = useState<CartItem[]>([]);
+  const [flashcardPurchaseRequest, setFlashcardPurchaseRequest] =
+    useState<FlashcardPurchaseRequest | null>(null);
   const hasResumedPendingRef = useRef(false);
 
-  const savePendingCheckout = (items: CartItem[], source: 'cart' | 'buy_now' = 'cart') => {
+  const savePendingCheckout = (
+    items: CartItem[],
+    source: 'cart' | 'buy_now' | 'flashcard' = 'cart',
+    fcReq?: FlashcardPurchaseRequest | null
+  ) => {
     if (typeof window === 'undefined') return;
     try {
       const payload = {
         items,
         source,
+        flashcardPurchaseRequest: fcReq || null,
         savedAt: Date.now(),
       };
       sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(payload));
@@ -501,6 +512,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const openFlashcardCheckout = (req: FlashcardPurchaseRequest) => {
+    const syntheticItem: CartItem = {
+      cartItemId: `fc__${req.transactionType}__${req.durationMonths || 0}__${req.accountCount || 1}`,
+      productId: `fc-${req.transactionType}`,
+      slug: 'flashcard',
+      categorySlug: 'flashcard',
+      code: 'FC',
+      title: req.quote.packageLabel,
+      googleFormProductName: req.quote.googleFormProductName,
+      formatCode: 'Flashcard',
+      unitPrice: req.quote.finalAmount,
+      quantity: Math.max(1, req.quote.accountCount || 1),
+      selected: true,
+      isComboEligible: false,
+      originalPrice: req.quote.grossAmount,
+      upgradeOffset: req.quote.offsetAmount,
+    };
+
+    if (!user) {
+      setPendingCheckoutItems([syntheticItem]);
+      savePendingCheckout([syntheticItem], 'flashcard', req);
+      setIsAuthPromptOpen(true);
+      return;
+    }
+
+    setFlashcardPurchaseRequest(req);
+    setCheckoutItems([syntheticItem]);
+    setIsCheckoutOpen(true);
+  };
+
   // Auto-resume checkout when authenticated
   useEffect(() => {
     if (!user) {
@@ -516,6 +557,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const parsed = JSON.parse(raw);
           sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
           const items: CartItem[] = Array.isArray(parsed?.items) ? parsed.items : [];
+          if (parsed?.flashcardPurchaseRequest) {
+            setFlashcardPurchaseRequest(parsed.flashcardPurchaseRequest);
+          }
           if (items.length > 0) {
             setCheckoutItems(items);
             setIsCheckoutOpen(true);
@@ -1934,6 +1978,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         cartMutationNonce,
         checkoutItems,
         setCheckoutItems,
+        flashcardPurchaseRequest,
+        setFlashcardPurchaseRequest,
+        openFlashcardCheckout,
         isCartOpen,
         setIsCartOpen,
         isSearchOpen,
