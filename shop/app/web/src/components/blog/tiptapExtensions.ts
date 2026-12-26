@@ -1,9 +1,46 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
+import FontFamily from '@tiptap/extension-font-family';
+import Link, { isAllowedUri } from '@tiptap/extension-link';
 import '@tiptap/extension-text-style';
 
 export type BlogFigureWidth = '100%' | '75%' | '50%';
 export type BlogFigureAlign = 'center' | 'left' | 'right';
 export type CalloutVariant = 'info' | 'warning' | 'tip';
+export type BlogLinkVariant = 'link' | 'button';
+
+export const BLOG_FONT_FAMILY_OPTIONS = [
+  { label: 'Mặc định (Bricolage Grotesque)', value: '' },
+  { label: 'Bricolage Grotesque', value: "'Bricolage Grotesque', sans-serif" },
+  { label: 'Be Vietnam Pro', value: "'Be Vietnam Pro', sans-serif" },
+  { label: 'Merriweather (Báo chí)', value: "'Merriweather', Georgia, serif" },
+  { label: 'Lora (Biên tập)', value: "'Lora', Georgia, serif" },
+  { label: 'Playfair Display (Tiêu đề)', value: "'Playfair Display', Georgia, serif" },
+  { label: 'JetBrains Mono (Code)', value: "'JetBrains Mono', monospace" },
+] as const;
+
+const ALLOWED_FONT_FAMILY_MAP: Record<string, string> = {
+  'bricolage grotesque': "'Bricolage Grotesque', sans-serif",
+  'be vietnam pro': "'Be Vietnam Pro', sans-serif",
+  merriweather: "'Merriweather', Georgia, serif",
+  lora: "'Lora', Georgia, serif",
+  'playfair display': "'Playfair Display', Georgia, serif",
+  'jetbrains mono': "'JetBrains Mono', monospace",
+};
+
+export function normalizeBlogFontFamily(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const firstToken = raw.split(',')[0] || '';
+  const cleaned = firstToken.replace(/["']/g, '').trim().toLowerCase();
+  if (!cleaned) return null;
+  return ALLOWED_FONT_FAMILY_MAP[cleaned] || null;
+}
+
+export interface SetBlogLinkAttrs {
+  href: string;
+  variant?: BlogLinkVariant;
+  target?: string | null;
+  rel?: string | null;
+}
 
 export interface BlogFigureImageAttrs {
   src: string;
@@ -83,8 +120,186 @@ declare module '@tiptap/core' {
     productCtaCard: {
       insertProductCtaCard: (attrs: ProductCtaCardAttrs) => ReturnType;
     };
+    blogLink: {
+      setBlogLink: (attrs: SetBlogLinkAttrs) => ReturnType;
+      setBlogLinkVariant: (variant: BlogLinkVariant) => ReturnType;
+    };
   }
 }
+
+export const BlogFontFamily = FontFamily.extend({
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          fontFamily: {
+            default: null,
+            parseHTML: (element) => normalizeBlogFontFamily(element.style.fontFamily),
+            renderHTML: (attributes) => {
+              const normalized = normalizeBlogFontFamily(attributes.fontFamily);
+              if (!normalized) return {};
+              return {
+                style: `font-family: ${normalized}`,
+              };
+            },
+          },
+        },
+      },
+    ];
+  },
+});
+
+export const BlogLink = Link.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      class: {
+        default: null,
+        parseHTML: (element) => {
+          const rawClass = element.getAttribute('class') || '';
+          const cleaned = rawClass
+            .split(/\s+/)
+            .filter((c) => c && c !== 'ht-blog-link-btn')
+            .join(' ');
+          return cleaned || null;
+        },
+        renderHTML: (attributes) => {
+          if (!attributes.class || typeof attributes.class !== 'string') {
+            return {};
+          }
+          const cleaned = attributes.class
+            .split(/\s+/)
+            .filter((c: string) => c && c !== 'ht-blog-link-btn')
+            .join(' ');
+          return cleaned ? { class: cleaned } : {};
+        },
+      },
+      variant: {
+        default: 'link' as BlogLinkVariant,
+        parseHTML: (element) =>
+          element.getAttribute('data-link-style') === 'button' ||
+          element.classList.contains('ht-blog-link-btn')
+            ? 'button'
+            : 'link',
+        renderHTML: (attributes) =>
+          attributes.variant === 'button'
+            ? {
+                'data-link-style': 'button',
+                class: 'ht-blog-link-btn',
+              }
+            : {},
+      },
+    };
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const rawHref = typeof HTMLAttributes.href === 'string' ? HTMLAttributes.href : '';
+    const isAllowed = this.options.isAllowedUri(rawHref, {
+      defaultValidate: (url: string) => !!isAllowedUri(url, this.options.protocols),
+      protocols: this.options.protocols,
+      defaultProtocol: this.options.defaultProtocol,
+    });
+
+    if (!isAllowed) {
+      return [
+        'a',
+        mergeAttributes(this.options.HTMLAttributes, { ...HTMLAttributes, href: '' }),
+        0,
+      ];
+    }
+
+    const isExternal = /^https?:\/\//i.test(rawHref.trim());
+    const linkAttrs: Record<string, any> = {
+      ...this.options.HTMLAttributes,
+      ...HTMLAttributes,
+    };
+
+    if (isExternal) {
+      linkAttrs.target = '_blank';
+      linkAttrs.rel = 'noopener noreferrer';
+    } else {
+      delete linkAttrs.target;
+      delete linkAttrs.rel;
+    }
+
+    if (HTMLAttributes['data-link-style'] === 'button') {
+      linkAttrs['data-link-style'] = 'button';
+      linkAttrs.class = 'ht-blog-link-btn';
+    } else {
+      delete linkAttrs['data-link-style'];
+      if (typeof linkAttrs.class === 'string') {
+        const cleanedClass = linkAttrs.class
+          .split(/\s+/)
+          .filter((c: string) => c && c !== 'ht-blog-link-btn')
+          .join(' ');
+        if (cleanedClass) {
+          linkAttrs.class = cleanedClass;
+        } else {
+          delete linkAttrs.class;
+        }
+      } else {
+        delete linkAttrs.class;
+      }
+    }
+
+    return ['a', linkAttrs, 0];
+  },
+
+  addCommands() {
+    return {
+      ...this.parent?.(),
+      setBlogLink:
+        (attrs: SetBlogLinkAttrs) =>
+        ({ chain }) => {
+          const href = (attrs.href || '').trim();
+          if (
+            !this.options.isAllowedUri(href, {
+              defaultValidate: (url: string) => !!isAllowedUri(url, this.options.protocols),
+              protocols: this.options.protocols,
+              defaultProtocol: this.options.defaultProtocol,
+            })
+          ) {
+            return false;
+          }
+          const variant: BlogLinkVariant = attrs.variant === 'button' ? 'button' : 'link';
+          const isExternal = /^https?:\/\//i.test(href);
+          return chain()
+            .setMark(this.name, {
+              href,
+              variant,
+              target: attrs.target !== undefined ? attrs.target : isExternal ? '_blank' : null,
+              rel: attrs.rel !== undefined ? attrs.rel : isExternal ? 'noopener noreferrer' : null,
+              class: variant === 'button' ? 'ht-blog-link-btn' : null,
+            })
+            .setMeta('preventAutolink', true)
+            .run();
+        },
+      setBlogLinkVariant:
+        (variant: BlogLinkVariant) =>
+        ({ chain, editor }) => {
+          if (!editor.isActive(this.name)) return false;
+          const currentAttrs = editor.getAttributes(this.name) || {};
+          const href = String(currentAttrs.href || '').trim();
+          if (!href) return false;
+          const nextVariant: BlogLinkVariant = variant === 'button' ? 'button' : 'link';
+          const isExternal = /^https?:\/\//i.test(href);
+          return chain()
+            .extendMarkRange(this.name)
+            .setMark(this.name, {
+              ...currentAttrs,
+              href,
+              variant: nextVariant,
+              target: isExternal ? '_blank' : null,
+              rel: isExternal ? 'noopener noreferrer' : null,
+              class: nextVariant === 'button' ? 'ht-blog-link-btn' : null,
+            })
+            .setMeta('preventAutolink', true)
+            .run();
+        },
+    };
+  },
+});
 
 export const FontSize = Extension.create<{ types: string[] }>({
   name: 'fontSize',

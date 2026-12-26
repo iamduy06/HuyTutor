@@ -159,9 +159,50 @@ function decodeHtmlEntitiesForCheck(input: string): string {
     .replace(/&#39;|&apos;/gi, "'");
 }
 
+function sanitizeFontFamilyValue(rawVal: string): string | null {
+  const trimmed = (rawVal || '').trim();
+  if (!trimmed) return null;
+  if (
+    /expression\s*\(|url\s*\(|javascript:|vbscript:|-moz-binding|@import/i.test(
+      trimmed
+    ) ||
+    /[{}<>;:]/.test(trimmed)
+  ) {
+    return null;
+  }
+
+  const normalized = trimmed.replace(/"/g, "'");
+  const rawTokens = normalized.split(',').map((t) => t.trim()).filter(Boolean);
+  if (rawTokens.length === 0) return null;
+
+  const validTokens: string[] = [];
+  for (const token of rawTokens) {
+    const startsWithQuote = token.startsWith("'");
+    const endsWithQuote = token.endsWith("'");
+    if (startsWithQuote || endsWithQuote) {
+      if (!startsWithQuote || !endsWithQuote || token.length < 3) {
+        return null;
+      }
+      const inner = token.slice(1, -1).trim();
+      if (!inner || !/^[a-zA-Z0-9\s_-]+$/.test(inner) || !/[a-zA-Z0-9]/.test(inner)) {
+        return null;
+      }
+      validTokens.push(`'${inner}'`);
+    } else {
+      if (!/^[a-zA-Z0-9\s_-]+$/.test(token) || !/[a-zA-Z0-9]/.test(token)) {
+        return null;
+      }
+      validTokens.push(token);
+    }
+  }
+
+  return validTokens.join(', ');
+}
+
 function sanitizeInlineCss(styleValue: string): string {
   if (!styleValue) return '';
-  const declarations = styleValue.split(';');
+  const decoded = decodeHtmlEntitiesForCheck(styleValue);
+  const declarations = decoded.split(';');
   const safeParts: string[] = [];
 
   for (const decl of declarations) {
@@ -170,14 +211,24 @@ function sanitizeInlineCss(styleValue: string): string {
     const prop = decl.slice(0, colonIdx).trim().toLowerCase();
     const val = decl.slice(colonIdx + 1).trim();
     if (!prop || !val || !SAFE_CSS_PROPERTIES.has(prop)) continue;
-    const decodedVal = decodeHtmlEntitiesForCheck(val);
+
+    if (prop === 'font-family') {
+      const cleanFont = sanitizeFontFamilyValue(val);
+      if (cleanFont) {
+        safeParts.push(`font-family: ${cleanFont}`);
+      }
+      continue;
+    }
+
     if (
       /expression\s*\(|url\s*\(|javascript:|vbscript:|-moz-binding|@import/i.test(
-        decodedVal
-      )
+        val
+      ) ||
+      /[{}<>"]/.test(val)
     ) {
       continue;
     }
+
     safeParts.push(`${prop}: ${val}`);
   }
 
@@ -677,6 +728,7 @@ export function sanitizeBlogHtmlClient(html: string): string {
         'rel',
         'data-width',
         'data-align',
+        'data-link-style',
         'data-callout-variant',
         'data-callout-title',
         'data-blog-product-cta',

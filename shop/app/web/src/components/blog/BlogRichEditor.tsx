@@ -2,12 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import TextStyle from '@tiptap/extension-text-style';
-import FontFamily from '@tiptap/extension-font-family';
 import Color from '@tiptap/extension-color';
 import Highlight from '@tiptap/extension-highlight';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
-import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import Youtube from '@tiptap/extension-youtube';
 import Table from '@tiptap/extension-table';
@@ -24,14 +22,19 @@ import { assertNotVideoFileClient } from '../../utils/mediaValidation';
 import { buildProductUrl } from '../../utils/urlHelper';
 import { R2MediaPickerModal } from '../R2MediaPickerModal';
 import {
+  BLOG_FONT_FAMILY_OPTIONS,
   BLOG_FONT_SIZE_OPTIONS,
   BlogFigureAlign,
   BlogFigureImage,
   BlogFigureWidth,
+  BlogFontFamily,
+  BlogLink,
+  BlogLinkVariant,
   CalloutBox,
   CalloutVariant,
   FontSize,
   ProductCtaCard,
+  normalizeBlogFontFamily,
 } from './tiptapExtensions';
 
 export interface BlogRichEditorValue {
@@ -47,20 +50,10 @@ export interface BlogRichEditorProps {
   onChange: (value: BlogRichEditorValue) => void;
 }
 
-const FONT_FAMILY_OPTIONS = [
-  { label: 'Mặc định (Be Vietnam Pro)', value: '' },
-  { label: 'Be Vietnam Pro', value: "'Be Vietnam Pro', sans-serif" },
-  { label: 'Merriweather (Báo chí)', value: "'Merriweather', Georgia, serif" },
-  { label: 'Lora (Biên tập)', value: "'Lora', Georgia, serif" },
-  { label: 'Playfair Display (Tiêu đề)', value: "'Playfair Display', Georgia, serif" },
-  { label: 'Bricolage Grotesque', value: "'Bricolage Grotesque', sans-serif" },
-  { label: 'JetBrains Mono (Code)', value: "'JetBrains Mono', monospace" },
-];
-
 const TEXT_COLOR_SWATCHES = [
   { label: 'Đen chữ chuẩn', value: '#222222' },
   { label: 'Xám đậm', value: '#4b5563' },
-  { label: 'Đỏ thương hiệu', value: '#e60049' },
+  { label: 'Đỏ thương hiệu (#ED0046)', value: '#ED0046' },
   { label: 'Xanh dương', value: '#1d4ed8' },
   { label: 'Xanh ngọc', value: '#047857' },
   { label: 'Cam đất', value: '#b45309' },
@@ -154,6 +147,9 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
   // Link Modal
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkTextInput, setLinkTextInput] = useState('');
+  const [linkVariant, setLinkVariant] = useState<BlogLinkVariant>('link');
+  const [isLinkSelectionEmpty, setIsLinkSelectionEmpty] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
 
   // YouTube Modal
@@ -243,7 +239,7 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
         },
       }),
       TextStyle,
-      FontFamily.configure({
+      BlogFontFamily.configure({
         types: ['textStyle'],
       }),
       FontSize,
@@ -257,12 +253,13 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
       TextAlign.configure({
         types: ['heading', 'paragraph'],
       }),
-      Link.configure({
+      BlogLink.configure({
         openOnClick: false,
         autolink: true,
         HTMLAttributes: {
-          rel: 'noopener noreferrer',
-          target: '_blank',
+          target: null,
+          rel: null,
+          class: null,
         },
       }),
       Image.configure({
@@ -374,14 +371,22 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
   }
 
   const currentTextStyle = editor.getAttributes('textStyle') || {};
-  const currentFontFamily = currentTextStyle.fontFamily || '';
+  const currentFontFamily = normalizeBlogFontFamily(currentTextStyle.fontFamily) || '';
   const currentFontSize = currentTextStyle.fontSize || '';
-  const currentColor = currentTextStyle.color || '#222222';
+  const currentColor =
+    currentTextStyle.color ||
+    (editor.isActive('heading', { level: 2 }) ? '#ED0046' : '#222222');
   const currentHighlight = editor.getAttributes('highlight')?.color || '';
+  const currentLinkAttrs = editor.getAttributes('link') || {};
+  const isLinkButtonActive = editor.isActive('link') && currentLinkAttrs.variant === 'button';
 
   const openLinkModal = () => {
-    const prevHref = editor.getAttributes('link')?.href || '';
-    setLinkUrlInput(prevHref);
+    const isInLink = editor.isActive('link');
+    const prevAttrs = isInLink ? editor.getAttributes('link') || {} : {};
+    setLinkUrlInput(prevAttrs.href || '');
+    setLinkVariant(prevAttrs.variant === 'button' ? 'button' : 'link');
+    setIsLinkSelectionEmpty(!isInLink && editor.state.selection.empty);
+    setLinkTextInput('');
     setLinkError(null);
     setIsLinkModalOpen(true);
   };
@@ -398,12 +403,44 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
       setLinkError('Liên kết không hợp lệ. Chỉ chấp nhận đường dẫn nội bộ (/...) hoặc https://...');
       return;
     }
-    editor
-      .chain()
-      .focus()
-      .extendMarkRange('link')
-      .setLink({ href: trimmed, target: trimmed.startsWith('http') ? '_blank' : undefined })
-      .run();
+    const isExternal = /^https?:\/\//i.test(trimmed);
+    const linkMarkAttrs = {
+      href: trimmed,
+      variant: linkVariant,
+      target: isExternal ? '_blank' : null,
+      rel: isExternal ? 'noopener noreferrer' : null,
+      class: linkVariant === 'button' ? 'ht-blog-link-btn' : null,
+    };
+
+    if (isLinkSelectionEmpty) {
+      const label = linkTextInput.trim() || trimmed;
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'text',
+          text: label,
+          marks: [
+            {
+              type: 'link',
+              attrs: linkMarkAttrs,
+            },
+          ],
+        })
+        .run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .extendMarkRange('link')
+        .setBlogLink({
+          href: trimmed,
+          variant: linkVariant,
+          target: isExternal ? '_blank' : null,
+          rel: isExternal ? 'noopener noreferrer' : null,
+        })
+        .run();
+    }
     setIsLinkModalOpen(false);
   };
 
@@ -551,7 +588,7 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
             className="text-xs border border-gray-300 rounded-sm px-2 py-1 bg-white text-gray-800 font-medium focus:border-[#e60049] outline-none max-w-[165px]"
             title="Phông chữ tiếng Việt"
           >
-            {FONT_FAMILY_OPTIONS.map((opt) => (
+            {BLOG_FONT_FAMILY_OPTIONS.map((opt) => (
               <option key={opt.label} value={opt.value}>
                 {opt.label}
               </option>
@@ -726,14 +763,31 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
               Link
             </button>
             {editor.isActive('link') && (
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().unsetLink().run()}
-                className="px-2 py-1 text-xs font-bold border border-gray-300 rounded-sm bg-white hover:bg-red-50 text-red-600 cursor-pointer"
-                title="Gỡ liên kết"
-              >
-                Gỡ link
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor
+                      .chain()
+                      .focus()
+                      .extendMarkRange('link')
+                      .setBlogLinkVariant(isLinkButtonActive ? 'link' : 'button')
+                      .run()
+                  }
+                  className={toolBtnClass(isLinkButtonActive)}
+                  title="Chuyển nhanh giữa liên kết chữ thường và nút bấm CTA (#ED0046)"
+                >
+                  Dạng nút
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().unsetLink().run()}
+                  className="px-2 py-1 text-xs font-bold border border-gray-300 rounded-sm bg-white hover:bg-red-50 text-red-600 cursor-pointer"
+                  title="Gỡ liên kết"
+                >
+                  Gỡ link
+                </button>
+              </>
             )}
           </div>
 
@@ -1081,7 +1135,7 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
           >
             <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
               <h4 className="text-xs font-black uppercase text-gray-900">
-                [CHÈN LIÊN KẾT] - [Nhập đường dẫn nội bộ hoặc URL bên ngoài]
+                [CHÈN LIÊN KẾT] - [Nhập đường dẫn và chọn kiểu hiển thị]
               </h4>
               <button
                 type="button"
@@ -1091,19 +1145,77 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
                 ✕
               </button>
             </div>
-            <div className="p-4 space-y-2.5 text-xs">
-              <label className="block font-bold text-gray-700">Đường dẫn (URL)</label>
-              <input
-                type="text"
-                value={linkUrlInput}
-                onChange={(e) => {
-                  setLinkUrlInput(e.target.value);
-                  setLinkError(null);
-                }}
-                placeholder="/high-school/ten-tai-lieu hoặc https://..."
-                className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
-                autoFocus
-              />
+            <div className="p-4 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Đường dẫn (URL)</label>
+                <input
+                  type="text"
+                  value={linkUrlInput}
+                  onChange={(e) => {
+                    setLinkUrlInput(e.target.value);
+                    setLinkError(null);
+                  }}
+                  placeholder="/high-school/ten-tai-lieu hoặc https://..."
+                  className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                  autoFocus
+                />
+              </div>
+
+              {isLinkSelectionEmpty && (
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">
+                    Văn bản hiển thị (tùy chọn)
+                  </label>
+                  <input
+                    type="text"
+                    value={linkTextInput}
+                    onChange={(e) => setLinkTextInput(e.target.value)}
+                    placeholder="Ví dụ: ĐĂNG KÝ NGAY"
+                    className="w-full border border-gray-300 rounded-sm px-2.5 py-1.5 outline-none focus:border-[#e60049]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-gray-700 mb-1.5">
+                  Kiểu hiển thị liên kết
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setLinkVariant('link')}
+                    className={`p-2.5 border rounded-sm text-left transition cursor-pointer flex flex-col items-start gap-1.5 ${
+                      linkVariant === 'link'
+                        ? 'border-[#ED0046] bg-[#fff5f7]'
+                        : 'border-gray-300 bg-white hover:border-gray-400'
+                    }`}
+                  >
+                    <span className="font-bold text-gray-900">Liên kết chữ thường</span>
+                    <span className="text-[#e60049] font-semibold underline underline-offset-2">
+                      Xem thêm tại đây
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLinkVariant('button')}
+                    className={`p-2.5 border rounded-sm text-left transition cursor-pointer flex flex-col items-start gap-1.5 ${
+                      linkVariant === 'button'
+                        ? 'border-[#ED0046] bg-[#fff5f7]'
+                        : 'border-gray-300 bg-white hover:border-gray-400'
+                    }`}
+                  >
+                    <span className="font-bold text-gray-900">Nút bấm CTA</span>
+                    <span className="inline-block bg-[#ED0046] text-white font-bold px-3 py-1 rounded-none text-[11px] leading-tight">
+                      ĐĂNG KÝ NGAY
+                    </span>
+                    <span className="text-[10px] text-gray-500">
+                      Không bo góc, nền #ED0046, chữ trắng
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               {linkError && <p className="text-red-600 font-semibold">{linkError}</p>}
               <p className="text-[11px] text-gray-500">Để trống và nhấn Áp dụng để gỡ liên kết hiện tại.</p>
             </div>
