@@ -401,8 +401,6 @@ export const apiClient = {
 
   async createOrder(payload: {
     customerName: string;
-    customerEmail: string;
-    customerEmailConfirm: string;
     customerPhone: string;
     customerGroup: CustomerGroupType;
     needInvoice: boolean;

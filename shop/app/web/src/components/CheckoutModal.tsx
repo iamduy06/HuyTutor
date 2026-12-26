@@ -46,9 +46,9 @@ export const CheckoutModal: React.FC = () => {
   } = useStore();
 
   const [customerName, setCustomerName] = useState('');
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [customerEmailConfirm, setCustomerEmailConfirm] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const accountEmail = (user?.email || '').trim().toLowerCase();
+  const isAccountGmail = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(accountEmail);
   const [customerGroup, setCustomerGroup] = useState<CustomerGroupType | ''>('');
   const [needInvoice, setNeedInvoice] = useState(false);
   const [invoiceTaxOrCccd, setInvoiceTaxOrCccd] = useState('');
@@ -83,24 +83,14 @@ export const CheckoutModal: React.FC = () => {
         setCustomerName('');
       }
 
-      // 2. Email: Chỉ điền nếu email có dữ liệu thực tế
-      if (user.email && user.email.trim()) {
-        const cleanEmail = user.email.trim().toLowerCase();
-        setCustomerEmail(cleanEmail);
-        setCustomerEmailConfirm(cleanEmail);
-      } else {
-        setCustomerEmail('');
-        setCustomerEmailConfirm('');
-      }
-
-      // 3. Số điện thoại: Chỉ điền nếu phone có dữ liệu thực tế
+      // 2. Số điện thoại: Chỉ điền nếu phone có dữ liệu thực tế
       if (user.phone && user.phone.trim()) {
         setCustomerPhone(user.phone.trim());
       } else {
         setCustomerPhone('');
       }
 
-      // 4. Nhóm khách hàng: Chỉ điền nếu customerGroup có dữ liệu hợp lệ trong CUSTOMER_GROUP_OPTIONS
+      // 3. Nhóm khách hàng: Chỉ điền nếu customerGroup có dữ liệu hợp lệ trong CUSTOMER_GROUP_OPTIONS
       if (
         user.customerGroup &&
         (CUSTOMER_GROUP_OPTIONS as readonly string[]).includes(user.customerGroup)
@@ -110,7 +100,7 @@ export const CheckoutModal: React.FC = () => {
         setCustomerGroup('');
       }
 
-      // 5. Thông tin xuất hóa đơn VAT: Chỉ điền nếu user đã từng lưu thông tin mặc định
+      // 4. Thông tin xuất hóa đơn VAT: Chỉ điền nếu user đã từng lưu thông tin mặc định
       if (user.defaultTaxCccd && user.defaultTaxCccd.trim()) {
         setInvoiceTaxOrCccd(user.defaultTaxCccd.trim());
       } else {
@@ -480,28 +470,15 @@ export const CheckoutModal: React.FC = () => {
       }
     }
 
-    const email1 = customerEmail.trim().toLowerCase();
-    const email2 = customerEmailConfirm.trim().toLowerCase();
-    const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
-
-    if (!email1 || !gmailRegex.test(email1)) {
-      setFormError(
-        'Vui lòng nhập đúng định dạng địa chỉ Gmail (@gmail.com) để hệ thống cấp quyền truy cập tài liệu.'
-      );
-      return;
-    }
-
-    if (!email2 || !gmailRegex.test(email2)) {
-      setFormError(
-        'Vui lòng xác nhận lại Gmail lần 2 đúng định dạng @gmail.com.'
-      );
-      return;
-    }
-
-    if (email1 !== email2) {
-      setFormError(
-        'Gmail xác nhận lần 2 không khớp với Gmail lần 1. Vui lòng kiểm tra và nhập lại chính xác.'
-      );
+    if (!isFlashcardPackageMode) {
+      if (!accountEmail || !isAccountGmail) {
+        setFormError(
+          'Tài khoản đang đăng nhập cần sử dụng địa chỉ Gmail (@gmail.com) để hệ thống cấp quyền truy cập tài liệu.'
+        );
+        return;
+      }
+    } else if (!accountEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) {
+      setFormError('Tài khoản đang đăng nhập chưa có địa chỉ email hợp lệ.');
       return;
     }
 
@@ -555,8 +532,6 @@ export const CheckoutModal: React.FC = () => {
       } else {
         const response = await apiClient.createOrder({
           customerName: customerName.trim(),
-          customerEmail: email1,
-          customerEmailConfirm: email2,
           customerPhone: customerPhone.trim(),
           customerGroup,
           needInvoice: effectiveNeedInvoice,
@@ -720,59 +695,26 @@ export const CheckoutModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Nhập Gmail nhận tài liệu 2 lớp (Khóa readonly nếu là đơn gói Flashcard) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-gray-50 p-3.5 rounded-md border border-gray-200">
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-800 mb-1">
-                    {isFlashcardPackageMode
-                      ? 'Gmail tài khoản (Cố định cấp quyền) *'
-                      : 'Gmail nhận tài liệu & quyền truy cập *'}
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    readOnly={isFlashcardPackageMode}
-                    value={customerEmail}
-                    onChange={(e) => {
-                      if (!isFlashcardPackageMode) setCustomerEmail(e.target.value);
-                    }}
-                    placeholder="example@gmail.com"
-                    className={`w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049] ${
-                      isFlashcardPackageMode ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white'
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-[#e60049] mb-1">
-                    {isFlashcardPackageMode
-                      ? 'Gmail xác nhận (Tự động theo tài khoản) *'
-                      : 'Xác nhận lại Gmail lần 2 *'}
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    readOnly={isFlashcardPackageMode}
-                    onPaste={(e) => {
-                      if (isFlashcardPackageMode) return;
-                      e.preventDefault();
-                      showToast('Vui lòng tự gõ lại Gmail lần 2 để tránh nhầm lẫn địa chỉ nhận.');
-                    }}
-                    onDrop={(e) => {
-                      if (isFlashcardPackageMode) return;
-                      e.preventDefault();
-                      showToast('Vui lòng tự gõ lại Gmail lần 2 để tránh nhầm lẫn địa chỉ nhận.');
-                    }}
-                    value={customerEmailConfirm}
-                    onChange={(e) => {
-                      if (!isFlashcardPackageMode) setCustomerEmailConfirm(e.target.value);
-                    }}
-                    placeholder="Gõ lại chính xác Gmail của bạn"
-                    className={`w-full border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049] ${
-                      isFlashcardPackageMode ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white'
-                    }`}
-                  />
-                </div>
+              {/* Email tài khoản đăng nhập (Cố định, không cho chỉnh sửa) */}
+              <div className="bg-gray-50 p-3.5 rounded-md border border-gray-200 space-y-1.5">
+                <label className="block text-[11px] font-bold text-gray-800">
+                  Email tài khoản nhận tài liệu &amp; cấp quyền *
+                </label>
+                <input
+                  type="email"
+                  readOnly
+                  disabled
+                  value={accountEmail}
+                  className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs bg-gray-100 text-gray-700 font-medium cursor-not-allowed"
+                />
+                <p className="text-[11px] text-gray-500">
+                  Tài liệu và quyền truy cập được cấp cố định theo email tài khoản đang đăng nhập (không thể chỉnh sửa).
+                </p>
+                {!isFlashcardPackageMode && accountEmail && !isAccountGmail && (
+                  <p className="text-[11px] font-semibold text-[#e60049]">
+                    Lưu ý: Đơn tài liệu yêu cầu tài khoản Gmail (@gmail.com) để hệ thống tự động cấp quyền truy cập.
+                  </p>
+                )}
               </div>
 
               {/* Nhóm khách hàng & Số lượng Flashcard */}
