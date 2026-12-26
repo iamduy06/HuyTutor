@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { buildProductUrl } from '../utils/urlHelper';
 import { formatVnd } from '../types';
+import '../utils/webMcp';
 
 export const SearchModal: React.FC = () => {
   const { isSearchOpen, setIsSearchOpen, products } = useStore();
@@ -26,12 +27,19 @@ export const SearchModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-16 px-4">
       <div className="bg-white rounded-md border border-gray-200 shadow-2xl w-full max-w-xl overflow-hidden">
-        <div className="p-4 border-b border-gray-200 flex items-center gap-3 bg-[#fff5f7]">
+        <form
+          onSubmit={(e) => e.preventDefault()}
+          toolname="search_documents"
+          tooldescription="Search Huy Tutor English learning documents by title, code, or category."
+          className="p-4 border-b border-gray-200 flex items-center gap-3 bg-[#fff5f7]"
+        >
           <input
             type="text"
+            name="query"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            toolparamdescription="Search keyword such as THPT, DGNL, Flashcard, or grammar topic."
             placeholder="Nhập tên bộ đề, từ khóa (THPT, ĐGNL, Flashcard, Lớp 9, Cụm động từ...)"
             className="flex-1 bg-white border border-gray-300 rounded-sm px-3 py-2 text-xs focus:outline-none focus:border-[#e60049]"
           />
@@ -42,7 +50,7 @@ export const SearchModal: React.FC = () => {
           >
             Đóng
           </button>
-        </div>
+        </form>
 
         <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
           {filtered.length === 0 ? (

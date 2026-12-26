@@ -14,6 +14,7 @@ import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { AnalyticsTracker } from './components/AnalyticsTracker';
 import { PageTitleSync } from './components/PageTitleSync';
 import { ScrollToTop } from './components/ScrollToTop';
+import { WebMcpBridge } from './components/WebMcpBridge';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { AdminPage } from './pages/AdminPage';
@@ -54,6 +55,7 @@ const AppLayout: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#222222]">
       <PageTitleSync />
+      <WebMcpBridge />
       <Header />
       <div className="flex-1 flex items-start min-w-0">
         <div className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-57px)]">
