@@ -317,18 +317,16 @@ export const orderController = {
    */
   async createOrder(req: Request, res: Response): Promise<void> {
     try {
-      if (!req.user || !req.user.id) {
+      if (!req.user || !req.user.id || !req.user.email) {
         res.status(401).json({
           ok: false,
-          error: 'Vui lòng đăng nhập để thực hiện đặt hàng.',
+          error: 'Vui lòng đăng nhập bằng tài khoản có email hợp lệ để thực hiện đặt hàng.',
         });
         return;
       }
 
       const {
         customerName,
-        customerEmail,
-        customerEmailConfirm,
         customerPhone,
         customerGroup,
         needInvoice,
@@ -359,30 +357,14 @@ export const orderController = {
         return;
       }
 
-      const email1 = String(customerEmail || '').trim().toLowerCase();
-      const email2 = String(customerEmailConfirm || '').trim().toLowerCase();
+      const lockedEmail = String(req.user.email).trim().toLowerCase();
       const gmailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 
-      if (!email1 || !gmailRegex.test(email1)) {
+      if (!lockedEmail || !gmailRegex.test(lockedEmail)) {
         res.status(400).json({
           ok: false,
-          error: 'Địa chỉ Gmail nhận tài liệu không hợp lệ (bắt buộc sử dụng định dạng @gmail.com).',
-        });
-        return;
-      }
-
-      if (!email2 || !gmailRegex.test(email2)) {
-        res.status(400).json({
-          ok: false,
-          error: 'Vui lòng xác nhận lại địa chỉ Gmail lần 2 đúng định dạng @gmail.com.',
-        });
-        return;
-      }
-
-      if (email1 !== email2) {
-        res.status(400).json({
-          ok: false,
-          error: 'Gmail xác nhận lần 2 không khớp. Vui lòng kiểm tra kỹ để tránh thất lạc tài liệu.',
+          error:
+            'Tài khoản đang đăng nhập phải sử dụng địa chỉ Gmail (@gmail.com) để hệ thống cấp quyền truy cập tài liệu.',
         });
         return;
       }
@@ -792,11 +774,11 @@ export const orderController = {
           if (inOrder) {
             cartProductIds.push(prodKey);
             if (selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(prodKey)) {
-              const paidPdf = await getHistoricalPaidAmount(userId, email1, prodKey, 'PDF', pdfRetailPrice);
+              const paidPdf = await getHistoricalPaidAmount(userId, lockedEmail, prodKey, 'PDF', pdfRetailPrice);
               ownedOffsetAmount += Math.min(paidPdf, retailPrice);
             }
           } else if (isOwnedSameFormat(prodKey)) {
-            const paidSame = await getHistoricalPaidAmount(userId, email1, prodKey, selectedFormat, retailPrice);
+            const paidSame = await getHistoricalPaidAmount(userId, lockedEmail, prodKey, selectedFormat, retailPrice);
             ownedOffsetAmount += Math.min(paidSame, retailPrice);
           } else {
             allAccountedFor = false;
@@ -855,7 +837,7 @@ export const orderController = {
             ) {
               const paidSame = await getHistoricalPaidAmount(
                 userId,
-                email1,
+                lockedEmail,
                 prodKey,
                 selectedFormat,
                 retailPrice
@@ -887,7 +869,7 @@ export const orderController = {
             if (selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(item.prodKey)) {
               const paidPdf = await getHistoricalPaidAmount(
                 userId,
-                email1,
+                lockedEmail,
                 item.prodKey,
                 'PDF',
                 item.pdfRetailPrice
@@ -934,7 +916,7 @@ export const orderController = {
           if (selectedFormat === 'Word' && isOwnedPdfForWordUpgrade(p.slug || p.id)) {
             const pdfFmt = p.formats?.find((f: any) => f.format_code === 'PDF');
             const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
-            const paidPdf = await getHistoricalPaidAmount(userId, email1, p.slug || p.id, 'PDF', pdfRetailPrice);
+            const paidPdf = await getHistoricalPaidAmount(userId, lockedEmail, p.slug || p.id, 'PDF', pdfRetailPrice);
             itemUpgradeOffset = Math.min(Math.max(0, paidPdf), retailPrice);
           }
           missingPreComboSum += Math.max(0, retailPrice - itemUpgradeOffset) * qty;
@@ -976,7 +958,7 @@ export const orderController = {
           if (isUpgrade) {
             const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
             const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
-            const paidPdf = await getHistoricalPaidAmount(userId, email1, itId, 'PDF', pdfRetailPrice);
+            const paidPdf = await getHistoricalPaidAmount(userId, lockedEmail, itId, 'PDF', pdfRetailPrice);
             upgradeOffset = Math.min(Math.max(0, paidPdf), item.unit_price);
           }
           const linePreCombo = Math.max(0, item.unit_price - upgradeOffset) * item.quantity;
@@ -1032,7 +1014,7 @@ export const orderController = {
             const dbProd = allProducts.find((p) => matchesProductKey(p, itId));
             const pdfFmt = dbProd?.formats?.find((f: any) => f.format_code === 'PDF');
             const pdfRetailPrice = pdfFmt ? Number(pdfFmt.price || 0) : 0;
-            const paidPdf = await getHistoricalPaidAmount(userId, email1, itId, 'PDF', pdfRetailPrice);
+            const paidPdf = await getHistoricalPaidAmount(userId, lockedEmail, itId, 'PDF', pdfRetailPrice);
             const upgradeOffset = Math.min(paidPdf, item.unit_price);
             runningTotal += Math.max(0, item.unit_price - upgradeOffset) * item.quantity;
           } else {
@@ -1090,7 +1072,7 @@ export const orderController = {
         user_id: req.user.id,
         order_code: orderCode,
         customer_name: String(customerName).trim(),
-        customer_email: email1,
+        customer_email: lockedEmail,
         customer_phone: String(customerPhone || '').trim(),
         customer_group: normalizedGroup,
         selected_format: selectedFormat,
