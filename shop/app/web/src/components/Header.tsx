@@ -16,6 +16,7 @@ export const Header: React.FC = () => {
   const {
     menus,
     cartItems,
+    isCartOpen,
     setIsCartOpen,
     setIsSearchOpen,
     toastMessage,
@@ -87,6 +88,10 @@ export const Header: React.FC = () => {
   const activeMobileMenuWithChildren = activeMenus.find(
     (m) => m.id === openMobileMenuId && Array.isArray(m.children) && m.children.length > 0
   );
+
+  const isCartOffsetToast =
+    isCartOpen &&
+    !(location.pathname === '/admin' || location.pathname.startsWith('/admin/'));
 
   return (
     <>
@@ -209,8 +214,13 @@ export const Header: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="px-2.5 py-1 rounded-sm bg-[#fff0f3] border border-[#e60049]/25 text-[#e60049] text-[11px] font-bold hover:bg-[#e60049] hover:text-white transition"
+              onClick={() => setIsCartOpen(!isCartOpen)}
+              aria-expanded={isCartOpen}
+              className={`px-2.5 py-1 rounded-sm border text-[11px] font-bold transition cursor-pointer ${
+                isCartOpen
+                  ? 'bg-[#e60049] border-[#e60049] text-white'
+                  : 'bg-[#fff0f3] border-[#e60049]/25 text-[#e60049] hover:bg-[#e60049] hover:text-white'
+              }`}
             >
               Giỏ hàng ({totalCartCount})
             </button>
@@ -394,7 +404,11 @@ export const Header: React.FC = () => {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-gray-900 text-white text-xs font-semibold px-4 py-2.5 rounded-sm shadow-lg border-l-4 border-[#e60049]">
+        <div
+          className={`fixed bottom-5 z-50 bg-gray-900 text-white text-xs font-semibold px-4 py-2.5 rounded-sm shadow-lg border-l-4 border-[#e60049] transition-all ${
+            isCartOffsetToast ? 'right-5 lg:right-[400px] xl:right-[440px]' : 'right-5'
+          }`}
+        >
           {toastMessage}
         </div>
       )}

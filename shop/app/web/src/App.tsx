@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
@@ -15,7 +15,7 @@ import { AnalyticsTracker } from './components/AnalyticsTracker';
 import { PageTitleSync } from './components/PageTitleSync';
 import { ScrollToTop } from './components/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
-import { StoreProvider } from './context/StoreContext';
+import { StoreProvider, useStore } from './context/StoreContext';
 import { AdminPage } from './pages/AdminPage';
 import { CategoryPage } from './pages/CategoryPage';
 import { ComboPage } from './pages/ComboPage';
@@ -41,18 +41,28 @@ function isDesktopTypographyExcluded(pathname: string): boolean {
 
 const AppLayout: React.FC = () => {
   const { pathname } = useLocation();
-  const applyDesktopTypography = !isDesktopTypographyExcluded(pathname);
+  const { isCartOpen, setIsCartOpen } = useStore();
+  const isAdminRoute = isDesktopTypographyExcluded(pathname);
+  const applyDesktopTypography = !isAdminRoute;
+
+  useEffect(() => {
+    if (isAdminRoute && isCartOpen) {
+      setIsCartOpen(false);
+    }
+  }, [isAdminRoute, isCartOpen, setIsCartOpen]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#222222]">
       <PageTitleSync />
       <Header />
-      <div
-        className={`flex-1 ${
-          applyDesktopTypography ? 'ht-storefront-desktop-type' : ''
-        }`}
-      >
-        <Routes>
+      <div className="flex-1 flex items-start min-w-0">
+        <div className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-57px)]">
+          <div
+            className={`flex-1 ${
+              applyDesktopTypography ? 'ht-storefront-desktop-type' : ''
+            }`}
+          >
+            <Routes>
           {/* 1. Trang chủ (/ và /home) */}
           <Route path="/" element={<HomePage />} />
           <Route path="/home" element={<HomePage />} />
@@ -133,12 +143,18 @@ const AppLayout: React.FC = () => {
 
           {/* 7. Catch-all 404 cho các đường dẫn 3+ segment không tồn tại */}
           <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+            </Routes>
+          </div>
+          <Footer />
+        </div>
+
+        {!isAdminRoute && <CartDrawer variant="desktop" />}
       </div>
-      <Footer />
+
+      {/* Mobile/Tablet Cart Overlay */}
+      {!isAdminRoute && <CartDrawer variant="mobile" />}
 
       {/* Global Drawers & Modals (excluded from desktop typography scale) */}
-      <CartDrawer />
       <CheckoutModal />
       <ProductFormatSelectionModal />
       <ComboFormatSelectionModal />

@@ -1,14 +1,24 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { formatVnd, UiFormatCode } from '../types';
 
-export const CartDrawer: React.FC = () => {
-  const { isItemInLibrary, user } = useAuth();
+export interface CartDrawerProps {
+  variant?: 'desktop' | 'mobile';
+}
+
+export const CartDrawer: React.FC<CartDrawerProps> = ({ variant = 'desktop' }) => {
+  const { isItemInLibrary, user, isAuthModalOpen } = useAuth();
   const {
     isCartOpen,
     setIsCartOpen,
     setIsCheckoutOpen,
+    isCheckoutOpen,
+    isSearchOpen,
+    sampleModalProduct,
+    formatModalProduct,
+    comboModalPackage,
+    isAuthPromptOpen,
     cartItems,
     selectedCartItems,
     selectedFormats,
@@ -30,6 +40,41 @@ export const CartDrawer: React.FC = () => {
     updateCartItemFormat,
     removeCartItem,
   } = useStore();
+
+  useEffect(() => {
+    if (variant !== 'desktop' || !isCartOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !isCheckoutOpen &&
+        !isSearchOpen &&
+        !sampleModalProduct &&
+        !formatModalProduct &&
+        !comboModalPackage &&
+        !isAuthPromptOpen &&
+        !isAuthModalOpen
+      ) {
+        setIsCartOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [
+    variant,
+    isCartOpen,
+    isCheckoutOpen,
+    isSearchOpen,
+    sampleModalProduct,
+    formatModalProduct,
+    comboModalPackage,
+    isAuthPromptOpen,
+    isAuthModalOpen,
+    setIsCartOpen,
+  ]);
 
   if (!isCartOpen) return null;
 
@@ -72,10 +117,9 @@ export const CartDrawer: React.FC = () => {
     deselectAllCartItems({ silent: true });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/45">
-      <div className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl border-l border-gray-200">
-        {/* Header */}
+  const cartPanelBody = (
+    <>
+      {/* Header */}
         <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-[#fff5f7]">
           <div>
             <h2 className="text-sm font-extrabold text-[#e60049] uppercase">
@@ -494,6 +538,30 @@ export const CartDrawer: React.FC = () => {
             {hasInactiveItems ? 'Có sản phẩm ngưng bán (Không thể thanh toán)' : 'Tiến hành thanh toán'}
           </button>
         </div>
+    </>
+  );
+
+  if (variant === 'desktop') {
+    return (
+      <aside
+        aria-label="Giỏ hàng"
+        className="hidden lg:flex flex-col w-[380px] xl:w-[420px] shrink-0 sticky top-[57px] h-[calc(100vh-57px)] bg-white border-l border-gray-200 shadow-sm z-30"
+      >
+        {cartPanelBody}
+      </aside>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 lg:hidden"
+      onClick={() => setIsCartOpen(false)}
+    >
+      <div
+        className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl border-l border-gray-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {cartPanelBody}
       </div>
     </div>
   );
