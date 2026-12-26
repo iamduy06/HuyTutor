@@ -38,7 +38,12 @@ export const AnalyticsTracker: React.FC = () => {
     // Nếu cấu hình có cờ track_pageviews và nó không bị tắt (mặc định bật)
     if (gaConfig.track_pageviews !== false) {
       const fullPath = location.pathname + location.search;
-      trackPageView(fullPath, document.title);
+      const frameId = window.requestAnimationFrame(() => {
+        trackPageView(fullPath, document.title);
+      });
+      return () => {
+        window.cancelAnimationFrame(frameId);
+      };
     }
   }, [location.pathname, location.search, gaConfig?.is_active, gaConfig?.measurement_id, gaConfig?.track_pageviews]);
 

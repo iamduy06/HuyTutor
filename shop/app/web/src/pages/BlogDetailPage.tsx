@@ -10,6 +10,11 @@ import {
   sanitizeBlogHtmlClient,
 } from '../utils/blogSanitizer';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import {
+  applyDocumentTitle,
+  resolveBlogBaseTitle,
+  resolveBrandName,
+} from '../utils/pageTitle';
 import { buildProductUrl } from '../utils/urlHelper';
 
 function formatBlogDate(dateStr?: string | null): string {
@@ -60,7 +65,7 @@ BlogArticleHtmlBody.displayName = 'BlogArticleHtmlBody';
 export const BlogDetailPage: React.FC = () => {
   const { slug = '' } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { products, showToast } = useStore();
+  const { products, menus, siteConfigs, showToast } = useStore();
 
   const [post, setPost] = useState<BlogPostDetail | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<BlogPostSummary[]>([]);
@@ -127,22 +132,27 @@ export const BlogDetailPage: React.FC = () => {
 
   // Dynamic document.title & meta description
   useEffect(() => {
+    const brand = resolveBrandName(siteConfigs);
     if (isNotFound) {
-      document.title = 'Không tìm thấy bài viết — Blog Huy Tutor';
+      applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
       updateMetaDescription('Bài viết không tồn tại hoặc hiện đang tạm ẩn trên hệ thống Huy Tutor.');
       return;
     }
     if (!post) return;
 
-    const effectiveTitle = (post.meta_title || post.title || '').trim();
-    if (effectiveTitle) {
-      document.title = `${effectiveTitle} | Huy Tutor`;
-    }
+    const blogLabel = resolveBlogBaseTitle(menus, siteConfigs);
+    const postTitle = (post.title || '').trim();
+    const pageName =
+      blogLabel && postTitle
+        ? `${blogLabel} - ${postTitle}`
+        : postTitle || blogLabel;
+    applyDocumentTitle(brand, pageName);
+
     const effectiveDesc = (post.meta_description || post.excerpt || post.title || '').trim();
     if (effectiveDesc) {
       updateMetaDescription(effectiveDesc);
     }
-  }, [post, isNotFound]);
+  }, [post, isNotFound, menus, siteConfigs]);
 
   // Sanitize HTML & extract Auto TOC from H2/H3
   const { htmlWithIds, toc } = useMemo<{

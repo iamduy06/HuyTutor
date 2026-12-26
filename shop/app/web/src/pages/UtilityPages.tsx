@@ -6,6 +6,7 @@ import { IsolatedHtmlBlock } from '../components/IsolatedHtmlBlock';
 import { FormattedTextRenderer } from '../components/FormattedTextRenderer';
 import { SmartLink } from '../components/SmartLink';
 import { CustomPageBlock, CustomPageItem } from '../types';
+import { applyDocumentTitle, resolveBrandName } from '../utils/pageTitle';
 
 export function normalizeSlugLookup(raw?: string | null): string {
   if (!raw) return '';
@@ -34,6 +35,12 @@ export function matchUtilityPageBySlug(
  * Trang 404 Not Found chuẩn hóa (tuyệt đối không rơi về HomePage hay nội dung hardcode)
  */
 export const NotFoundPage: React.FC<{ slug?: string }> = ({ slug }) => {
+  const { siteConfigs } = useStore();
+
+  useEffect(() => {
+    applyDocumentTitle(resolveBrandName(siteConfigs), siteConfigs?.page_titles?.not_found);
+  }, [siteConfigs]);
+
   return (
     <main className="max-w-[680px] mx-auto px-4 py-16 text-center space-y-5">
       <div className="inline-block bg-pink-50 border border-pink-200 text-[#e60049] text-xs font-black px-3 py-1 rounded-sm uppercase tracking-wider">
@@ -70,6 +77,7 @@ export interface CustomPageRendererProps {
   title?: string;
   meta_description?: string;
   showHeader?: boolean;
+  syncDocumentTitle?: boolean;
 }
 
 export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
@@ -78,7 +86,9 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
   title,
   meta_description,
   showHeader,
+  syncDocumentTitle = true,
 }) => {
+  const { siteConfigs } = useStore();
   const [openAccordion, setOpenAccordion] = useState<Record<string, boolean>>({});
 
   const toggleAccordion = (id: string) => {
@@ -92,6 +102,13 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
   const effectiveTitle = title !== undefined ? title : page?.title;
   const effectiveDescription =
     meta_description !== undefined ? meta_description : page?.meta_description;
+
+  useEffect(() => {
+    if (!syncDocumentTitle) return;
+    if (effectiveTitle?.trim()) {
+      applyDocumentTitle(resolveBrandName(siteConfigs), effectiveTitle.trim());
+    }
+  }, [syncDocumentTitle, effectiveTitle, siteConfigs]);
 
   const shouldShowHeader =
     showHeader !== undefined

@@ -275,6 +275,24 @@ export interface FooterBrandConfig {
   home_url?: string;
 }
 
+export interface CustomRouteTitleItem {
+  id: string;
+  path: string;
+  title: string;
+}
+
+export interface PageTitlesConfig {
+  brand_name?: string;
+  home?: string;
+  blog?: string;
+  flashcard_register?: string;
+  my_library?: string;
+  admin?: string;
+  reset_password?: string;
+  not_found?: string;
+  custom_routes?: CustomRouteTitleItem[];
+}
+
 export interface SiteConfigs {
   footer_brand?: FooterBrandConfig;
   footer_info_sections?: FooterBlockSection[];
@@ -294,6 +312,7 @@ export interface SiteConfigs {
   checkout_config?: CheckoutConfig;
   telegram_notifications?: TelegramNotificationConfig;
   google_analytics?: GoogleAnalyticsConfig;
+  page_titles?: PageTitlesConfig;
   flashcard_pricing_engine_config?: FlashcardPricingEngineConfig;
   [key: string]: any;
 }

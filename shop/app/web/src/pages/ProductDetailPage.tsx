@@ -7,6 +7,7 @@ import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { Product, UiFormatCode } from '../types';
 import { trackViewItem } from '../utils/analytics';
+import { applyDocumentTitle, resolveBrandName } from '../utils/pageTitle';
 import { NotFoundPage } from './UtilityPages';
 
 const FRONTEND_SLUG_ALIAS_MAP: Record<string, string> = {
@@ -35,7 +36,7 @@ export const ProductDetailPage: React.FC = () => {
   }>();
   const navigate = useNavigate();
 
-  const { products, isLoading: storeLoading, openFormatModal } = useStore();
+  const { products, siteConfigs, isLoading: storeLoading, openFormatModal } = useStore();
 
   // Tự động chuẩn hóa nếu người dùng truy cập qua tiền tố cũ (tai-lieu, san-pham, catalog)
   useEffect(() => {
@@ -121,6 +122,11 @@ export const ProductDetailPage: React.FC = () => {
     const allBlocks = buildInitialDetailBlocksFromProduct(product);
     return allBlocks.filter((b) => b.is_active !== false);
   }, [product]);
+
+  useEffect(() => {
+    if (!product?.title) return;
+    applyDocumentTitle(resolveBrandName(siteConfigs), product.title);
+  }, [product?.title, siteConfigs]);
 
   useEffect(() => {
     if (product) {

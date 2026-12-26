@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { useStore } from '../context/StoreContext';
 import { BlogCategoryItem, BlogPostSummary } from '../types';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import {
+  applyDocumentTitle,
+  resolveBlogBaseTitle,
+  resolveBrandName,
+  resolveCustomRouteTitle,
+} from '../utils/pageTitle';
 
 const PAGE_SIZE = 9;
 
@@ -30,6 +37,7 @@ function updateMetaDescription(content: string): void {
 
 export const BlogListPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { menus, siteConfigs } = useStore();
 
   const activeCategory = (searchParams.get('category') || '').trim();
   const activeTag = (searchParams.get('tag') || '').trim();
@@ -119,19 +127,30 @@ export const BlogListPage: React.FC = () => {
   );
 
   useEffect(() => {
-    const baseTitle = activeCategoryObj
-      ? `${activeCategoryObj.name} — Blog Huy Tutor`
+    const brand = resolveBrandName(siteConfigs);
+    const customBlogTitle =
+      !activeCategoryObj && !activeTag
+        ? resolveCustomRouteTitle(siteConfigs, '/blog')
+        : '';
+    const blogLabel = resolveBlogBaseTitle(menus, siteConfigs);
+    const suffix = activeCategoryObj
+      ? activeCategoryObj.name
       : activeTag
-      ? `Chủ đề #${activeTag} — Blog Huy Tutor`
-      : 'Blog & Kinh Nghiệm Học Tập — Huy Tutor';
+      ? `#${activeTag}`
+      : '';
+    const pageName =
+      customBlogTitle ||
+      (blogLabel && suffix
+        ? `${blogLabel} - ${suffix}`
+        : blogLabel || suffix);
 
-    document.title = baseTitle;
+    applyDocumentTitle(brand, pageName);
 
     const desc =
       activeCategoryObj?.description?.trim() ||
       'Chuyên trang chia sẻ kiến thức, phương pháp ôn thi THPT, kinh nghiệm giảng dạy và tài liệu học tập chất lượng từ Huy Tutor.';
     updateMetaDescription(desc);
-  }, [activeCategoryObj, activeTag]);
+  }, [activeCategoryObj, activeTag, menus, siteConfigs]);
 
   const updateFilters = (next: {
     category?: string;

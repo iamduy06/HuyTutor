@@ -12,6 +12,7 @@ import { SampleModal } from './components/SampleModal';
 import { SearchModal } from './components/SearchModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { AnalyticsTracker } from './components/AnalyticsTracker';
+import { PageTitleSync } from './components/PageTitleSync';
 import { ScrollToTop } from './components/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider } from './context/StoreContext';
@@ -44,6 +45,7 @@ const AppLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#222222]">
+      <PageTitleSync />
       <Header />
       <div
         className={`flex-1 ${
