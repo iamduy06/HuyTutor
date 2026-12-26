@@ -140,7 +140,7 @@ export default async function DashboardPage() {
                       <div className="text-xs text-muted-foreground mt-0.5">{game.desc}</div>
                     </div>
                     <div className="mt-auto text-xs font-bold text-brand group-hover:underline">
-                      Chơi ngay →
+                      Luyện ngay →
                     </div>
                   </Link>
                 ))}
