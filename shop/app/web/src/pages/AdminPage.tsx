@@ -11,6 +11,7 @@ import { AdminUtilityPagesCms } from '../components/AdminUtilityPagesCms';
 import { AdminCampaignFrameCms } from '../components/AdminCampaignFrameCms';
 import { AdminTelegramConfigCms } from '../components/AdminTelegramConfigCms';
 import { AdminGoogleAnalyticsCms } from '../components/AdminGoogleAnalyticsCms';
+import { AdminPageTitlesCms } from '../components/AdminPageTitlesCms';
 import { AdminFooterBusinessInfoCms } from '../components/AdminFooterBusinessInfoCms';
 import { AdminMediaManager } from '../components/AdminMediaManager';
 import { AdminBlogCms } from '../components/AdminBlogCms';
@@ -3584,6 +3585,9 @@ export const AdminPage: React.FC = () => {
 
             {/* Cấu hình Google Analytics 4 */}
             <AdminGoogleAnalyticsCms showToast={showToast} />
+
+            {/* Cấu hình Tiêu đề trang (Page Title) */}
+            <AdminPageTitlesCms showToast={showToast} />
 
             {/* 1. Cấu hình Menu Header */}
             <div className="border border-gray-200 rounded-sm bg-white overflow-hidden shadow-2xs mb-6">

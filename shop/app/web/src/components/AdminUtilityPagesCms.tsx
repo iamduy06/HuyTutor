@@ -1684,7 +1684,7 @@ export const AdminUtilityPagesCms: React.FC = () => {
                   maxWidth: '100%',
                 }}
               >
-                <CustomPageRenderer page={activeDraft} />
+                <CustomPageRenderer page={activeDraft} syncDocumentTitle={false} />
               </div>
             </div>
           </div>
