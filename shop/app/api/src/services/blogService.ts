@@ -190,7 +190,47 @@ function decodeHtmlEntitiesForCheck(input: string): string {
     .replace(/&newline;/gi, '\n')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'");
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+function sanitizeFontFamilyValue(rawVal: string): string | null {
+  const trimmed = (rawVal || '').trim();
+  if (!trimmed) return null;
+  if (
+    /expression\s*\(|url\s*\(|javascript:|vbscript:|-moz-binding|@import/i.test(
+      trimmed
+    ) ||
+    /[{}<>;:]/.test(trimmed)
+  ) {
+    return null;
+  }
+
+  const normalized = trimmed.replace(/"/g, "'");
+  const rawTokens = normalized.split(',').map((t) => t.trim()).filter(Boolean);
+  if (rawTokens.length === 0) return null;
+
+  const validTokens: string[] = [];
+  for (const token of rawTokens) {
+    const startsWithQuote = token.startsWith("'");
+    const endsWithQuote = token.endsWith("'");
+    if (startsWithQuote || endsWithQuote) {
+      if (!startsWithQuote || !endsWithQuote || token.length < 3) {
+        return null;
+      }
+      const inner = token.slice(1, -1).trim();
+      if (!inner || !/^[a-zA-Z0-9\s_-]+$/.test(inner) || !/[a-zA-Z0-9]/.test(inner)) {
+        return null;
+      }
+      validTokens.push(`'${inner}'`);
+    } else {
+      if (!/^[a-zA-Z0-9\s_-]+$/.test(token) || !/[a-zA-Z0-9]/.test(token)) {
+        return null;
+      }
+      validTokens.push(token);
+    }
+  }
+
+  return validTokens.join(', ');
 }
 
 function isDangerousUri(rawValue: string): boolean {
@@ -210,7 +250,8 @@ function isDangerousUri(rawValue: string): boolean {
 
 function sanitizeInlineStyle(rawStyle: string): string {
   if (!rawStyle || typeof rawStyle !== 'string') return '';
-  const declarations = rawStyle.split(';');
+  const decoded = decodeHtmlEntitiesForCheck(rawStyle);
+  const declarations = decoded.split(';');
   const safeParts: string[] = [];
 
   for (const decl of declarations) {
@@ -221,11 +262,19 @@ function sanitizeInlineStyle(rawStyle: string): string {
     if (!prop || !val) continue;
     if (!ALLOWED_INLINE_CSS_PROPERTIES.has(prop)) continue;
 
-    const decodedVal = decodeHtmlEntitiesForCheck(val);
+    if (prop === 'font-family') {
+      const cleanFont = sanitizeFontFamilyValue(val);
+      if (cleanFont) {
+        safeParts.push(`font-family: ${cleanFont}`);
+      }
+      continue;
+    }
+
     if (
       /expression\s*\(|url\s*\(|javascript:|vbscript:|-moz-binding|@import/i.test(
-        decodedVal
-      )
+        val
+      ) ||
+      /[{}<>"]/.test(val)
     ) {
       continue;
     }
@@ -690,9 +739,11 @@ function sanitizePostgrestSearch(search?: string): string {
 function normalizeTags(rawTags: unknown): string[] {
   let list: string[] = [];
   if (Array.isArray(rawTags)) {
-    list = rawTags.map((t) => (typeof t === 'string' ? t.trim() : ''));
+    list = rawTags.map((t) =>
+      typeof t === 'string' ? t.trim().replace(/^#+/, '').trim() : ''
+    );
   } else if (typeof rawTags === 'string') {
-    list = rawTags.split(',').map((t) => t.trim());
+    list = rawTags.split(',').map((t) => t.trim().replace(/^#+/, '').trim());
   }
   const seen = new Set<string>();
   const result: string[] = [];
@@ -791,8 +842,9 @@ export const blogService = {
       query = query.eq('category_slug', params.category.trim());
     }
 
-    if (params.tag && params.tag.trim()) {
-      query = query.contains('tags', [params.tag.trim()]);
+    const cleanTag = params.tag?.trim().replace(/^#+/, '').trim();
+    if (cleanTag) {
+      query = query.contains('tags', JSON.stringify([cleanTag]));
     }
 
     if (params.featured === true) {
