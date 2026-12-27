@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { getClientErrorMessage } from '../utils/errorHandler';
+import { optimizeImageForR2Upload } from '../utils/imageOptimize';
 import { assertNotVideoFileClient } from '../utils/mediaValidation';
 
 export interface R2ImageUploaderProps {
@@ -50,8 +51,9 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
 
     setIsUploading(true);
     try {
+      const optimizedFile = await optimizeImageForR2Upload(file);
       const oldUrl = imageUrl;
-      const res = await apiClient.uploadFile(file, {
+      const res = await apiClient.uploadFile(optimizedFile, {
         folder,
         pageLevel1,
         pageLevel2,

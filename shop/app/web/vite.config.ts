@@ -15,6 +15,34 @@ export default defineConfig({
     },
     dedupe: ['react', 'react-dom'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('pdfjs-dist')) return 'vendor-pdf';
+          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'vendor-tiptap';
+          if (
+            id.includes('react-markdown') ||
+            id.includes('remark-') ||
+            id.includes('unified') ||
+            id.includes('dompurify')
+          ) {
+            return 'vendor-markdown';
+          }
+          if (
+            id.includes('react-router') ||
+            id.includes('/react-dom/') ||
+            id.includes('\\react-dom\\') ||
+            id.includes('/react/') ||
+            id.includes('\\react\\')
+          ) {
+            return 'vendor-react';
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     fs: {
