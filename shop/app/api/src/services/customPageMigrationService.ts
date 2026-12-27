@@ -1,59 +1,19 @@
 import { randomUUID } from 'crypto';
+import type {
+  CustomPageTextFormat,
+  CustomBlockType,
+  CustomPageBlockItem,
+  CustomPageBlock,
+  CustomPageRecord,
+} from '../types/dbTypes';
 
-export type CustomPageTextFormat = 'plain' | 'markdown' | 'html';
-
-export type CustomBlockType =
-  | 'rich_text'
-  | 'banner_hero'
-  | 'accordion_faq'
-  | 'cards_grid'
-  | 'cta_box'
-  | 'image_only'
-  | 'custom_html';
-
-export interface CustomPageBlockItem {
-  id: string;
-  title: string;
-  desc?: string;
-  desc_format?: CustomPageTextFormat;
-  icon?: string;
-  link?: string;
-  image_url?: string;
-}
-
-export interface CustomPageBlock {
-  id: string;
-  type: CustomBlockType;
-  title?: string;
-  subtitle?: string;
-  subtitle_format?: CustomPageTextFormat;
-  content?: string;
-  content_format?: CustomPageTextFormat;
-  image_url?: string;
-  link_url?: string;
-  caption?: string;
-  caption_format?: CustomPageTextFormat;
-  items?: CustomPageBlockItem[];
-  is_active?: boolean;
-  html_content?: string;
-  container_mode?: 'boxed' | 'full_width';
-  no_padding?: boolean;
-  admin_label?: string;
-}
-
-export interface CustomPageRecord {
-  id: string;
-  slug: string;
-  aliases: string[];
-  title: string;
-  meta_description: string;
-  is_active: boolean;
-  blocks: CustomPageBlock[];
-  sort_order: number;
-  legacy_key?: string | null;
-  created_at: string;
-  updated_at: string;
-}
+export type {
+  CustomPageTextFormat,
+  CustomBlockType,
+  CustomPageBlockItem,
+  CustomPageBlock,
+  CustomPageRecord,
+} from '../types/dbTypes';
 
 export const MIGRATION_MARKER_KEY = 'utility_pages_migrated_v1';
 

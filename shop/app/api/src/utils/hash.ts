@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isValidUiFormat, UiFormatCode } from '../constants/formatMapping';
-import type { CompactCartItem } from '../services/dbService';
+import type { CompactCartItem } from '../types/dbTypes';
 
 /**
  * Băm chuỗi một chiều bằng thuật toán SHA3-256 (64 ký tự hex).
