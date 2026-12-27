@@ -31,8 +31,14 @@ export interface BaseUtilityPageConfig {
   [key: string]: any;
 }
 
-export function createDefaultUniversalBlock(type: string, sortOrder = 0): UniversalBlockItem {
-  const id = `block_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+let universalBlockSeq = 0;
+
+export function createDefaultUniversalBlock(
+  type: string,
+  sortOrder = 0,
+  idSeed?: string
+): UniversalBlockItem {
+  const id = idSeed?.trim() ? idSeed.trim() : `block_${++universalBlockSeq}`;
   if (type === 'custom_html') {
     return {
       id,

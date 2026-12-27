@@ -72,18 +72,20 @@ let passedSuites = 0;
 let failedSuites = 0;
 const results = [];
 
-const overallStart = Date.now();
+const nowMs = () => Number(process.hrtime.bigint() / 1_000_000n);
+
+const overallStart = nowMs();
 
 for (const suite of suites) {
   process.stdout.write(`▶ Running suite: ${suite.name} ... `);
-  const start = Date.now();
+  const start = nowMs();
 
   const run = spawnSync(process.execPath, ['--no-warnings', '--test', suite.file], {
     encoding: 'utf-8',
     env: { ...process.env, NODE_ENV: 'test' },
   });
 
-  const duration = Date.now() - start;
+  const duration = nowMs() - start;
 
   if (run.status === 0) {
     passedSuites++;
@@ -107,7 +109,7 @@ for (const suite of suites) {
   }
 }
 
-const overallDuration = Date.now() - overallStart;
+const overallDuration = nowMs() - overallStart;
 
 console.log('\n========================================================================');
 console.log('  TEST EXECUTION SUMMARY');
