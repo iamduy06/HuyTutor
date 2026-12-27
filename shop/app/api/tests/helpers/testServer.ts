@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
+import type { MediaUsage, MediaUsageResolver } from '../../src/types/dbTypes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,18 +25,24 @@ if (
 
 const req = createRequire(import.meta.url);
 const r2Service = req(path.resolve(apiRoot, 'dist', 'services', 'r2Service.js'));
-const adminCtrl = req(path.resolve(apiRoot, 'dist', 'controllers', 'adminController.js'));
 const apiRouterModule = req(distRouterPath);
-const apiRouter = apiRouterModule.default || apiRouterModule;
 
 export const __setSimulatedR2Objects = r2Service.__setSimulatedR2ObjectsForTesting;
 export const __clearSimulatedR2Objects = r2Service.__clearSimulatedR2ObjectsForTesting;
 export const __getSimulatedR2Objects = r2Service.__getSimulatedR2ObjectsForTesting;
-export const __setMockUsages = adminCtrl.__setMockUsagesForTesting;
-export const __clearMockUsages = adminCtrl.__clearMockUsagesForTesting;
+
+let localMockUsages: MediaUsage[] = [];
+
+export function __setMockUsages(usages: MediaUsage[]): void {
+  localMockUsages = [...usages];
+}
+
+export function __clearMockUsages(): void {
+  localMockUsages = [];
+}
 
 export type { MediaItem } from '../../src/services/r2Service.ts';
-export type { MediaUsage } from '../../src/controllers/adminController.ts';
+export type { MediaUsage } from '../../src/types/dbTypes.ts';
 
 export interface TestServerContext {
   baseUrl: string;
@@ -52,6 +59,9 @@ export async function createTestServer(): Promise<TestServerContext> {
   if (!process.env.ADMIN_API_SECRET) {
     process.env.ADMIN_API_SECRET = 'test-admin-secret';
   }
+
+  const mediaUsageResolver: MediaUsageResolver = async () => [...localMockUsages];
+  const apiRouter = apiRouterModule.createApiRouter({ mediaUsageResolver });
 
   // Mount real application router
   app.use('/api', apiRouter);

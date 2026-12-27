@@ -296,3 +296,20 @@ export interface CascadeDeleteProductReport {
     marketingNotice: string;
   };
 }
+
+export class CustomPageValidationError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'CustomPageValidationError';
+    this.statusCode = statusCode;
+  }
+}
+
+export interface MediaUsage {
+  key: string;
+  location: string;
+  details: string;
+}
+
+export type MediaUsageResolver = (keys: string[]) => Promise<MediaUsage[]>;

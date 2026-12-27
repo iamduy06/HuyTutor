@@ -3,7 +3,8 @@ import multer from 'multer';
 import { catalogController } from '../controllers/catalogController';
 import { orderController } from '../controllers/orderController';
 import { webhookController } from '../controllers/webhookController';
-import { adminController } from '../controllers/adminController';
+import { createAdminController } from '../controllers/adminController';
+import type { MediaUsageResolver } from '../types/dbTypes';
 import { authController } from '../controllers/authController';
 import { userController } from '../controllers/userController';
 import { blogController } from '../controllers/blogController';
@@ -12,10 +13,13 @@ import cartRoutes from './cartRoutes';
 import { adminAuthMiddleware } from '../middlewares/adminAuth';
 import { requireAuth, optionalAuth } from '../middlewares/authMiddleware';
 
-const router = Router();
 const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // Hỗ trợ upload ảnh/PDF tới 50MB
 });
+
+export function createApiRouter(deps?: { mediaUsageResolver?: MediaUsageResolver }) {
+  const router = Router();
+  const adminController = createAdminController(deps);
 
 // 1. Luồng Xác thực & Quản lý Session (SHA3-256 + Bảng public.users / public.user_sessions)
 router.post('/auth/register', authController.register);
@@ -150,10 +154,13 @@ router.get('/admin/block-previews/:type', adminAuthMiddleware, adminController.g
 router.get('/admin/users', adminAuthMiddleware, adminController.getUsers);
 router.get('/admin/users/:id/library', adminAuthMiddleware, adminController.getUserLibrary);
 router.put('/admin/users/:id/role', adminAuthMiddleware, adminController.updateUserRoleAndStatus);
-router.delete(
-  '/admin/users/:id/sessions',
-  adminAuthMiddleware,
-  adminController.revokeUserSessions
-);
+  router.delete(
+    '/admin/users/:id/sessions',
+    adminAuthMiddleware,
+    adminController.revokeUserSessions
+  );
 
-export default router;
+  return router;
+}
+
+export default createApiRouter();
