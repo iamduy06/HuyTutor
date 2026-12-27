@@ -6,10 +6,12 @@ import { BlogCategoryItem, BlogPostSummary } from '../types';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import {
   applyDocumentTitle,
+  formatDocumentTitle,
   resolveBlogBaseTitle,
   resolveBrandName,
   resolveCustomRouteTitle,
 } from '../utils/pageTitle';
+import { syncSeoMetaTags } from '../utils/seoMeta';
 
 const PAGE_SIZE = 9;
 
@@ -150,6 +152,13 @@ export const BlogListPage: React.FC = () => {
       activeCategoryObj?.description?.trim() ||
       'Chuyên trang chia sẻ kiến thức, phương pháp ôn thi THPT, kinh nghiệm giảng dạy và tài liệu học tập chất lượng từ Huy Tutor.';
     updateMetaDescription(desc);
+    syncSeoMetaTags({
+      title: formatDocumentTitle(brand, pageName) || document.title,
+      description: desc,
+      ogType: 'website',
+      ogImage: siteConfigs?.footer_brand?.logo_url,
+      siteName: brand,
+    });
   }, [activeCategoryObj, activeTag, menus, siteConfigs]);
 
   const updateFilters = (next: {

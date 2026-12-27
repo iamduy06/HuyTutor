@@ -1,15 +1,17 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import { matchUtilityPageBySlug } from '../pages/UtilityPages';
+import { matchUtilityPageBySlug } from '../utils/slugLookup';
 import {
   applyDocumentTitle,
+  formatDocumentTitle,
   normalizeRoutePath,
   resolveBrandName,
   resolveCustomRouteTitle,
   resolveHomepageGridLabelByPath,
   resolveMenuTitleByPath,
 } from '../utils/pageTitle';
+import { syncSeoMetaTags } from '../utils/seoMeta';
 
 const STATIC_CATEGORY_SLUGS = new Set([
   'high-school',
@@ -28,22 +30,40 @@ export const PageTitleSync: React.FC = () => {
   useEffect(() => {
     const normalizedPath = normalizeRoutePath(pathname);
     const brand = resolveBrandName(siteConfigs);
+    const defaultLogo = siteConfigs?.footer_brand?.logo_url;
+    const siteSlogan = siteConfigs?.footer_brand?.slogan?.trim();
+
+    const syncStaticRoute = (pageName?: string | null, description?: string, ogImage?: string) => {
+      applyDocumentTitle(brand, pageName);
+      syncSeoMetaTags({
+        title: formatDocumentTitle(brand, pageName) || document.title,
+        description: description || siteSlogan,
+        pathname: normalizedPath,
+        ogType: 'website',
+        ogImage: ogImage || defaultLogo,
+        siteName: brand,
+      });
+    };
 
     const customTitle = resolveCustomRouteTitle(siteConfigs, normalizedPath);
     if (customTitle) {
-      applyDocumentTitle(brand, customTitle);
+      syncStaticRoute(customTitle);
       return;
     }
 
     const pageTitles = siteConfigs?.page_titles;
 
     if (normalizedPath === '/' || normalizedPath === '/home') {
-      applyDocumentTitle(brand, pageTitles?.home);
+      const heroImg =
+        siteConfigs?.homepage_hero?.custom_image_url ||
+        siteConfigs?.homepage_hero?.image_url ||
+        defaultLogo;
+      syncStaticRoute(pageTitles?.home, siteSlogan, heroImg);
       return;
     }
 
     if (normalizedPath === '/combo-thpt') {
-      applyDocumentTitle(brand, resolveMenuTitleByPath(menus, '/combo-thpt'));
+      syncStaticRoute(resolveMenuTitleByPath(menus, '/combo-thpt'));
       return;
     }
 
@@ -51,27 +71,27 @@ export const PageTitleSync: React.FC = () => {
       const fcTitle =
         resolveMenuTitleByPath(menus, '/flashcard') ||
         resolveHomepageGridLabelByPath(siteConfigs, '/flashcard');
-      applyDocumentTitle(brand, fcTitle);
+      syncStaticRoute(fcTitle);
       return;
     }
 
     if (normalizedPath === '/flashcard/dang-ky' || normalizedPath === '/flashcard/register') {
-      applyDocumentTitle(brand, pageTitles?.flashcard_register);
+      syncStaticRoute(pageTitles?.flashcard_register);
       return;
     }
 
     if (normalizedPath === '/my-library') {
-      applyDocumentTitle(brand, pageTitles?.my_library);
+      syncStaticRoute(pageTitles?.my_library);
       return;
     }
 
     if (normalizedPath === '/admin') {
-      applyDocumentTitle(brand, pageTitles?.admin);
+      syncStaticRoute(pageTitles?.admin);
       return;
     }
 
     if (normalizedPath === '/reset-password') {
-      applyDocumentTitle(brand, pageTitles?.reset_password);
+      syncStaticRoute(pageTitles?.reset_password);
       return;
     }
 
@@ -83,7 +103,7 @@ export const PageTitleSync: React.FC = () => {
       const matchedCat = categories.find(
         (c) => c.is_active !== false && c.slug.trim().toLowerCase() === targetCatSlug
       );
-      applyDocumentTitle(brand, matchedCat?.name);
+      syncStaticRoute(matchedCat?.name, matchedCat?.description?.trim());
       return;
     }
 
@@ -91,7 +111,7 @@ export const PageTitleSync: React.FC = () => {
     if (segments.length === 1) {
       const singleSlug = segments[0];
 
-      // Skip async /blog so BlogListPage manages its own title
+      // Skip async /blog so BlogListPage manages its own title & meta
       if (singleSlug === 'blog') {
         return;
       }
@@ -106,7 +126,7 @@ export const PageTitleSync: React.FC = () => {
       );
 
       if (matchedCat || STATIC_CATEGORY_SLUGS.has(singleSlug)) {
-        applyDocumentTitle(brand, matchedCat?.name);
+        syncStaticRoute(matchedCat?.name, matchedCat?.description?.trim());
         return;
       }
 

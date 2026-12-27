@@ -5,6 +5,7 @@ import {
   getOriginInfo,
   renderRouteAsMarkdown,
 } from './_shared/agentContext';
+import { escapeAttr, resolveRouteSeoData } from './_shared/seoEdge';
 
 const STATIC_EXT_REGEX =
   /\.(js|css|png|jpg|jpeg|webp|gif|svg|woff|woff2|ttf|ico|map|json|xml|txt|md)$/i;
@@ -79,9 +80,9 @@ export const onRequest: PagesFunction = async (context) => {
 
   const method = request.method.toUpperCase();
   const isGetOrHead = method === 'GET' || method === 'HEAD';
+  const { origin } = getOriginInfo(request);
 
   if (isGetOrHead && acceptsMarkdown(request)) {
-    const { origin } = getOriginInfo(request);
     const markdown = await renderRouteAsMarkdown(url.pathname, origin, env);
     const headers = new Headers({
       'Content-Type': 'text/markdown; charset=utf-8',
@@ -107,9 +108,79 @@ export const onRequest: PagesFunction = async (context) => {
   appendVaryAccept(headers);
   headers.append('Link', buildDiscoveryLinkHeader());
 
-  return new Response(upstreamResponse.body, {
+  const responseWithHeaders = new Response(upstreamResponse.body, {
     status: upstreamResponse.status,
     statusText: upstreamResponse.statusText,
     headers,
   });
+
+  if (method !== 'GET' || upstreamResponse.status !== 200 || typeof HTMLRewriter !== 'function') {
+    return responseWithHeaders;
+  }
+
+  const seo = await resolveRouteSeoData(
+    url.pathname,
+    origin,
+    env,
+    context.waitUntil ? (p) => context.waitUntil(p) : undefined
+  );
+
+  const headTagsHtml = [
+    `<link rel="canonical" href="${escapeAttr(seo.canonicalUrl)}" />`,
+    `<meta property="og:type" content="${escapeAttr(seo.ogType)}" />`,
+    `<meta property="og:site_name" content="${escapeAttr(seo.siteName)}" />`,
+    `<meta property="og:locale" content="vi_VN" />`,
+    `<meta property="og:title" content="${escapeAttr(seo.title)}" />`,
+    `<meta property="og:description" content="${escapeAttr(seo.description)}" />`,
+    `<meta property="og:url" content="${escapeAttr(seo.canonicalUrl)}" />`,
+    `<meta property="og:image" content="${escapeAttr(seo.ogImage)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeAttr(seo.title)}" />`,
+    `<meta name="twitter:description" content="${escapeAttr(seo.description)}" />`,
+    `<meta name="twitter:image" content="${escapeAttr(seo.ogImage)}" />`,
+    `<script type="application/ld+json">${seo.jsonLdScript}</script>`,
+  ].join('');
+
+  return new HTMLRewriter()
+    .on('title', {
+      element(el) {
+        el.setInnerContent(seo.title);
+      },
+    })
+    .on('meta[name="description"]', {
+      element(el) {
+        el.setAttribute('content', seo.description);
+      },
+    })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.remove();
+      },
+    })
+    .on('meta[property^="og:"]', {
+      element(el) {
+        el.remove();
+      },
+    })
+    .on('meta[name^="twitter:"]', {
+      element(el) {
+        el.remove();
+      },
+    })
+    .on('script[type="application/ld+json"]', {
+      element(el) {
+        el.remove();
+      },
+    })
+    .on('head', {
+      element(el) {
+        el.append(headTagsHtml, { html: true });
+      },
+    })
+    .on('div#root', {
+      element(el) {
+        el.setInnerContent(seo.rootHtml, { html: true });
+      },
+    })
+    .transform(responseWithHeaders);
 };

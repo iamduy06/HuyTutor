@@ -29,3 +29,45 @@ export type PagesFunction<
   Params extends string = string,
   Data extends Record<string, unknown> = Record<string, unknown>
 > = (context: EventContext<Env, Params, Data>) => CFResponse | Promise<CFResponse>;
+
+export interface CFContentOptions {
+  html?: boolean;
+}
+
+export interface CFHTMLRewriterElement {
+  tagName: string;
+  readonly removed: boolean;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): CFHTMLRewriterElement;
+  removeAttribute(name: string): CFHTMLRewriterElement;
+  prepend(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  append(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  before(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  after(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  replace(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  setInnerContent(content: string, options?: CFContentOptions): CFHTMLRewriterElement;
+  remove(): CFHTMLRewriterElement;
+  removeAndKeepContent(): CFHTMLRewriterElement;
+}
+
+export interface CFHTMLRewriterElementHandler {
+  element?(element: CFHTMLRewriterElement): void | Promise<void>;
+}
+
+export interface CFHTMLRewriter {
+  on(selector: string, handlers: CFHTMLRewriterElementHandler): CFHTMLRewriter;
+  transform(response: Response): Response;
+}
+
+declare global {
+  interface CacheStorage {
+    readonly default?: Cache;
+  }
+
+  var HTMLRewriter:
+    | {
+        new (): CFHTMLRewriter;
+      }
+    | undefined;
+}

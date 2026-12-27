@@ -7,7 +7,8 @@ import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { Product, UiFormatCode } from '../types';
 import { trackViewItem } from '../utils/analytics';
-import { applyDocumentTitle, resolveBrandName } from '../utils/pageTitle';
+import { applyDocumentTitle, formatDocumentTitle, resolveBrandName } from '../utils/pageTitle';
+import { syncSeoMetaTags } from '../utils/seoMeta';
 import { NotFoundPage } from './UtilityPages';
 
 const FRONTEND_SLUG_ALIAS_MAP: Record<string, string> = {
@@ -125,8 +126,16 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!product?.title) return;
-    applyDocumentTitle(resolveBrandName(siteConfigs), product.title);
-  }, [product?.title, siteConfigs]);
+    const brand = resolveBrandName(siteConfigs);
+    applyDocumentTitle(brand, product.title);
+    syncSeoMetaTags({
+      title: formatDocumentTitle(brand, product.title) || document.title,
+      description: product.short_desc?.trim() || product.title,
+      ogType: 'product',
+      ogImage: product.thumbnail_url || siteConfigs?.footer_brand?.logo_url,
+      siteName: brand,
+    });
+  }, [product?.title, product?.short_desc, product?.thumbnail_url, siteConfigs]);
 
   useEffect(() => {
     if (product) {

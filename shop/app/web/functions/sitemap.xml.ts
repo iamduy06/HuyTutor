@@ -197,16 +197,88 @@ async function buildSitemapXml(origin: string, env: PagesEnv): Promise<string> {
 
 const HEADERS = {
   'Content-Type': 'application/xml; charset=utf-8',
-  'Cache-Control': 'public, max-age=3600',
+  'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
 };
+
+const SITEMAP_CACHE_TTL_SECONDS = 3600;
+
+function buildBaselineSitemapXml(origin: string): string {
+  const baselineEntries: SitemapEntry[] = [
+    { loc: `${origin}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${origin}/combo-thpt`, changefreq: 'weekly', priority: '0.8' },
+    { loc: `${origin}/flashcard`, changefreq: 'weekly', priority: '0.8' },
+    { loc: `${origin}/blog`, changefreq: 'daily', priority: '0.8' },
+  ];
+
+  const urlBlocks = baselineEntries.map((entry) => {
+    const parts = [`    <loc>${escapeXml(entry.loc)}</loc>`];
+    if (entry.changefreq) parts.push(`    <changefreq>${escapeXml(entry.changefreq)}</changefreq>`);
+    if (entry.priority) parts.push(`    <priority>${escapeXml(entry.priority)}</priority>`);
+    return `  <url>\n${parts.join('\n')}\n  </url>`;
+  });
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...urlBlocks,
+    '</urlset>',
+    '',
+  ].join('\n');
+}
 
 export const onRequestGet: PagesFunction = async (context) => {
   const { origin } = getOriginInfo(context.request);
-  const xml = await buildSitemapXml(origin, context.env);
-  return new Response(xml, {
+  const edgeCache = typeof caches !== 'undefined' ? caches.default : undefined;
+  const cacheKeyUrl = `${origin}/sitemap.xml`;
+  let cacheKeyRequest: Request | null = null;
+
+  if (edgeCache) {
+    try {
+      cacheKeyRequest = new Request(cacheKeyUrl, { method: 'GET' });
+      const cached = await edgeCache.match(cacheKeyRequest);
+      if (cached && cached.ok) {
+        return new Response(cached.body, {
+          status: 200,
+          headers: HEADERS,
+        });
+      }
+    } catch {
+      cacheKeyRequest = null;
+    }
+  }
+
+  let xml = '';
+  try {
+    xml = await buildSitemapXml(origin, context.env);
+  } catch {
+    xml = buildBaselineSitemapXml(origin);
+  }
+
+  const response = new Response(xml, {
     status: 200,
     headers: HEADERS,
   });
+
+  if (edgeCache && cacheKeyRequest) {
+    try {
+      const cacheEntry = new Response(xml, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': `public, max-age=${SITEMAP_CACHE_TTL_SECONDS}`,
+        },
+      });
+      if (context.waitUntil) {
+        context.waitUntil(edgeCache.put(cacheKeyRequest, cacheEntry));
+      } else {
+        await edgeCache.put(cacheKeyRequest, cacheEntry);
+      }
+    } catch {
+      // Ignore cache write errors
+    }
+  }
+
+  return response;
 };
 
 export const onRequestHead: PagesFunction = async () => {

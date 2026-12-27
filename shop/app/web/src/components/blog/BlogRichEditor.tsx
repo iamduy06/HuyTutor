@@ -18,6 +18,7 @@ import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
 import { parseYoutubeVideoUrl } from '../../utils/blogSanitizer';
 import { getClientErrorMessage } from '../../utils/errorHandler';
+import { ensureEditorialFontsLoaded } from '../../utils/editorialFonts';
 import { assertNotVideoFileClient } from '../../utils/mediaValidation';
 import { buildProductUrl } from '../../utils/urlHelper';
 import { R2MediaPickerModal } from '../R2MediaPickerModal';
@@ -127,6 +128,9 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
   onChange,
 }) => {
   const { products, showToast } = useStore();
+  useEffect(() => {
+    ensureEditorialFontsLoaded();
+  }, []);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 

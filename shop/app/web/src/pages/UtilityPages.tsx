@@ -6,30 +6,11 @@ import { IsolatedHtmlBlock } from '../components/IsolatedHtmlBlock';
 import { FormattedTextRenderer } from '../components/FormattedTextRenderer';
 import { SmartLink } from '../components/SmartLink';
 import { CustomPageBlock, CustomPageItem } from '../types';
-import { applyDocumentTitle, resolveBrandName } from '../utils/pageTitle';
+import { applyDocumentTitle, formatDocumentTitle, resolveBrandName } from '../utils/pageTitle';
+import { syncSeoMetaTags } from '../utils/seoMeta';
+import { matchUtilityPageBySlug, normalizeSlugLookup } from '../utils/slugLookup';
 
-export function normalizeSlugLookup(raw?: string | null): string {
-  if (!raw) return '';
-  return raw.toLowerCase().trim().replace(/^\/+|\/+$/g, '');
-}
-
-export function matchUtilityPageBySlug(
-  pages: CustomPageItem[],
-  rawSlug?: string | null
-): CustomPageItem | null {
-  const cleanSlug = normalizeSlugLookup(rawSlug);
-  if (!cleanSlug || !Array.isArray(pages)) return null;
-  return (
-    pages.find((p) => {
-      if (p.is_active === false) return false;
-      if (normalizeSlugLookup(p.slug) === cleanSlug) return true;
-      if (Array.isArray(p.aliases)) {
-        return p.aliases.some((alias) => normalizeSlugLookup(alias) === cleanSlug);
-      }
-      return false;
-    }) || null
-  );
-}
+export { matchUtilityPageBySlug, normalizeSlugLookup };
 
 /**
  * Trang 404 Not Found chuẩn hóa (tuyệt đối không rơi về HomePage hay nội dung hardcode)
@@ -38,7 +19,14 @@ export const NotFoundPage: React.FC<{ slug?: string }> = ({ slug }) => {
   const { siteConfigs } = useStore();
 
   useEffect(() => {
-    applyDocumentTitle(resolveBrandName(siteConfigs), siteConfigs?.page_titles?.not_found);
+    const brand = resolveBrandName(siteConfigs);
+    applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
+    syncSeoMetaTags({
+      title: formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
+      ogType: 'website',
+      ogImage: siteConfigs?.footer_brand?.logo_url,
+      siteName: brand,
+    });
   }, [siteConfigs]);
 
   return (
@@ -105,10 +93,20 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
 
   useEffect(() => {
     if (!syncDocumentTitle) return;
+    const brand = resolveBrandName(siteConfigs);
     if (effectiveTitle?.trim()) {
-      applyDocumentTitle(resolveBrandName(siteConfigs), effectiveTitle.trim());
+      applyDocumentTitle(brand, effectiveTitle.trim());
     }
-  }, [syncDocumentTitle, effectiveTitle, siteConfigs]);
+    syncSeoMetaTags({
+      title: effectiveTitle?.trim()
+        ? formatDocumentTitle(brand, effectiveTitle.trim()) || document.title
+        : document.title,
+      description: effectiveDescription?.trim(),
+      ogType: 'website',
+      ogImage: siteConfigs?.footer_brand?.logo_url,
+      siteName: brand,
+    });
+  }, [syncDocumentTitle, effectiveTitle, effectiveDescription, siteConfigs]);
 
   const shouldShowHeader =
     showHeader !== undefined

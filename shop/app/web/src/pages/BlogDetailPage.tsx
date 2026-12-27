@@ -12,9 +12,12 @@ import {
 import { getClientErrorMessage } from '../utils/errorHandler';
 import {
   applyDocumentTitle,
+  formatDocumentTitle,
   resolveBlogBaseTitle,
   resolveBrandName,
 } from '../utils/pageTitle';
+import { ensureEditorialFontsLoaded } from '../utils/editorialFonts';
+import { syncSeoMetaTags } from '../utils/seoMeta';
 import { buildProductUrl } from '../utils/urlHelper';
 
 function formatBlogDate(dateStr?: string | null): string {
@@ -80,6 +83,11 @@ export const BlogDetailPage: React.FC = () => {
 
   const articleBodyRef = useRef<HTMLDivElement>(null);
 
+  // Load editorial blog fonts lazily when reading an article
+  useEffect(() => {
+    ensureEditorialFontsLoaded();
+  }, []);
+
   // Post fetch keyed strictly on [slug] (and manual retry nonce) — never depends on `products`
   useEffect(() => {
     const cleanSlug = (slug || '').trim();
@@ -135,7 +143,15 @@ export const BlogDetailPage: React.FC = () => {
     const brand = resolveBrandName(siteConfigs);
     if (isNotFound) {
       applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
-      updateMetaDescription('Bài viết không tồn tại hoặc hiện đang tạm ẩn trên hệ thống Huy Tutor.');
+      const notFoundDesc = 'Bài viết không tồn tại hoặc hiện đang tạm ẩn trên hệ thống Huy Tutor.';
+      updateMetaDescription(notFoundDesc);
+      syncSeoMetaTags({
+        title: formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
+        description: notFoundDesc,
+        ogType: 'website',
+        ogImage: siteConfigs?.footer_brand?.logo_url,
+        siteName: brand,
+      });
       return;
     }
     if (!post) return;
@@ -152,6 +168,13 @@ export const BlogDetailPage: React.FC = () => {
     if (effectiveDesc) {
       updateMetaDescription(effectiveDesc);
     }
+    syncSeoMetaTags({
+      title: formatDocumentTitle(brand, pageName) || document.title,
+      description: effectiveDesc,
+      ogType: 'article',
+      ogImage: post.cover_image || siteConfigs?.footer_brand?.logo_url,
+      siteName: brand,
+    });
   }, [post, isNotFound, menus, siteConfigs]);
 
   // Sanitize HTML & extract Auto TOC from H2/H3
