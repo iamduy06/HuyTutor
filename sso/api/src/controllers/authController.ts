@@ -1,16 +1,28 @@
-import type { Request, Response } from 'express';
+import type { Request, Response, Router } from 'express';
 import { supabaseRest } from '../config/db.js';
 import { signToken, type JWTPayload } from '../config/jwt.js';
 import { verifyPassword, hashPassword } from '../utils/hash.js';
 import { deviceService } from '../services/deviceService.js';
 import { sessionService } from '../services/sessionService.js';
-import type { AuthenticatedRequest } from '../middlewares/auth.js';
+import { requireAuth, type AuthenticatedRequest } from '../middlewares/auth.js';
+import { turnstileGuard } from '../middlewares/turnstileGuard.js';
+import {
+  validate,
+  ssoLoginSchema,
+  ssoRegisterSchema,
+  ssoVerifyDeviceSchema,
+  ssoForgotPasswordSchema,
+  ssoResendVerificationSchema,
+  ssoVerifyOtpSchema,
+  ssoResetPasswordSchema,
+  ssoChangePasswordSchema,
+} from '../middlewares/validate.js';
 import { emailService } from '../services/emailService.js';
 import { tokenService } from '../services/tokenService.js';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
-export async function login(req: Request, res: Response): Promise<void> {
+async function login(req: Request, res: Response): Promise<void> {
   try {
     const { email, password, app, device_id, device_name } = req.body;
 
@@ -166,7 +178,7 @@ export async function login(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function register(req: Request, res: Response): Promise<void> {
+async function register(req: Request, res: Response): Promise<void> {
   try {
     const { email, password, confirm_password, full_name, phone, school_or_org, customer_group } = req.body;
 
@@ -306,7 +318,7 @@ export async function register(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function logout(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function logout(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const token = req.token || req.cookies?.ht_sso_token || req.headers.authorization?.replace(/^Bearer\s+/i, '');
 
@@ -346,7 +358,7 @@ export async function logout(req: AuthenticatedRequest, res: Response): Promise<
   }
 }
 
-export async function getMe(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function getMe(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user!;
 
@@ -380,7 +392,7 @@ export async function getMe(req: AuthenticatedRequest, res: Response): Promise<v
  * Endpoint xác thực thiết bị chuyên dụng cho Flashcard:
  * Xử lý trường hợp người dùng login bên Shop rồi chuyển sang Flashcard trên máy thứ 4!
  */
-export async function verifyDevice(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function verifyDevice(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user!;
     const { device_id, device_name } = req.body;
@@ -439,7 +451,7 @@ export async function verifyDevice(req: AuthenticatedRequest, res: Response): Pr
  * QUY TẮC BẢO MẬT: Người dùng KHÔNG ĐƯỢC PHÉP tự ý xóa thiết bị trong user_devices.
  * Chỉ Admin mới có quyền xóa phần cứng.
  */
-export async function listDevices(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function listDevices(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user!;
 
@@ -478,7 +490,7 @@ export async function listDevices(req: AuthenticatedRequest, res: Response): Pro
  * Hoặc thu hồi riêng theo phân hệ ứng dụng (app = 'shop' | 'flashcard')
  * Giữ nguyên bản ghi phần cứng trong user_devices.
  */
-export async function revokeAllSessions(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function revokeAllSessions(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user!;
     const appFilter = (req.query.app as string | undefined)?.toLowerCase();
@@ -519,7 +531,7 @@ export async function revokeAllSessions(req: AuthenticatedRequest, res: Response
 /**
  * Thu hồi một phiên đăng nhập cụ thể theo ID
  */
-export async function revokeSingleSession(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function revokeSingleSession(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user!;
     const sessionId = String(req.params.id || '');
@@ -545,7 +557,7 @@ export async function revokeSingleSession(req: AuthenticatedRequest, res: Respon
  * Gửi mã xác thực khôi phục mật khẩu qua Email (SMTP)
  * Sinh verification token gắn với SSO để xác thực
  */
-export async function forgotPassword(req: Request, res: Response): Promise<void> {
+async function forgotPassword(req: Request, res: Response): Promise<void> {
   try {
     const { email } = req.body;
     if (!email) {
@@ -596,7 +608,7 @@ export async function forgotPassword(req: Request, res: Response): Promise<void>
 /**
  * Gửi lại email xác thực kích hoạt tài khoản (Resend Verification Email)
  */
-export async function resendVerification(req: Request, res: Response): Promise<void> {
+async function resendVerification(req: Request, res: Response): Promise<void> {
   try {
     const { email } = req.body;
     if (!email) {
@@ -656,7 +668,7 @@ export async function resendVerification(req: Request, res: Response): Promise<v
 /**
  * Kiểm tra và xác thực token trên SSO portal
  */
-export async function verifyToken(req: Request, res: Response): Promise<void> {
+async function verifyToken(req: Request, res: Response): Promise<void> {
   try {
     const token = ((req.query.token as string) || req.body?.token || '').trim();
     const type = ((req.query.type as string) || req.body?.type || '').trim();
@@ -743,13 +755,13 @@ export async function verifyToken(req: Request, res: Response): Promise<void> {
   }
 }
 
-export const verifyOtp = verifyToken;
+const verifyOtp = verifyToken;
 
 /**
  * Đặt lại mật khẩu mới sau khi xác thực token
  * Tiêu thụ và hủy hoàn toàn token để không thể sử dụng lại
  */
-export async function resetPassword(req: Request, res: Response): Promise<void> {
+async function resetPassword(req: Request, res: Response): Promise<void> {
   try {
     const { token, new_password } = req.body;
     if (!token || !new_password) {
@@ -815,7 +827,7 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
  * Đổi mật khẩu cho người dùng đang đăng nhập (Change Password)
  * Xử lý tập trung tại SSO, xác thực mật khẩu hiện tại bằng bcrypt
  */
-export async function changePassword(req: AuthenticatedRequest, res: Response): Promise<void> {
+async function changePassword(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const userPayload = req.user;
     if (!userPayload?.sub) {
@@ -908,4 +920,27 @@ export async function changePassword(req: AuthenticatedRequest, res: Response): 
       error: { message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
     });
   }
+}
+
+export function registerAuthRoutes(router: Router): void {
+  router.post('/login', turnstileGuard, validate({ body: ssoLoginSchema }), login);
+  router.post('/register', turnstileGuard, validate({ body: ssoRegisterSchema }), register);
+  router.post('/logout', logout);
+  router.get('/logout', logout);
+  router.post('/forgot-password', turnstileGuard, validate({ body: ssoForgotPasswordSchema }), forgotPassword);
+  router.post('/resend-verification', turnstileGuard, validate({ body: ssoResendVerificationSchema }), resendVerification);
+  router.get('/verify-token', verifyToken);
+  router.post('/verify-token', verifyToken);
+  router.get('/verify-otp', verifyOtp);
+  router.post('/verify-otp', validate({ body: ssoVerifyOtpSchema }), verifyOtp);
+  router.post('/reset-password', turnstileGuard, validate({ body: ssoResetPasswordSchema }), resetPassword);
+  router.post('/change-password', requireAuth, validate({ body: ssoChangePasswordSchema }), changePassword);
+  router.post('/update-password', requireAuth, validate({ body: ssoChangePasswordSchema }), changePassword);
+  router.get('/me', requireAuth, getMe);
+  router.post('/verify-device', requireAuth, validate({ body: ssoVerifyDeviceSchema }), verifyDevice);
+  router.get('/devices', requireAuth, listDevices);
+  router.post('/devices/revoke-all', requireAuth, revokeAllSessions);
+  router.get('/sessions', requireAuth, listDevices);
+  router.delete('/sessions/:id', requireAuth, revokeSingleSession);
+  router.delete('/sessions', requireAuth, revokeAllSessions);
 }

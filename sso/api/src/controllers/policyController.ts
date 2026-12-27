@@ -1,13 +1,13 @@
 import type { Request, Response } from 'express';
 import { supabaseRest } from '../config/db.js';
 
-export interface PolicyLinkSummary {
+interface PolicyLinkSummary {
   slug: string;
   title: string;
   url: string;
 }
 
-export interface PolicyLinksPayload {
+interface PolicyLinksPayload {
   terms: PolicyLinkSummary;
   privacy: PolicyLinkSummary;
   policies: PolicyLinkSummary[];

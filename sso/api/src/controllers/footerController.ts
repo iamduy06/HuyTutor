@@ -13,7 +13,7 @@ const GENERIC_ERROR_MESSAGE =
 
 type FooterTextFormat = 'plain' | 'markdown' | 'html';
 
-export interface ShopFooterConfigPayload {
+interface ShopFooterConfigPayload {
   footer_brand: {
     logo_url?: string;
     logo_alt?: string;
