@@ -3,13 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../../middlewares/auth.js';
 import { requireRole } from '../../middlewares/roleGuard.js';
 import { getAdminClient } from '../../config/supabase.js';
-import {
-  getWordCountMap,
-  computeLevelStr,
-  invalidateWordCountCache,
-  syncDeckWordCount,
-  fetchAllFlashcardRowsForDeck,
-} from '../../services/deckService.js';
+import { deckService } from '../../services/deckService.js';
 import { validate } from '../../middlewares/validate.js';
 import { 
   extractTabs, 
@@ -29,7 +23,7 @@ router.use('/admin', requireAuth, requireRole('ADMIN'));
 
 // Helper to load tabs from single or multiple flashcard rows
 async function loadCurrentTabs(deckId: string) {
-  const rows = await fetchAllFlashcardRowsForDeck(deckId);
+  const rows = await deckService.fetchAllFlashcardRowsForDeck(deckId);
   const tabs: Tab[] = rows.flatMap(r => extractTabs(r.content));
   const rowId = (rows[0]?.id as string) ?? null;
   const extraIds = rows.slice(1).map(r => r.id as string);
@@ -68,7 +62,7 @@ async function persistTabs(
     .eq('id', deckId);
   if (deckErr) throw new Error(deckErr.message);
 
-  invalidateWordCountCache();
+  deckService.invalidateWordCountCache();
   return totalWords;
 }
 
@@ -134,11 +128,11 @@ router.get('/admin/decks', async (req: Request, res: Response) => {
 
     if (error) return res.status(500).json({ error: error.message });
 
-    const wordCountMap = await getWordCountMap();
+    const wordCountMap = await deckService.getWordCountMap();
     const decks = (data ?? []).map((d: any) => ({
       ...d,
       word_count: wordCountMap[d.id] ?? 0,
-      level: computeLevelStr(d.level_min, d.level_max) ?? d.level,
+      level: deckService.computeLevelStr(d.level_min, d.level_max) ?? d.level,
     }));
 
     const totalItems = count ?? 0;
@@ -164,12 +158,12 @@ router.get('/admin/decks', async (req: Request, res: Response) => {
 
   if (error) return res.status(500).json({ error: error.message });
 
-  const wordCountMap = await getWordCountMap();
+  const wordCountMap = await deckService.getWordCountMap();
 
   const decks = (data ?? []).map((d: any) => ({
     ...d,
     word_count: wordCountMap[d.id] ?? 0,
-    level: computeLevelStr(d.level_min, d.level_max) ?? d.level,
+    level: deckService.computeLevelStr(d.level_min, d.level_max) ?? d.level,
   }));
 
   return res.status(200).json({ decks });
@@ -182,7 +176,7 @@ router.post('/admin/decks', validate({ body: createDeckSchema }), async (req: Re
   if (!title) return res.status(400).json({ error: 'Title required' });
 
   const supabase = getAdminClient();
-  const computedLevel = computeLevelStr(level_min ?? null, level_max ?? null) ?? level ?? null;
+  const computedLevel = deckService.computeLevelStr(level_min ?? null, level_max ?? null) ?? level ?? null;
   const { data, error } = await supabase
     .from('decks')
     .insert({
@@ -198,7 +192,7 @@ router.post('/admin/decks', validate({ body: createDeckSchema }), async (req: Re
     .single();
 
   if (error) return res.status(500).json({ error: error.message });
-  invalidateWordCountCache();
+  deckService.invalidateWordCountCache();
   return res.status(200).json({ deck: data });
 });
 
@@ -215,7 +209,7 @@ router.get('/admin/decks/:id', validate({ params: idParamSchema }), async (req: 
 
   if (error || !deck) return res.status(404).json({ error: 'Deck not found' });
 
-  const rows = await fetchAllFlashcardRowsForDeck(id);
+  const rows = await deckService.fetchAllFlashcardRowsForDeck(id);
   const tabs: Tab[] = rows.flatMap(r => extractTabs(r.content));
   const cards = tabs.flatMap((tab, tabIdx) =>
     (tab.vocabulary ?? []).map(v => ({
@@ -228,7 +222,7 @@ router.get('/admin/decks/:id', validate({ params: idParamSchema }), async (req: 
 
   const normalizedDeck = {
     ...deck,
-    level: computeLevelStr(deck.level_min, deck.level_max) ?? deck.level,
+    level: deckService.computeLevelStr(deck.level_min, deck.level_max) ?? deck.level,
     word_count: cards.length,
   };
 
@@ -240,7 +234,7 @@ const updateDeckHandler = async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const body = { ...req.body };
   if ('level_min' in body && 'level_max' in body && body.level === undefined) {
-    body.level = computeLevelStr(body.level_min ?? null, body.level_max ?? null);
+    body.level = deckService.computeLevelStr(body.level_min ?? null, body.level_max ?? null);
   }
   const supabase = getAdminClient();
 
@@ -252,7 +246,7 @@ const updateDeckHandler = async (req: Request, res: Response) => {
     .single();
 
   if (error) return res.status(500).json({ error: error.message });
-  invalidateWordCountCache();
+  deckService.invalidateWordCountCache();
   return res.status(200).json({ deck: data });
 };
 router.patch('/admin/decks/:id', validate({ params: idParamSchema, body: updateDeckSchema }), updateDeckHandler);
@@ -265,14 +259,14 @@ router.delete('/admin/decks/:id', validate({ params: idParamSchema }), async (re
 
   const { error } = await supabase.from('decks').delete().eq('id', id);
   if (error) return res.status(500).json({ error: error.message });
-  invalidateWordCountCache();
+  deckService.invalidateWordCountCache();
   return res.status(200).json({ success: true });
 });
 
 // GET /admin/decks/:id/cards
 router.get('/admin/decks/:id/cards', validate({ params: idParamSchema }), async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const cards = await fetchAllFlashcardRowsForDeck(id);
+  const cards = await deckService.fetchAllFlashcardRowsForDeck(id);
   return res.status(200).json({ cards });
 });
 
@@ -289,7 +283,7 @@ router.post('/admin/decks/:id/cards', validate({ body: saveFlashcardContentSchem
     .single();
 
   if (error) return res.status(500).json({ error: error.message });
-  await syncDeckWordCount(id);
+  await deckService.syncDeckWordCount(id);
   return res.status(200).json({ card: data });
 });
 
@@ -308,7 +302,7 @@ router.patch('/admin/decks/:id/cards/:cardId', validate({ body: saveFlashcardCon
     .single();
 
   if (error) return res.status(500).json({ error: error.message });
-  if (deckId) await syncDeckWordCount(deckId);
+  if (deckId) await deckService.syncDeckWordCount(deckId);
   return res.status(200).json({ card: data });
 });
 
@@ -320,7 +314,7 @@ router.delete('/admin/decks/:id/cards/:cardId', async (req: Request, res: Respon
   const { error } = await supabase.from('flashcards').delete().eq('id', cardId);
   if (error) return res.status(500).json({ error: error.message });
   const deckId = req.params.id as string;
-  if (deckId) await syncDeckWordCount(deckId);
+  if (deckId) await deckService.syncDeckWordCount(deckId);
   return res.status(200).json({ success: true });
 });
 

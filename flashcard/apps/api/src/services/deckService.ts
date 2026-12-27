@@ -7,7 +7,7 @@ const WORD_COUNT_CACHE_KEY = 'deck_word_count_map';
 const CACHE_TTL_SECONDS = 900; // 15 minutes
 const FLASHCARD_BATCH_SIZE = 1000;
 
-export function computeLevelStr(min: string | null, max: string | null): string | null {
+function computeLevelStr(min: string | null, max: string | null): string | null {
   if (!min && !max) return null;
   if (min && max && min !== max) return `${min} - ${max}`;
   return min ?? max;
@@ -16,7 +16,7 @@ export function computeLevelStr(min: string | null, max: string | null): string 
 /**
  * Fetches all flashcard rows for a given deck without hitting PostgREST's 1000-row cap.
  */
-export async function fetchAllFlashcardRowsForDeck(deckId: string): Promise<FlashcardRow[]> {
+async function fetchAllFlashcardRowsForDeck(deckId: string): Promise<FlashcardRow[]> {
   const supabase = getAdminClient();
   const rows: FlashcardRow[] = [];
   let offset = 0;
@@ -51,7 +51,7 @@ export async function fetchAllFlashcardRowsForDeck(deckId: string): Promise<Flas
  * SEC-011: Avoids heavy JSONB table scanning by reading pre-computed word_count
  * directly from the decks table. If not populated, falls back to calculating and caching.
  */
-export async function getWordCountMap(): Promise<Record<string, number>> {
+async function getWordCountMap(): Promise<Record<string, number>> {
   const cached = memoryCache.get<Record<string, number>>(WORD_COUNT_CACHE_KEY);
   if (cached) {
     return cached;
@@ -111,7 +111,7 @@ export async function getWordCountMap(): Promise<Record<string, number>> {
 /**
  * Syncs the word_count for a single deck without scanning the entire flashcards table.
  */
-export async function syncDeckWordCount(deckId: string): Promise<number> {
+async function syncDeckWordCount(deckId: string): Promise<number> {
   const supabase = getAdminClient();
   const rows = await fetchAllFlashcardRowsForDeck(deckId);
 
@@ -132,6 +132,14 @@ export async function syncDeckWordCount(deckId: string): Promise<number> {
 /**
  * Invalidates the cached word count map when flashcards are created/updated/deleted.
  */
-export function invalidateWordCountCache(): void {
+function invalidateWordCountCache(): void {
   memoryCache.delete(WORD_COUNT_CACHE_KEY);
 }
+
+export const deckService = {
+  getWordCountMap,
+  computeLevelStr,
+  fetchAllFlashcardRowsForDeck,
+  syncDeckWordCount,
+  invalidateWordCountCache,
+};

@@ -2,10 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth, optionalAuth } from '../middlewares/auth.js';
 import { getAdminClient } from '../config/supabase.js';
-import {
-  confirmPendingActivationInFlashcard,
-  getUserSystemAccess,
-} from '../services/accessService.js';
+import { accessService } from '../services/accessService.js';
 
 const router = Router();
 
@@ -97,7 +94,7 @@ router.get('/me/dashboard', requireAuth, async (req: Request, res: Response) => 
       .select('id, title, description, level, access_level')
       .or('access_level->>public.eq.true,access_level->>auth.eq.true')
       .order('created_at', { ascending: true }),
-    getUserSystemAccess(admin, user.id),
+    accessService.getUserSystemAccess(admin, user.id),
     admin
       .from('flashcard_pending_activations')
       .select('id, order_id, activation_type, payload, status, paid_at, created_at')
@@ -206,7 +203,7 @@ router.post('/me/pending-activations/:id/confirm', requireAuth, async (req: Requ
   }
 
   const admin = getAdminClient();
-  const result = await confirmPendingActivationInFlashcard(admin, user.id, activationId);
+  const result = await accessService.confirmPendingActivationInFlashcard(admin, user.id, activationId);
   if (!result.ok) {
     return res.status(400).json({ error: result.error || 'Không thể kích hoạt gói.' });
   }

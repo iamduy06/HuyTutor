@@ -6,7 +6,7 @@ import { requireRole } from '../../middlewares/roleGuard.js';
 import { getAdminClient } from '../../config/supabase.js';
 import { validate } from '../../middlewares/validate.js';
 import { idParamSchema } from '@huytutor/shared';
-import { computeEffectiveDeckExpiredAt } from '../../services/accessService.js';
+import { accessService } from '../../services/accessService.js';
 
 const router = Router();
 router.use('/admin', requireAuth, requireRole('ADMIN'));
@@ -213,7 +213,7 @@ router.post(
             .eq('deck_id', gd.deck_id)
             .maybeSingle();
 
-          const eff = computeEffectiveDeckExpiredAt(
+          const eff = accessService.computeEffectiveDeckExpiredAt(
             existingUD?.personal_expired_at,
             finalExpiry,
             Boolean(existingUD?.is_lifetime)

@@ -3,6 +3,7 @@ export const APP_URL = "";
 export const API_URL = "";
 export const FACEBOOK_URL = (typeof process !== "undefined" && process.env?.SUPPORT_URL) || "";
 export const DEMO_LIMIT = 10;
+export const EPOCH_EXPIRED_ISO = "1970-01-01T00:00:00.000Z";
 
 export const ROUTES = {
   HOME: "/",

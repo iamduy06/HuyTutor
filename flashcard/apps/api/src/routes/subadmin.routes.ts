@@ -7,10 +7,7 @@ import { requireRole } from '../middlewares/roleGuard.js';
 import { getAdminClient } from '../config/supabase.js';
 import { validate } from '../middlewares/validate.js';
 import { memoryCache } from '../services/cacheService.js';
-import {
-  computeEffectiveDeckExpiredAt,
-  moveUserToRegisteredSystemGroup,
-} from '../services/accessService.js';
+import { accessService } from '../services/accessService.js';
 import { 
   generatePassword, 
   subadminCreateUserSchema, 
@@ -1015,7 +1012,7 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
             user_id: userId,
             deck_id: gd.deck_id,
             group_expired_at: finalExpiry,
-            expired_at: computeEffectiveDeckExpiredAt(null, finalExpiry, false),
+            expired_at: accessService.computeEffectiveDeckExpiredAt(null, finalExpiry, false),
             is_lifetime: false,
           });
 
@@ -1236,7 +1233,7 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       .eq('deck_id', deck_id)
       .maybeSingle();
 
-    const effectiveExp = computeEffectiveDeckExpiredAt(
+    const effectiveExp = accessService.computeEffectiveDeckExpiredAt(
       existingUD?.personal_expired_at,
       finalExpiredAt || null,
       Boolean(existingUD?.is_lifetime)
@@ -1296,7 +1293,7 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       .maybeSingle();
 
     if (existingUD) {
-      const nextExp = computeEffectiveDeckExpiredAt(
+      const nextExp = accessService.computeEffectiveDeckExpiredAt(
         existingUD.personal_expired_at,
         null,
         Boolean(existingUD.is_lifetime)
@@ -1463,7 +1460,7 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
 
     for (const ud of existingUserDecks ?? []) {
       if (ud.group_expired_at !== null) {
-        const eff = computeEffectiveDeckExpiredAt(
+        const eff = accessService.computeEffectiveDeckExpiredAt(
           ud.personal_expired_at,
           null,
           Boolean(ud.is_lifetime)
@@ -1485,7 +1482,7 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
     }
 
     // 4. Đưa tài khoản về nhóm hệ thống SYSTEM_REGISTERED (tuyệt đối không xóa public.users và user_devices)
-    await moveUserToRegisteredSystemGroup(admin, id);
+    await accessService.moveUserToRegisteredSystemGroup(admin, id);
 
     // 5. Thu hồi cache phiên để cập nhật quyền ngay lập tức
     memoryCache.invalidateUserTokens(id);

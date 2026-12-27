@@ -3,9 +3,9 @@ import type { Request, Response } from 'express';
 import { requireAuth } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { z } from 'zod';
-import { updateProgressSchema, hasFullAccess } from '@huytutor/shared';
+import { updateProgressSchema, hasFullAccess, EPOCH_EXPIRED_ISO } from '@huytutor/shared';
 import { getAdminClient } from '../config/supabase.js';
-import { EPOCH_EXPIRED_ISO, getUserSystemAccess } from '../services/accessService.js';
+import { accessService } from '../services/accessService.js';
 
 const router = Router();
 
@@ -48,7 +48,7 @@ router.post(
         .eq('user_id', user.id)
         .eq('deck_id', deck_id)
         .maybeSingle(),
-      getUserSystemAccess(admin, user.id),
+      accessService.getUserSystemAccess(admin, user.id),
     ]);
 
     if (!deck) {

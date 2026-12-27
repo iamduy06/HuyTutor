@@ -2,8 +2,8 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { getAdminClient } from '../config/supabase.js';
 import { optionalAuth } from '../middlewares/auth.js';
-import { getWordCountMap, computeLevelStr, fetchAllFlashcardRowsForDeck } from '../services/deckService.js';
-import { getUserSystemAccess } from '../services/accessService.js';
+import { deckService } from '../services/deckService.js';
+import { accessService } from '../services/accessService.js';
 import { validate } from '../middlewares/validate.js';
 import { 
   extractTabs, 
@@ -36,12 +36,12 @@ router.get('/decks', async (_req: Request, res: Response) => {
     });
   }
 
-  const wordCountMap = await getWordCountMap();
+  const wordCountMap = await deckService.getWordCountMap();
 
   const result = (decks ?? []).map((d: any) => ({
     ...d,
     word_count: wordCountMap[d.id] ?? 0,
-    level: computeLevelStr(d.level_min, d.level_max) ?? d.level,
+    level: deckService.computeLevelStr(d.level_min, d.level_max) ?? d.level,
   }));
 
   return res.status(200).json({ decks: result });
@@ -61,12 +61,12 @@ router.get('/decks/public-grouped', async (_req: Request, res: Response) => {
 
   const groups = groupsRes.data ?? [];
   const decks = decksRes.data ?? [];
-  const wordMap = await getWordCountMap();
+  const wordMap = await deckService.getWordCountMap();
 
   const formattedDecks = decks.map((d: any) => ({
     ...d,
     word_count: wordMap[d.id] ?? 0,
-    level: computeLevelStr(d.level_min, d.level_max) ?? d.level,
+    level: deckService.computeLevelStr(d.level_min, d.level_max) ?? d.level,
   }));
 
   const groupMap: Record<string, any[]> = {};
@@ -116,7 +116,7 @@ router.get('/decks/demo', validate({ query: getDeckDemoQuerySchema }), async (re
     return res.status(403).json({ error: 'Bộ đề này không hỗ trợ chế độ xem thử công khai' });
   }
 
-  const rows = await fetchAllFlashcardRowsForDeck(deckId);
+  const rows = await deckService.fetchAllFlashcardRowsForDeck(deckId);
 
   const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
@@ -168,7 +168,7 @@ router.get('/decks/:id/content', validate({ params: deckIdParamSchema }), option
         .eq('user_id', user.id)
         .eq('deck_id', id)
         .maybeSingle(),
-      getUserSystemAccess(admin, user.id),
+      accessService.getUserSystemAccess(admin, user.id),
     ]);
     userDeck = ud;
     hasSystemAccess = sysAccess.hasAccess;
@@ -180,7 +180,7 @@ router.get('/decks/:id/content', validate({ params: deckIdParamSchema }), option
     return res.status(403).json({ error: 'Forbidden: Access required' });
   }
 
-  const rows = await fetchAllFlashcardRowsForDeck(id);
+  const rows = await deckService.fetchAllFlashcardRowsForDeck(id);
 
   const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
@@ -241,7 +241,7 @@ router.get('/decks/:id/preview', validate({ params: deckIdParamSchema }), async 
     ? levels.preview_word_limit
     : 10;
 
-  const rows = await fetchAllFlashcardRowsForDeck(id);
+  const rows = await deckService.fetchAllFlashcardRowsForDeck(id);
 
   const allTabs: Tab[] = rows.flatMap(r =>
     extractTabs((r as unknown as FlashcardRow).content)
@@ -281,13 +281,13 @@ router.get('/decks/:id', validate({ params: deckIdParamSchema }), async (req: Re
     return res.status(404).json({ error: 'Deck not found' });
   }
 
-  const wordCountMap = await getWordCountMap();
+  const wordCountMap = await deckService.getWordCountMap();
 
   return res.status(200).json({
     deck: {
       ...deck,
       word_count: wordCountMap[deck.id] ?? 0,
-      level: computeLevelStr(deck.level_min, deck.level_max) ?? deck.level,
+      level: deckService.computeLevelStr(deck.level_min, deck.level_max) ?? deck.level,
     },
   });
 });

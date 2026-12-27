@@ -3,7 +3,7 @@ interface CacheItem<T> {
   expiresAt: number;
 }
 
-export class MemoryCache {
+class MemoryCache {
   private cache = new Map<string, CacheItem<unknown>>();
 
   /**

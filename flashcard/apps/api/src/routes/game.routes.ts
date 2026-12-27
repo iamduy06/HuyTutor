@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { requireAuth } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { getAdminClient } from '../config/supabase.js';
-import { getUserSystemAccess } from '../services/accessService.js';
+import { accessService } from '../services/accessService.js';
 import { extractTabs, getGameVocabQuerySchema, hasFullAccess } from '@huytutor/shared';
 import type { FlashcardRow, VocabItem } from '@huytutor/shared';
 import { shuffle, deduplicateVocab } from '../utils/gameUtils.js';
@@ -32,7 +32,7 @@ router.get(
       .from('user_decks')
       .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
       .eq('user_id', user.id),
-    getUserSystemAccess(admin, user.id),
+    accessService.getUserSystemAccess(admin, user.id),
   ]);
 
   if (udErr) {
@@ -139,7 +139,7 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
       .from('user_decks')
       .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
       .eq('user_id', user.id),
-    getUserSystemAccess(admin, user.id),
+    accessService.getUserSystemAccess(admin, user.id),
   ]);
 
   if (udErr) {

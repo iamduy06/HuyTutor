@@ -1,9 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { EPOCH_EXPIRED_ISO } from '@huytutor/shared';
 import { memoryCache } from './cacheService.js';
 
-export const EPOCH_EXPIRED_ISO = '1970-01-01T00:00:00.000Z';
-
-export interface SystemAccessStatus {
+interface SystemAccessStatus {
   hasAccess: boolean;
   source: 'individual' | 'group' | null;
   expiredAt: string | null;
@@ -11,7 +10,7 @@ export interface SystemAccessStatus {
   groupName?: string | null;
 }
 
-export function addMonthsSafe(baseDate: Date, months: number): Date {
+function addMonthsSafe(baseDate: Date, months: number): Date {
   const d = new Date(baseDate.getTime());
   const wholeMonths = Math.floor(months);
   const targetDay = d.getUTCDate();
@@ -22,7 +21,7 @@ export function addMonthsSafe(baseDate: Date, months: number): Date {
   return d;
 }
 
-export function maxIsoDate(a?: string | null, b?: string | null): string | null {
+function maxIsoDate(a?: string | null, b?: string | null): string | null {
   const ta = a ? new Date(a).getTime() : NaN;
   const tb = b ? new Date(b).getTime() : NaN;
   if (isNaN(ta) && isNaN(tb)) return null;
@@ -31,7 +30,7 @@ export function maxIsoDate(a?: string | null, b?: string | null): string | null 
   return new Date(Math.max(ta, tb)).toISOString();
 }
 
-export function computeEffectiveDeckExpiredAt(
+function computeEffectiveDeckExpiredAt(
   personalExpiredAt: string | null | undefined,
   groupExpiredAt: string | null | undefined,
   isLifetime: boolean = false
@@ -52,7 +51,7 @@ export function computeEffectiveDeckExpiredAt(
   return new Date(Math.max(...times)).toISOString();
 }
 
-export async function getUserSystemAccess(
+async function getUserSystemAccess(
   admin: SupabaseClient,
   userId: string
 ): Promise<SystemAccessStatus> {
@@ -114,7 +113,7 @@ export async function getUserSystemAccess(
 /**
  * Đưa học viên về nhóm hệ thống SYSTEM_REGISTERED sau khi bị gỡ khỏi nhóm thường
  */
-export async function moveUserToRegisteredSystemGroup(
+async function moveUserToRegisteredSystemGroup(
   admin: SupabaseClient,
   userId: string
 ): Promise<void> {
@@ -142,7 +141,7 @@ export async function moveUserToRegisteredSystemGroup(
 /**
  * Cách B: Học viên xác nhận rời nhóm cũ để kích hoạt gói đã thanh toán ngay từ bên Flashcard
  */
-export async function confirmPendingActivationInFlashcard(
+async function confirmPendingActivationInFlashcard(
   admin: SupabaseClient,
   userId: string,
   activationId: string
@@ -416,3 +415,10 @@ export async function confirmPendingActivationInFlashcard(
     throw err;
   }
 }
+
+export const accessService = {
+  computeEffectiveDeckExpiredAt,
+  getUserSystemAccess,
+  moveUserToRegisteredSystemGroup,
+  confirmPendingActivationInFlashcard,
+};
