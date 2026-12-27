@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { supabaseRest } from '../config/db.js';
 
-export interface VerificationTokenRecord {
+interface VerificationTokenRecord {
   token: string;
   userId: string;
   email: string;
@@ -21,7 +21,7 @@ const MAX_ALLOWED_VIEWS = 2; // 1 for automated bot/Google scanner, 1 for actual
  * Generate a unique verification token with a strict 2-view limit.
  * Stores in memory and persists to database (public.users.reset_password_token).
  */
-export async function createVerificationToken(params: {
+async function createVerificationToken(params: {
   userId: string;
   email: string;
   type?: 'reset_password' | 'confirm_signup';
@@ -67,7 +67,7 @@ export async function createVerificationToken(params: {
  * Records an opening/view of the token (e.g. GET request by Google scanner or User browser).
  * Strictly enforces maximum 2 views.
  */
-export async function recordTokenView(token: string): Promise<{
+async function recordTokenView(token: string): Promise<{
   valid: boolean;
   views?: number;
   maxViews?: number;
@@ -179,7 +179,7 @@ export async function recordTokenView(token: string): Promise<{
  * Validates and finalizes the action (e.g. submitting new password).
  * Consumes and deletes the token completely.
  */
-export async function consumeTokenFinal(token: string): Promise<{
+async function consumeTokenFinal(token: string): Promise<{
   valid: boolean;
   userId?: string;
   email?: string;
@@ -253,3 +253,9 @@ export async function consumeTokenFinal(token: string): Promise<{
     email: record.email,
   };
 }
+
+export const tokenService = {
+  createVerificationToken,
+  recordTokenView,
+  consumeTokenFinal,
+};

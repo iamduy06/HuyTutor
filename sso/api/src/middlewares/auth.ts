@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { verifyToken, type JWTPayload } from '../config/jwt.js';
-import { isSessionActive } from '../services/sessionService.js';
+import { sessionService } from '../services/sessionService.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: JWTPayload;
@@ -27,7 +27,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     return;
   }
 
-  const active = await isSessionActive(token);
+  const active = await sessionService.isSessionActive(token);
   if (!active) {
     res.status(401).json({
       success: false,

@@ -1,6 +1,6 @@
 import { supabaseRest } from '../config/db.js';
 
-export interface DeviceCheckResult {
+interface DeviceCheckResult {
   allowed: boolean;
   code?: 'DEVICE_LIMIT_EXCEEDED' | 'DEVICE_REGISTERED' | 'DEVICE_EXISTS';
   message?: string;
@@ -13,7 +13,7 @@ export interface DeviceCheckResult {
  * Tính toán hạn mức thiết bị tối đa cho người dùng theo phân cấp:
  * users.max_devices > groups.max_device_per_user > app_settings.global_max_devices > 3
  */
-export async function calculateUserDeviceQuota(userId: string): Promise<number> {
+async function calculateUserDeviceQuota(userId: string): Promise<number> {
   try {
     // 1. Kiểm tra users.max_devices
     const userRes = await supabaseRest(`users?id=eq.${userId}&select=role,max_devices`);
@@ -62,7 +62,7 @@ export async function calculateUserDeviceQuota(userId: string): Promise<number> 
  * - Tại Shop: KHÔNG GIỚI HẠN THIẾT BỊ.
  * - Tại Flashcard: BẮT BUỘC KIỂM TRA QUOTA.
  */
-export async function checkAndRegisterDevice(params: {
+async function checkAndRegisterDevice(params: {
   userId: string;
   userRole: string;
   appName: string;
@@ -165,3 +165,8 @@ export async function checkAndRegisterDevice(params: {
     devices: [...existingDevices, { device_id: deviceId, device_name: deviceName }]
   };
 }
+
+export const deviceService = {
+  calculateUserDeviceQuota,
+  checkAndRegisterDevice,
+};

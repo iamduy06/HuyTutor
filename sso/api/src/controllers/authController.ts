@@ -2,11 +2,11 @@ import type { Request, Response } from 'express';
 import { supabaseRest } from '../config/db.js';
 import { signToken, type JWTPayload } from '../config/jwt.js';
 import { verifyPassword, hashPassword } from '../utils/hash.js';
-import { checkAndRegisterDevice, calculateUserDeviceQuota } from '../services/deviceService.js';
-import { createSession, revokeSession, revokeAllUserSessions, revokeSessionById, revokeUserSessionsByApp } from '../services/sessionService.js';
+import { deviceService } from '../services/deviceService.js';
+import { sessionService } from '../services/sessionService.js';
 import type { AuthenticatedRequest } from '../middlewares/auth.js';
-import { sendSignupVerificationOtp, sendPasswordResetOtp } from '../services/emailService.js';
-import { createVerificationToken, recordTokenView, consumeTokenFinal } from '../services/tokenService.js';
+import { emailService } from '../services/emailService.js';
+import { tokenService } from '../services/tokenService.js';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -74,7 +74,7 @@ export async function login(req: Request, res: Response): Promise<void> {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
     const userAgent = req.headers['user-agent'] || 'Unknown Browser';
 
-    const deviceResult = await checkAndRegisterDevice({
+    const deviceResult = await deviceService.checkAndRegisterDevice({
       userId: user.id,
       userRole: user.role,
       appName: app || 'sso',
@@ -109,7 +109,7 @@ export async function login(req: Request, res: Response): Promise<void> {
 
     // 5. Lưu phiên vào public.user_sessions có thời hạn 3 NGÀY (bọc try-catch an toàn để không chặn luồng đăng nhập)
     try {
-      await createSession({
+      await sessionService.createSession({
         userId: user.id,
         sessionToken: token,
         deviceId: device_id,
@@ -283,12 +283,12 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     // 5. Gửi email xác thực tài khoản qua custom verification token
-    const signupToken = await createVerificationToken({
+    const signupToken = await tokenService.createVerificationToken({
       userId: newUser.id,
       email: cleanEmail,
       type: 'confirm_signup'
     });
-    await sendSignupVerificationOtp(cleanEmail, signupToken);
+    await emailService.sendSignupVerificationOtp(cleanEmail, signupToken);
 
     // 6. Trả về thông báo thành công và yêu cầu xác thực email (KHÔNG cấp JWT, KHÔNG set cookie)
     res.json({
@@ -312,7 +312,7 @@ export async function logout(req: AuthenticatedRequest, res: Response): Promise<
 
     if (token) {
       // 1. Thu hồi phiên trong user_sessions (Token invalidation)
-      await revokeSession(token);
+      await sessionService.revokeSession(token);
       // NOTE: TUYỆT ĐỐI KHÔNG XÓA RECORD TRONG user_devices!
     }
 
@@ -399,7 +399,7 @@ export async function verifyDevice(req: AuthenticatedRequest, res: Response): Pr
     const userAgent = req.headers['user-agent'] || 'Unknown Browser';
 
     // Rà soát thiết bị với Flashcard rules
-    const result = await checkAndRegisterDevice({
+    const result = await deviceService.checkAndRegisterDevice({
       userId: userPayload.sub,
       userRole: userPayload.role,
       appName: 'flashcard',
@@ -455,7 +455,7 @@ export async function listDevices(req: AuthenticatedRequest, res: Response): Pro
     );
     const sessions = sessRes.ok ? ((await sessRes.json()) as any[]) : [];
 
-    const quota = await calculateUserDeviceQuota(userPayload.sub);
+    const quota = await deviceService.calculateUserDeviceQuota(userPayload.sub);
 
     res.json({
       success: true,
@@ -484,7 +484,7 @@ export async function revokeAllSessions(req: AuthenticatedRequest, res: Response
     const appFilter = (req.query.app as string | undefined)?.toLowerCase();
 
     if (appFilter && (appFilter === 'shop' || appFilter === 'flashcard')) {
-      await revokeUserSessionsByApp(userPayload.sub, appFilter);
+      await sessionService.revokeUserSessionsByApp(userPayload.sub, appFilter);
       res.json({
         success: true,
         message: `Đã đăng xuất khỏi toàn bộ phiên ${appFilter === 'shop' ? 'Huy Tutor Shop' : 'Flashcard'}.`
@@ -492,7 +492,7 @@ export async function revokeAllSessions(req: AuthenticatedRequest, res: Response
       return;
     }
 
-    await revokeAllUserSessions(userPayload.sub);
+    await sessionService.revokeAllUserSessions(userPayload.sub);
 
     const isProd = process.env.NODE_ENV === 'production';
     const cookieDomain = process.env.COOKIE_DOMAIN;
@@ -529,7 +529,7 @@ export async function revokeSingleSession(req: AuthenticatedRequest, res: Respon
       return;
     }
 
-    await revokeSessionById(sessionId, userPayload.sub);
+    await sessionService.revokeSessionById(sessionId, userPayload.sub);
 
     res.json({
       success: true,
@@ -575,13 +575,13 @@ export async function forgotPassword(req: Request, res: Response): Promise<void>
 
     const user = users[0];
 
-    const token = await createVerificationToken({
+    const token = await tokenService.createVerificationToken({
       userId: user.id,
       email: cleanEmail,
       type: 'reset_password',
     });
 
-    await sendPasswordResetOtp(cleanEmail, token);
+    await emailService.sendPasswordResetOtp(cleanEmail, token);
 
     res.json({
       success: true,
@@ -635,13 +635,13 @@ export async function resendVerification(req: Request, res: Response): Promise<v
       return;
     }
 
-    const token = await createVerificationToken({
+    const token = await tokenService.createVerificationToken({
       userId: user.id,
       email: cleanEmail,
       type: 'confirm_signup',
     });
 
-    await sendSignupVerificationOtp(cleanEmail, token);
+    await emailService.sendSignupVerificationOtp(cleanEmail, token);
 
     res.json({
       success: true,
@@ -689,7 +689,7 @@ export async function verifyToken(req: Request, res: Response): Promise<void> {
         }
       }
 
-      const result = await consumeTokenFinal(token);
+      const result = await tokenService.consumeTokenFinal(token);
       if (!result.valid || !result.userId) {
         res.status(400).json({
           success: false,
@@ -718,7 +718,7 @@ export async function verifyToken(req: Request, res: Response): Promise<void> {
     }
 
     // Mặc định: Ghi nhận lượt xem token (reset_password)
-    const result = await recordTokenView(token);
+    const result = await tokenService.recordTokenView(token);
 
     if (!result.valid) {
       res.status(400).json({
@@ -761,7 +761,7 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     }
 
     const cleanToken = token.trim();
-    const result = await consumeTokenFinal(cleanToken);
+    const result = await tokenService.consumeTokenFinal(cleanToken);
 
     if (!result.valid || !result.userId) {
       res.status(400).json({
@@ -799,7 +799,7 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     });
 
     // Revoke all active sessions so all previous logins are terminated
-    await revokeAllUserSessions(result.userId);
+    await sessionService.revokeAllUserSessions(result.userId);
 
     res.json({
       success: true,

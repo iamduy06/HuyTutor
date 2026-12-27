@@ -56,7 +56,7 @@ function getSmtpConfig(): SmtpConfig {
 /**
  * Strict SSO URL loader: NO fallback data, strictly reads from env variables.
  */
-export function getSsoBaseUrl(): string {
+function getSsoBaseUrl(): string {
   const ssoUrl = process.env.SSO_URL;
   if (!ssoUrl) {
     throw new Error('[ENV_ERROR] Missing required environment variable: SSO_URL');
@@ -67,7 +67,7 @@ export function getSsoBaseUrl(): string {
 /**
  * Strict SHOP URL loader: NO fallback data, strictly reads from env variables.
  */
-export function getShopBaseUrl(): string {
+function getShopBaseUrl(): string {
   const shopUrl = process.env.SHOP_URL;
   if (!shopUrl) {
     throw new Error('[ENV_ERROR] Missing required environment variable: SHOP_URL');
@@ -78,7 +78,7 @@ export function getShopBaseUrl(): string {
 /**
  * Strict R2 / Email Logo URL loader: reads EMAIL_LOGO_URL or derives from R2_DOMAIN.
  */
-export function getEmailLogoUrl(): string {
+function getEmailLogoUrl(): string {
   const directLogo = process.env.EMAIL_LOGO_URL?.trim();
   if (directLogo) return directLogo;
 
@@ -93,7 +93,7 @@ export function getEmailLogoUrl(): string {
 /**
  * Strict Fanpage URL loader: reads FANPAGE_URL from env variables.
  */
-export function getFanpageUrl(): string {
+function getFanpageUrl(): string {
   const fanpageUrl = process.env.FANPAGE_URL?.trim();
   if (!fanpageUrl) {
     throw new Error('[ENV_ERROR] Missing required environment variable: FANPAGE_URL');
@@ -124,7 +124,7 @@ function getTransporter(): Transporter {
   return cachedTransporter;
 }
 
-export function renderConfirmSignupTemplate(token: string, email?: string): string {
+function renderConfirmSignupTemplate(token: string, email?: string): string {
   const ssoUrl = getSsoBaseUrl();
   const shopUrl = getShopBaseUrl();
   const confirmUrl = email
@@ -283,7 +283,7 @@ export function renderConfirmSignupTemplate(token: string, email?: string): stri
 </html>`;
 }
 
-export function renderResetPasswordTemplate(token: string): string {
+function renderResetPasswordTemplate(token: string): string {
   const ssoUrl = getSsoBaseUrl();
   const shopUrl = getShopBaseUrl();
   const resetUrl = `${ssoUrl}/reset-password?token=${token}`;
@@ -447,7 +447,7 @@ export function renderResetPasswordTemplate(token: string): string {
 </html>`;
 }
 
-export interface SendEmailOptions {
+interface SendEmailOptions {
   to: string;
   subject: string;
   html: string;
@@ -507,7 +507,7 @@ async function sendViaGoogleAppsScript(options: SendEmailOptions): Promise<boole
   return true;
 }
 
-export async function sendEmail(options: SendEmailOptions): Promise<boolean> {
+async function sendEmail(options: SendEmailOptions): Promise<boolean> {
   // 1. Nếu có cấu hình Google Apps Script (Production / Staging): gửi qua GAS Web App
   const gasUrl = process.env.APPS_SCRIPT_EMAIL_URL || process.env.GOOGLE_APPS_SCRIPT_EMAIL_URL;
   if (gasUrl) {
@@ -534,7 +534,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<boolean> {
   }
 }
 
-export async function sendSignupVerificationOtp(email: string, token: string): Promise<boolean> {
+async function sendSignupVerificationOtp(email: string, token: string): Promise<boolean> {
   const ssoUrl = getSsoBaseUrl();
   const cleanEmail = email.trim().toLowerCase();
   const html = renderConfirmSignupTemplate(token, cleanEmail);
@@ -548,7 +548,7 @@ export async function sendSignupVerificationOtp(email: string, token: string): P
   });
 }
 
-export async function sendPasswordResetOtp(email: string, token: string): Promise<boolean> {
+async function sendPasswordResetOtp(email: string, token: string): Promise<boolean> {
   const ssoUrl = getSsoBaseUrl();
   const html = renderResetPasswordTemplate(token);
   return sendEmail({
@@ -559,3 +559,8 @@ export async function sendPasswordResetOtp(email: string, token: string): Promis
     type: 'reset_password',
   });
 }
+
+export const emailService = {
+  sendSignupVerificationOtp,
+  sendPasswordResetOtp,
+};

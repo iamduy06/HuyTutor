@@ -1,6 +1,6 @@
 import { supabaseRest } from '../config/db.js';
 
-export interface CreateSessionParams {
+interface CreateSessionParams {
   userId: string;
   sessionToken: string;
   deviceId?: string;
@@ -13,7 +13,7 @@ export interface CreateSessionParams {
 /**
  * Tạo phiên đăng nhập mới có thời hạn chính xác là 3 NGÀY (259,200 giây)
  */
-export async function createSession(params: CreateSessionParams): Promise<void> {
+async function createSession(params: CreateSessionParams): Promise<void> {
   const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
 
   try {
@@ -44,7 +44,7 @@ export async function createSession(params: CreateSessionParams): Promise<void> 
 /**
  * Thu hồi một phiên đăng nhập theo token
  */
-export async function revokeSession(sessionToken: string): Promise<void> {
+async function revokeSession(sessionToken: string): Promise<void> {
   await supabaseRest(`user_sessions?session_token=eq.${encodeURIComponent(sessionToken)}`, {
     method: 'PATCH',
     body: JSON.stringify({ is_revoked: true })
@@ -54,7 +54,7 @@ export async function revokeSession(sessionToken: string): Promise<void> {
 /**
  * Thu hồi một phiên đăng nhập theo ID của phiên
  */
-export async function revokeSessionById(sessionId: string, userId: string): Promise<void> {
+async function revokeSessionById(sessionId: string, userId: string): Promise<void> {
   await supabaseRest(`user_sessions?id=eq.${encodeURIComponent(sessionId)}&user_id=eq.${encodeURIComponent(userId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ is_revoked: true })
@@ -64,7 +64,7 @@ export async function revokeSessionById(sessionId: string, userId: string): Prom
 /**
  * Thu hồi phiên theo phân hệ ứng dụng (app_source: 'shop' | 'flashcard')
  */
-export async function revokeUserSessionsByApp(userId: string, appSource: string): Promise<void> {
+async function revokeUserSessionsByApp(userId: string, appSource: string): Promise<void> {
   await supabaseRest(`user_sessions?user_id=eq.${encodeURIComponent(userId)}&app_source=eq.${encodeURIComponent(appSource)}`, {
     method: 'PATCH',
     body: JSON.stringify({ is_revoked: true })
@@ -77,7 +77,7 @@ export async function revokeUserSessionsByApp(userId: string, appSource: string)
  * Chỉ cập nhật is_revoked = true trong public.user_sessions.
  * TUYỆT ĐỐI KHÔNG XÓA DỮ LIỆU TRONG public.user_devices ĐỂ BẢO TOÀN HẠN MỨC PHẦN CỨNG!
  */
-export async function revokeAllUserSessions(userId: string): Promise<void> {
+async function revokeAllUserSessions(userId: string): Promise<void> {
   await supabaseRest(`user_sessions?user_id=eq.${userId}`, {
     method: 'PATCH',
     body: JSON.stringify({ is_revoked: true })
@@ -87,7 +87,7 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
 /**
  * Kiểm tra xem phiên đăng nhập có hợp lệ và còn hạn không
  */
-export async function isSessionActive(sessionToken: string): Promise<boolean> {
+async function isSessionActive(sessionToken: string): Promise<boolean> {
   try {
     const res = await supabaseRest(
       `user_sessions?session_token=eq.${encodeURIComponent(sessionToken)}&select=is_revoked,expires_at`
@@ -107,3 +107,12 @@ export async function isSessionActive(sessionToken: string): Promise<boolean> {
     return false;
   }
 }
+
+export const sessionService = {
+  createSession,
+  revokeSession,
+  revokeSessionById,
+  revokeUserSessionsByApp,
+  revokeAllUserSessions,
+  isSessionActive,
+};
