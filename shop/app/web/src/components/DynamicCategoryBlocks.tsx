@@ -398,12 +398,14 @@ export const CategorySectionBlock: React.FC<{
 
               {/* Tên tài liệu in đậm căn giữa bên dưới nút Đọc thử */}
               {displayTitle && (
-                <SmartLink
-                  to={targetUrl}
-                  className="block text-center font-bold text-xs sm:text-[13px] text-gray-900 leading-snug hover:text-[#e60049] transition mt-2 px-1 line-clamp-2"
-                >
-                  {displayTitle}
-                </SmartLink>
+                <h3 className="mt-2 px-1 text-center">
+                  <SmartLink
+                    to={targetUrl}
+                    className="block font-bold text-xs sm:text-[13px] text-gray-900 leading-snug hover:text-[#e60049] transition line-clamp-2"
+                  >
+                    {displayTitle}
+                  </SmartLink>
+                </h3>
               )}
             </div>
           );

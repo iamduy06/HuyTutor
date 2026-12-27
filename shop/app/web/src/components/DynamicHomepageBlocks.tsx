@@ -82,7 +82,11 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
         <div className="max-w-[1360px] mx-auto px-4">
           <img
             src={img}
-            alt={config.title || ''}
+            alt={config.title?.trim() || 'Huy Tutor'}
+            width={1360}
+            height={420}
+            loading="eager"
+            fetchPriority="high"
             className="w-full h-auto object-contain block"
           />
         </div>
@@ -137,7 +141,11 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
             <div className={`md:col-span-5 flex justify-center items-center ${isImageLeft ? 'md:order-1' : 'md:order-2'}`}>
               <img
                 src={teacherImage}
-                alt={config.title || 'Huy Tutor'}
+                alt={config.title?.trim() || 'Huy Tutor'}
+                width={480}
+                height={340}
+                loading="eager"
+                fetchPriority="high"
                 className="max-h-[280px] sm:max-h-[340px] w-auto max-w-full object-contain mx-auto block"
               />
             </div>
@@ -184,6 +192,9 @@ export const TopBannerBlock: React.FC<{ config?: HomepageTopBannerConfig | null 
           <img
             src={imageUrl}
             alt={config.header_label || config.title || 'Banner'}
+            width={1360}
+            height={360}
+            decoding="async"
             className="w-full h-auto object-contain block"
           />
         </SmartLink>
@@ -299,6 +310,8 @@ export const CategoriesGridBlock: React.FC<{
                     title: cat.label,
                     categoryName: 'Danh mục tài liệu Tiếng Anh',
                   })}
+                  width={180}
+                  height={180}
                   loading="lazy"
                   decoding="async"
                   className="w-full aspect-square object-contain rounded-2xl shadow-xs group-hover:scale-105 transition-transform duration-200 block"
@@ -399,12 +412,14 @@ export const SectionGroupsBlock: React.FC<{
 
                     {/* Tên tài liệu in đậm căn giữa bên dưới nút Đọc thử */}
                     {displayTitle && (
-                      <SmartLink
-                        to={targetUrl}
-                        className="block text-center font-bold text-xs sm:text-[13px] text-gray-900 leading-snug hover:text-[#e60049] transition mt-2 px-1 line-clamp-2"
-                      >
-                        {displayTitle}
-                      </SmartLink>
+                      <h3 className="mt-2 px-1 text-center">
+                        <SmartLink
+                          to={targetUrl}
+                          className="block font-bold text-xs sm:text-[13px] text-gray-900 leading-snug hover:text-[#e60049] transition line-clamp-2"
+                        >
+                          {displayTitle}
+                        </SmartLink>
+                      </h3>
                     )}
                   </div>
                 );
@@ -483,6 +498,10 @@ export const BottomBannerBlock: React.FC<{
           <img
             src={imageUrl}
             alt={config.title || 'Bottom Banner'}
+            width={1360}
+            height={360}
+            loading="lazy"
+            decoding="async"
             className="w-full h-auto object-contain block"
           />
         </SmartLink>

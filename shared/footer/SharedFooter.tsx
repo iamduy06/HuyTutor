@@ -171,6 +171,8 @@ export function SharedFooter({
                   ref={logoImgRef}
                   src={logoSrc}
                   alt={logoAlt || 'Huy Tutor'}
+                  width={128}
+                  height={32}
                   onError={() => {
                     if (!logoFailed) setLogoFailed(true);
                   }}
@@ -290,6 +292,8 @@ export function SharedFooter({
                       <img
                         src={iconSrc}
                         alt={social.label}
+                        width={24}
+                        height={24}
                         className="w-full h-full object-contain p-0.5"
                       />
                     ) : (

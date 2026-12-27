@@ -37,20 +37,18 @@ export const BookImageWithShadow: React.FC<BookImageWithShadowProps> = ({
   return (
     <span className={`ht-book-stage ${stageClassName}`}>
       {showShadow && !isLandscapeBanner && (
-        <img
-          src={cleanSrc}
-          alt=""
+        <span
           aria-hidden="true"
-          role="presentation"
-          loading={loading}
-          decoding="async"
-          className="ht-book-back-shadow w-full h-full object-contain block"
+          className="ht-book-back-shadow block"
+          style={{ backgroundImage: `url("${cleanSrc.replace(/"/g, '\\"')}")` }}
         />
       )}
       <img
         src={cleanSrc}
         alt={alt}
         title={alt}
+        width={320}
+        height={420}
         loading={loading}
         decoding="async"
         onLoad={(e) => {
