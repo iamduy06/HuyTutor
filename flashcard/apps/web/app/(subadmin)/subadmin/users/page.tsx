@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlays/dialog";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
 import { getShopUrl } from "@/lib/sso";
 import {

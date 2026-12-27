@@ -15,7 +15,7 @@ import { PaginationControls } from "@/components/common/PaginationControls";
 import type { PaginationMeta } from "@huytutor/shared";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlays/dialog";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface UserDevice {

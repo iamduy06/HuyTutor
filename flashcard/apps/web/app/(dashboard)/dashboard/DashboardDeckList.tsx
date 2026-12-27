@@ -13,7 +13,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlays/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
 import { getShopUrl } from "@/lib/sso";

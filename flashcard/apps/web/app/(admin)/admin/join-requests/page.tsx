@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from "@/components/ui/dialog";
+} from "@/components/ui/overlays/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { parseApiErrorMessage } from "@/lib/errorHandler";
 
