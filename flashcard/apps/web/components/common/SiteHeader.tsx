@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, User, LayoutDashboard, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useUser } from "@/components/common/UserContext";
+import { useUser } from "@/providers/UserContext";
 import { logoutApi } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { UIModeToggle } from "@/components/common/UIModeToggle";

@@ -92,10 +92,9 @@ const ToastDescription = React.forwardRef<
 ))
 ToastDescription.displayName = ToastPrimitive.Description.displayName
 
-type ToastProps = React.ComponentPropsWithoutRef<typeof Toast>
-type ToastActionElement = React.ReactElement<typeof ToastAction>
+export type { ToastProps, ToastActionElement } from "@/types/toast"
 
 export {
-  type ToastProps, type ToastActionElement, ToastProvider, ToastViewport,
+  ToastProvider, ToastViewport,
   Toast, ToastTitle, ToastDescription, ToastClose, ToastAction,
 }

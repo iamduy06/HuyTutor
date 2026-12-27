@@ -1,6 +1,6 @@
 "use client";
 
-import { useUser } from "@/components/common/UserContext";
+import { useUser } from "@/providers/UserContext";
 
 /**
  * Hook chuyên dụng để kiểm tra trạng thái SubAdmin
