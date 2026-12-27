@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
+import { CheckoutAuthPromptModal } from './components/CheckoutAuthPromptModal';
 import { ProductFormatSelectionModal } from './components/ProductFormatSelectionModal';
 import { ComboFormatSelectionModal } from './components/ComboFormatSelectionModal';
 import { Footer } from './components/Footer';
@@ -202,6 +203,7 @@ const AppLayout: React.FC = () => {
       <Suspense fallback={null}>
         <CheckoutModal />
       </Suspense>
+      <CheckoutAuthPromptModal />
       <ProductFormatSelectionModal />
       <ComboFormatSelectionModal />
       <SearchModal />
