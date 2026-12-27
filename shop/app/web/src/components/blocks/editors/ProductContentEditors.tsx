@@ -7,9 +7,9 @@ import {
   TopicAccordionBlockConfig,
   TopicAccordionBox,
 } from '../../../types';
-import { R2ImageUploader } from '../../R2ImageUploader';
-import { R2MultiImageUploader } from '../../R2MultiImageUploader';
-import { FormatModeSwitcher, RichTextBlockInput } from '../../RichTextBlockInput';
+import { R2ImageUploader } from '../../media/R2ImageUploader';
+import { R2MultiImageUploader } from '../../media/R2MultiImageUploader';
+import { FormatModeSwitcher, RichTextBlockInput } from '../RichTextBlockInput';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({

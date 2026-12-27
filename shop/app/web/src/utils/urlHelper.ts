@@ -1,7 +1,7 @@
 /**
  * Danh sách các slug danh mục cấp 1 hợp lệ trong hệ sinh thái Huy Tutor
  */
-export const KNOWN_CATEGORY_SLUGS: string[] = [
+const KNOWN_CATEGORY_SLUGS: string[] = [
   'high-school',
   'secondary-school',
   'gifted-students',

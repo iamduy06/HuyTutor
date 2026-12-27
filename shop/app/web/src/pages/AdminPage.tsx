@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import { AdminBlogCms } from '../components/AdminBlogCms';
-import { AdminCampaignFrameCms } from '../components/AdminCampaignFrameCms';
-import { AdminCategoryCms } from '../components/AdminCategoryCms';
-import { AdminComboCms } from '../components/AdminComboCms';
-import { AdminFlashcardCms } from '../components/AdminFlashcardCms';
-import { AdminHomepageCms } from '../components/AdminHomepageCms';
-import { AdminMediaManager } from '../components/AdminMediaManager';
-import { AdminUtilityPagesCms } from '../components/AdminUtilityPagesCms';
+import { AdminBlogCms } from '../components/admin/cms/AdminBlogCms';
+import { AdminCampaignFrameCms } from '../components/admin/cms/AdminCampaignFrameCms';
+import { AdminCategoryCms } from '../components/admin/cms/AdminCategoryCms';
+import { AdminComboCms } from '../components/admin/cms/AdminComboCms';
+import { AdminFlashcardCms } from '../components/admin/cms/AdminFlashcardCms';
+import { AdminHomepageCms } from '../components/admin/cms/AdminHomepageCms';
+import { AdminMediaManager } from '../components/admin/AdminMediaManager';
+import { AdminUtilityPagesCms } from '../components/admin/cms/AdminUtilityPagesCms';
 import { AdminConfigsTab } from '../components/admin/tabs/AdminConfigsTab';
 import { AdminMappingTab } from '../components/admin/tabs/AdminMappingTab';
 import { AdminOrdersTab } from '../components/admin/tabs/AdminOrdersTab';
@@ -26,7 +26,7 @@ import {
   Product,
 } from '../types';
 import { getClientErrorMessage } from '../utils/errorHandler';
-import { normalizeMenusOnLoad } from '../utils/menuOrderUtils';
+import { menuOrderHelper } from '../components/admin/tabs/menuOrderUtils';
 
 export type AdminTab =
   | 'products'
@@ -120,7 +120,7 @@ export const AdminPage: React.FC = () => {
 
   useEffect(() => {
     if (adminMenus.length === 0 && storeMenus && storeMenus.length > 0) {
-      setAdminMenus(normalizeMenusOnLoad(storeMenus));
+      setAdminMenus(menuOrderHelper.normalizeMenusOnLoad(storeMenus));
     }
   }, [storeMenus]);
 
@@ -141,7 +141,7 @@ export const AdminPage: React.FC = () => {
         setFlashcardDecks(decksRes.decks);
       }
       if (Array.isArray(data.menus)) {
-        setAdminMenus(normalizeMenusOnLoad(data.menus));
+        setAdminMenus(menuOrderHelper.normalizeMenusOnLoad(data.menus));
       }
     } catch (err: any) {
       showToast(getClientErrorMessage(err, true) || err?.message || 'Lỗi tải dữ liệu Admin từ Backend.');

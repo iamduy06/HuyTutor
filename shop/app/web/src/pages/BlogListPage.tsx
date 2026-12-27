@@ -4,14 +4,7 @@ import { apiClient } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { BlogCategoryItem, BlogPostSummary } from '../types';
 import { getClientErrorMessage } from '../utils/errorHandler';
-import {
-  applyDocumentTitle,
-  formatDocumentTitle,
-  resolveBlogBaseTitle,
-  resolveBrandName,
-  resolveCustomRouteTitle,
-} from '../utils/pageTitle';
-import { syncSeoMetaTags } from '../utils/seoMeta';
+import { seoService } from '../seo/seoService';
 
 const PAGE_SIZE = 9;
 
@@ -129,12 +122,12 @@ export const BlogListPage: React.FC = () => {
   );
 
   useEffect(() => {
-    const brand = resolveBrandName(siteConfigs);
+    const brand = seoService.resolveBrandName(siteConfigs);
     const customBlogTitle =
       !activeCategoryObj && !activeTag
-        ? resolveCustomRouteTitle(siteConfigs, '/blog')
+        ? seoService.resolveCustomRouteTitle(siteConfigs, '/blog')
         : '';
-    const blogLabel = resolveBlogBaseTitle(menus, siteConfigs);
+    const blogLabel = seoService.resolveBlogBaseTitle(menus, siteConfigs);
     const suffix = activeCategoryObj
       ? activeCategoryObj.name
       : activeTag
@@ -146,14 +139,14 @@ export const BlogListPage: React.FC = () => {
         ? `${blogLabel} - ${suffix}`
         : blogLabel || suffix);
 
-    applyDocumentTitle(brand, pageName);
+    seoService.applyDocumentTitle(brand, pageName);
 
     const desc =
       activeCategoryObj?.description?.trim() ||
       'Chuyên trang chia sẻ kiến thức, phương pháp ôn thi THPT, kinh nghiệm giảng dạy và tài liệu học tập chất lượng từ Huy Tutor.';
     updateMetaDescription(desc);
-    syncSeoMetaTags({
-      title: formatDocumentTitle(brand, pageName) || document.title,
+    seoService.syncSeoMetaTags({
+      title: seoService.formatDocumentTitle(brand, pageName) || document.title,
       description: desc,
       ogType: 'website',
       ogImage: siteConfigs?.footer_brand?.logo_url,

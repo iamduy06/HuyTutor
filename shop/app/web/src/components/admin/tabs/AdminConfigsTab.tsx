@@ -2,25 +2,11 @@ import React, { useRef, useState } from 'react';
 import { apiClient } from '../../../api/client';
 import { MenuItem } from '../../../types';
 import { getClientErrorMessage } from '../../../utils/errorHandler';
-import {
-  addMainMenu,
-  addSubmenu,
-  applyPendingOrderDrafts,
-  commitMenuOrderSave,
-  deleteMainMenu,
-  deleteSubmenu,
-  generateMainMenuId,
-  generateSubmenuId,
-  moveMainMenu,
-  moveSubmenu,
-  parseOrderInput,
-  reorderMainMenuToPosition,
-  reorderSubmenuToPosition,
-} from '../../../utils/menuOrderUtils';
-import { AdminFooterBusinessInfoCms } from '../../AdminFooterBusinessInfoCms';
-import { AdminGoogleAnalyticsCms } from '../../AdminGoogleAnalyticsCms';
-import { AdminPageTitlesCms } from '../../AdminPageTitlesCms';
-import { AdminTelegramConfigCms } from '../../AdminTelegramConfigCms';
+import { menuOrderHelper } from './menuOrderUtils';
+import { AdminFooterBusinessInfoCms } from '../cms/AdminFooterBusinessInfoCms';
+import { AdminGoogleAnalyticsCms } from '../cms/AdminGoogleAnalyticsCms';
+import { AdminPageTitlesCms } from '../cms/AdminPageTitlesCms';
+import { AdminTelegramConfigCms } from '../cms/AdminTelegramConfigCms';
 
 interface AdminConfigsTabProps {
   adminMenus: MenuItem[];
@@ -47,7 +33,7 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
     setAdminMenus((prev) => {
       const currentIdx = prev.findIndex((m) => m.id === menuId);
       if (currentIdx < 0) return prev;
-      return moveMainMenu(prev, currentIdx, direction);
+      return menuOrderHelper.moveMainMenu(prev, currentIdx, direction);
     });
   };
 
@@ -68,9 +54,9 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
     setAdminMenus((prev) => {
       const fromIndex = prev.findIndex((m) => m.id === menuId);
       if (fromIndex < 0) return prev;
-      const targetPos = parseOrderInput(rawDraft, prev.length);
+      const targetPos = menuOrderHelper.parseOrderInput(rawDraft, prev.length);
       if (targetPos === null) return prev;
-      return reorderMainMenuToPosition(prev, fromIndex, targetPos);
+      return menuOrderHelper.reorderMainMenuToPosition(prev, fromIndex, targetPos);
     });
   };
 
@@ -97,7 +83,7 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
         ? children.findIndex((c) => c.id === subId)
         : fallbackIdx;
       if (currentSubIdx < 0 || currentSubIdx >= children.length) return prev;
-      return moveSubmenu(prev, parentMenuId, currentSubIdx, direction);
+      return menuOrderHelper.moveSubmenu(prev, parentMenuId, currentSubIdx, direction);
     });
   };
 
@@ -127,16 +113,16 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
         ? children.findIndex((c) => c.id === subId)
         : fallbackIdx;
       if (fromSubIdx < 0 || fromSubIdx >= children.length) return prev;
-      const targetPos = parseOrderInput(rawDraft, children.length);
+      const targetPos = menuOrderHelper.parseOrderInput(rawDraft, children.length);
       if (targetPos === null) return prev;
-      return reorderSubmenuToPosition(prev, parentMenuId, fromSubIdx, targetPos);
+      return menuOrderHelper.reorderSubmenuToPosition(prev, parentMenuId, fromSubIdx, targetPos);
     });
   };
 
   const handleSaveMenus = async () => {
     setSavingConfig(true);
     try {
-      const preparedMenus = applyPendingOrderDrafts(
+      const preparedMenus = menuOrderHelper.applyPendingOrderDrafts(
         adminMenus,
         mainOrderDrafts,
         subOrderDrafts
@@ -145,7 +131,7 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
       setSubOrderDrafts({});
       setAdminMenus(preparedMenus);
 
-      const savedMenus = await commitMenuOrderSave(preparedMenus, (payload) =>
+      const savedMenus = await menuOrderHelper.commitMenuOrderSave(preparedMenus, (payload) =>
         apiClient.updateMenus(payload)
       );
       setAdminMenus(savedMenus);
@@ -219,10 +205,10 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const newId = generateMainMenuId();
+                    const newId = menuOrderHelper.generateMainMenuId();
                     setMainOrderDrafts({});
                     setAdminMenus((prev) =>
-                      addMainMenu(prev, {
+                      menuOrderHelper.addMainMenu(prev, {
                         id: newId,
                         title: 'MENU MỚI',
                         slug: '/new-menu',
@@ -396,7 +382,7 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
                               }
                               setAdminMenus((prev) => {
                                 const targetIdx = prev.findIndex((m) => m.id === item.id);
-                                return deleteMainMenu(prev, targetIdx >= 0 ? targetIdx : idx);
+                                return menuOrderHelper.deleteMainMenu(prev, targetIdx >= 0 ? targetIdx : idx);
                               });
                             }}
                             className="text-red-600 hover:text-red-800 text-[11px] font-bold cursor-pointer"
@@ -428,8 +414,8 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
                                       return next;
                                     });
                                     setAdminMenus((prev) =>
-                                      addSubmenu(prev, item.id, {
-                                        id: generateSubmenuId(),
+                                      menuOrderHelper.addSubmenu(prev, item.id, {
+                                        id: menuOrderHelper.generateSubmenuId(),
                                         label: 'Mục con mới',
                                         url: `${item.slug}/sub-link`,
                                         is_highlight: false,
@@ -611,7 +597,7 @@ export const AdminConfigsTab: React.FC<AdminConfigsTabProps> = ({
                                               const targetSubIdx = sub.id
                                                 ? children.findIndex((c) => c.id === sub.id)
                                                 : sIdx;
-                                              return deleteSubmenu(
+                                              return menuOrderHelper.deleteSubmenu(
                                                 prev,
                                                 item.id,
                                                 targetSubIdx >= 0 ? targetSubIdx : sIdx

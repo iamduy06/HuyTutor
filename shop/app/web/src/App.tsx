@@ -1,19 +1,19 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { AuthModal } from './components/AuthModal';
-import { CartDrawer } from './components/CartDrawer';
-import { CheckoutAuthPromptModal } from './components/CheckoutAuthPromptModal';
-import { ProductFormatSelectionModal } from './components/ProductFormatSelectionModal';
-import { ComboFormatSelectionModal } from './components/ComboFormatSelectionModal';
-import { Footer } from './components/Footer';
-import { Header } from './components/Header';
-import { ProtectedRoute } from './components/ProtectedRoute';
-import { SearchModal } from './components/SearchModal';
-import { CookieConsentBanner } from './components/CookieConsentBanner';
-import { AnalyticsTracker } from './components/AnalyticsTracker';
-import { PageTitleSync } from './components/PageTitleSync';
-import { ScrollToTop } from './components/ScrollToTop';
-import { WebMcpBridge } from './components/WebMcpBridge';
+import { AuthModal } from './components/auth/AuthModal';
+import { CartDrawer } from './components/checkout/CartDrawer';
+import { CheckoutAuthPromptModal } from './components/checkout/CheckoutAuthPromptModal';
+import { ProductFormatSelectionModal } from './components/checkout/ProductFormatSelectionModal';
+import { ComboFormatSelectionModal } from './components/checkout/ComboFormatSelectionModal';
+import { Footer } from './components/layout/Footer';
+import { Header } from './components/layout/Header';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
+import { SearchModal } from './components/layout/SearchModal';
+import { CookieConsentBanner } from './components/layout/CookieConsentBanner';
+import { AnalyticsTracker } from './components/layout/AnalyticsTracker';
+import { PageTitleSync } from './components/layout/PageTitleSync';
+import { ScrollToTop } from './components/layout/ScrollToTop';
+import { WebMcpBridge } from './components/layout/WebMcpBridge';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { HomePage } from './pages/HomePage';
@@ -55,15 +55,15 @@ const NotFoundPage = lazy(() =>
   import('./pages/UtilityPages').then((m) => ({ default: m.NotFoundPage }))
 );
 const SingleSegmentRedirectHandler = lazy(() =>
-  import('./components/SingleSegmentRedirectHandler').then((m) => ({
+  import('./components/layout/SingleSegmentRedirectHandler').then((m) => ({
     default: m.SingleSegmentRedirectHandler,
   }))
 );
 const SampleModal = lazy(() =>
-  import('./components/SampleModal').then((m) => ({ default: m.SampleModal }))
+  import('./components/product/SampleModal').then((m) => ({ default: m.SampleModal }))
 );
 const CheckoutModal = lazy(() =>
-  import('./components/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+  import('./components/checkout/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
 );
 
 const RouteLoadingFallback: React.FC = () => (

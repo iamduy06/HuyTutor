@@ -11,12 +11,8 @@ import {
   UserProfile,
   formatVnd,
 } from '../types';
-import {
-  createFallbackCartEvaluation,
-  detectComboTransitionNotice,
-  evaluateBestComboForCart,
-} from '../utils/comboPricingEngine';
-import { trackAddToCart } from '../utils/analytics';
+import { comboPricingEngine } from '../domain/pricing/comboPricingEngine';
+import { analytics } from '../integrations/analytics';
 import { cartSerialization } from './cartSerialization';
 
 const {
@@ -652,7 +648,7 @@ export function useCartOperations({
       } else {
         showToast(`Đã thêm "${product.title}" (${formatCode}) vào giỏ hàng.`);
       }
-      trackAddToCart([
+      analytics.trackAddToCart([
         {
           product,
           formatCode,
@@ -695,7 +691,7 @@ export function useCartOperations({
     });
 
     showToast(`Đã thêm gói Flashcard "${product.title}" vào giỏ hàng.`);
-    trackAddToCart([
+    analytics.trackAddToCart([
       {
         product,
         formatCode,
@@ -960,7 +956,7 @@ export function useCartOperations({
 
     showToast(`Đã thêm gói "${pkg.title}" (${formatCode}) vào giỏ hàng.`);
 
-    trackAddToCart(
+    analytics.trackAddToCart(
       unownedProducts.map((p) => {
         let unitPrice = resolveFormatPrice(p, formatCode);
         const status = checkOwnershipStatus(p.slug, formatCode);
@@ -1297,9 +1293,9 @@ export function useCartOperations({
 
   const comboEvaluation = useMemo(() => {
     if (hasFormatConflict || selectedCartItems.length === 0) {
-      return createFallbackCartEvaluation(selectedCartItems, products, userLibrary);
+      return comboPricingEngine.createFallbackCartEvaluation(selectedCartItems, products, userLibrary);
     }
-    return evaluateBestComboForCart({
+    return comboPricingEngine.evaluateBestComboForCart({
       selectedCartItems,
       activeFormat,
       allComboPackages: comboPackages,
@@ -1322,7 +1318,7 @@ export function useCartOperations({
   useEffect(() => {
     const prev = prevMatchedComboRef.current;
     const newCombo = comboEvaluation.matchedCombo;
-    const notice = detectComboTransitionNotice({
+    const notice = comboPricingEngine.detectComboTransitionNotice({
       prevComboId: prev.id,
       prevComboTitle: prev.title,
       prevComboProductCount: prev.count,

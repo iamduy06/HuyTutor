@@ -1,4 +1,4 @@
-export const BLOCKED_VIDEO_EXTENSIONS = new Set<string>([
+const BLOCKED_VIDEO_EXTENSIONS = new Set<string>([
   '.mp4',
   '.mov',
   '.webm',

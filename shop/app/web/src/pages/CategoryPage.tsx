@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
-import { buildInitialCategoryBlocks } from '../components/DynamicCategoryBlocks';
-import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
+import { buildInitialCategoryBlocks } from '../components/blocks/dynamic/DynamicCategoryBlocks';
+import { UniversalBlockRenderer } from '../components/blocks/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { CategoryItem } from '../types';
 

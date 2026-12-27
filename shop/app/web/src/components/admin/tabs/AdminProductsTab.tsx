@@ -17,11 +17,11 @@ import {
 } from '../../../types';
 import { getClientErrorMessage } from '../../../utils/errorHandler';
 import { buildProductUrl } from '../../../utils/urlHelper';
-import { AdminProductDetailBuilder } from '../../AdminProductDetailBuilder';
-import { buildInitialDetailBlocksFromProduct } from '../../DynamicProductDetailBlocks';
-import { ProductDeleteReportModal } from '../../ProductDeleteReportModal';
-import { R2ImageUploader } from '../../R2ImageUploader';
-import { R2MultiImageUploader } from '../../R2MultiImageUploader';
+import { AdminProductDetailBuilder } from '../AdminProductDetailBuilder';
+import { buildInitialDetailBlocksFromProduct } from '../../blocks/dynamic/DynamicProductDetailBlocks';
+import { ProductDeleteReportModal } from '../../product/ProductDeleteReportModal';
+import { R2ImageUploader } from '../../media/R2ImageUploader';
+import { R2MultiImageUploader } from '../../media/R2MultiImageUploader';
 import { AdminProductCatalogAccordion } from '../AdminProductCatalogAccordion';
 
 const DEFAULT_FORMATS: ProductFormat[] = [

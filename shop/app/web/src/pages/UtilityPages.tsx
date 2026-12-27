@@ -2,15 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { apiClient } from '../api/client';
-import { IsolatedHtmlBlock } from '../components/IsolatedHtmlBlock';
-import { FormattedTextRenderer } from '../components/FormattedTextRenderer';
-import { SmartLink } from '../components/SmartLink';
+import { IsolatedHtmlBlock } from '../components/blocks/IsolatedHtmlBlock';
+import { FormattedTextRenderer } from '../components/blocks/FormattedTextRenderer';
+import { SmartLink } from '../components/layout/SmartLink';
 import { CustomPageBlock, CustomPageItem } from '../types';
-import { applyDocumentTitle, formatDocumentTitle, resolveBrandName } from '../utils/pageTitle';
-import { syncSeoMetaTags } from '../utils/seoMeta';
-import { matchUtilityPageBySlug, normalizeSlugLookup } from '../utils/slugLookup';
-
-export { matchUtilityPageBySlug, normalizeSlugLookup };
+import { seoService } from '../seo/seoService';
 
 /**
  * Trang 404 Not Found chuẩn hóa (tuyệt đối không rơi về HomePage hay nội dung hardcode)
@@ -19,10 +15,10 @@ export const NotFoundPage: React.FC<{ slug?: string }> = ({ slug }) => {
   const { siteConfigs } = useStore();
 
   useEffect(() => {
-    const brand = resolveBrandName(siteConfigs);
-    applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
-    syncSeoMetaTags({
-      title: formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
+    const brand = seoService.resolveBrandName(siteConfigs);
+    seoService.applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
+    seoService.syncSeoMetaTags({
+      title: seoService.formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
       ogType: 'website',
       ogImage: siteConfigs?.footer_brand?.logo_url,
       siteName: brand,
@@ -39,7 +35,7 @@ export const NotFoundPage: React.FC<{ slug?: string }> = ({ slug }) => {
       </h1>
       <p className="text-xs text-gray-600 leading-relaxed max-w-md mx-auto">
         {slug
-          ? `Đường dẫn "/${normalizeSlugLookup(slug)}" không tồn tại trong hệ thống hoặc hiện đang tạm ẩn.`
+          ? `Đường dẫn "/${seoService.normalizeSlugLookup(slug)}" không tồn tại trong hệ thống hoặc hiện đang tạm ẩn.`
           : 'Đường dẫn bạn truy cập không tồn tại trong hệ thống hoặc hiện đang tạm ẩn.'}
       </p>
       <div className="pt-2">
@@ -93,13 +89,13 @@ export const CustomPageRenderer: React.FC<CustomPageRendererProps> = ({
 
   useEffect(() => {
     if (!syncDocumentTitle) return;
-    const brand = resolveBrandName(siteConfigs);
+    const brand = seoService.resolveBrandName(siteConfigs);
     if (effectiveTitle?.trim()) {
-      applyDocumentTitle(brand, effectiveTitle.trim());
+      seoService.applyDocumentTitle(brand, effectiveTitle.trim());
     }
-    syncSeoMetaTags({
+    seoService.syncSeoMetaTags({
       title: effectiveTitle?.trim()
-        ? formatDocumentTitle(brand, effectiveTitle.trim()) || document.title
+        ? seoService.formatDocumentTitle(brand, effectiveTitle.trim()) || document.title
         : document.title,
       description: effectiveDescription?.trim(),
       ogType: 'website',
@@ -432,10 +428,10 @@ export const CustomDynamicPageView: React.FC = () => {
   const [isFetchingSlug, setIsFetchingSlug] = useState<boolean>(false);
   const [fetchCompletedSlug, setFetchCompletedSlug] = useState<string>('');
 
-  const cleanSlug = normalizeSlugLookup(slug);
+  const cleanSlug = seoService.normalizeSlugLookup(slug);
 
   const matchedInStore = useMemo(
-    () => matchUtilityPageBySlug(utilityPages, cleanSlug),
+    () => seoService.matchUtilityPageBySlug(utilityPages, cleanSlug),
     [utilityPages, cleanSlug]
   );
 
@@ -471,7 +467,7 @@ export const CustomDynamicPageView: React.FC = () => {
     return <CustomPageRenderer page={matchedInStore} />;
   }
 
-  if (fetchedPage && matchUtilityPageBySlug([fetchedPage], cleanSlug)) {
+  if (fetchedPage && seoService.matchUtilityPageBySlug([fetchedPage], cleanSlug)) {
     return <CustomPageRenderer page={fetchedPage} />;
   }
 

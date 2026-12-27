@@ -3,8 +3,8 @@ import { apiClient } from '../../../api/client';
 import { Product, ProductHeroBlockConfig } from '../../../types';
 import { getClientErrorMessage } from '../../../utils/errorHandler';
 import { buildProductUrl } from '../../../utils/urlHelper';
-import { AdminProductDetailBuilder } from '../../AdminProductDetailBuilder';
-import { buildInitialDetailBlocksFromProduct } from '../../DynamicProductDetailBlocks';
+import { AdminProductDetailBuilder } from '../AdminProductDetailBuilder';
+import { buildInitialDetailBlocksFromProduct } from '../../blocks/dynamic/DynamicProductDetailBlocks';
 
 interface AdminProductDetailTabProps {
   products: Product[];

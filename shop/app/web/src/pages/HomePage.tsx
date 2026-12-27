@@ -1,5 +1,5 @@
 import React from 'react';
-import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
+import { UniversalBlockRenderer } from '../components/blocks/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { HomepageBlockItem } from '../types';
 

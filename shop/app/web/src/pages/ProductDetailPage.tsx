@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { buildProductUrl } from '../utils/urlHelper';
 import { apiClient } from '../api/client';
-import { buildInitialDetailBlocksFromProduct } from '../components/DynamicProductDetailBlocks';
-import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
+import { buildInitialDetailBlocksFromProduct } from '../components/blocks/dynamic/DynamicProductDetailBlocks';
+import { UniversalBlockRenderer } from '../components/blocks/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { Product, UiFormatCode } from '../types';
-import { trackViewItem } from '../utils/analytics';
-import { applyDocumentTitle, formatDocumentTitle, resolveBrandName } from '../utils/pageTitle';
-import { syncSeoMetaTags } from '../utils/seoMeta';
+import { analytics } from '../integrations/analytics';
+import { seoService } from '../seo/seoService';
 import { NotFoundPage } from './UtilityPages';
 
 const FRONTEND_SLUG_ALIAS_MAP: Record<string, string> = {
@@ -126,10 +125,10 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!product?.title) return;
-    const brand = resolveBrandName(siteConfigs);
-    applyDocumentTitle(brand, product.title);
-    syncSeoMetaTags({
-      title: formatDocumentTitle(brand, product.title) || document.title,
+    const brand = seoService.resolveBrandName(siteConfigs);
+    seoService.applyDocumentTitle(brand, product.title);
+    seoService.syncSeoMetaTags({
+      title: seoService.formatDocumentTitle(brand, product.title) || document.title,
       description: product.short_desc?.trim() || product.title,
       ogType: 'product',
       ogImage: product.thumbnail_url || siteConfigs?.footer_brand?.logo_url,
@@ -143,7 +142,7 @@ export const ProductDetailPage: React.FC = () => {
         product.formats?.find((f) => f.format_code === selectedFormat) ||
         product.formats?.[0];
       const price = typeof activeFormatObj?.price === 'number' ? activeFormatObj.price : 0;
-      trackViewItem(product, selectedFormat || activeFormatObj?.format_code, price);
+      analytics.trackViewItem(product, selectedFormat || activeFormatObj?.format_code, price);
     }
   }, [product?.id]);
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../../api/client';
 import { useStore } from '../../context/StoreContext';
-import { NumericInput } from '../NumericInput';
+import { NumericInput } from '../common/NumericInput';
 import {
   AddSlotDurationPricingMode,
   AddSlotTierBasis,

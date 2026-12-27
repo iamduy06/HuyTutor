@@ -1,23 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import { isExternalUrl, normalizeTargetUrl } from '../components/SmartLink';
+import { isExternalUrl, normalizeTargetUrl } from '../components/layout/SmartLink';
 import { useStore } from '../context/StoreContext';
 import { BlogPostDetail, BlogPostSummary, formatVnd } from '../types';
-import {
-  BlogTocItem,
-  extractHeadingsFromHtml,
-  sanitizeBlogHtmlClient,
-} from '../utils/blogSanitizer';
+import { blogSanitizer, type BlogTocItem } from '../components/blog/blogSanitizer';
 import { getClientErrorMessage } from '../utils/errorHandler';
-import {
-  applyDocumentTitle,
-  formatDocumentTitle,
-  resolveBlogBaseTitle,
-  resolveBrandName,
-} from '../utils/pageTitle';
-import { ensureEditorialFontsLoaded } from '../utils/editorialFonts';
-import { syncSeoMetaTags } from '../utils/seoMeta';
+import { seoService } from '../seo/seoService';
+import { ensureEditorialFontsLoaded } from '../components/blog/editorialFonts';
 import { buildProductUrl } from '../utils/urlHelper';
 
 function formatBlogDate(dateStr?: string | null): string {
@@ -140,13 +130,13 @@ export const BlogDetailPage: React.FC = () => {
 
   // Dynamic document.title & meta description
   useEffect(() => {
-    const brand = resolveBrandName(siteConfigs);
+    const brand = seoService.resolveBrandName(siteConfigs);
     if (isNotFound) {
-      applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
+      seoService.applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
       const notFoundDesc = 'Bài viết không tồn tại hoặc hiện đang tạm ẩn trên hệ thống Huy Tutor.';
       updateMetaDescription(notFoundDesc);
-      syncSeoMetaTags({
-        title: formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
+      seoService.syncSeoMetaTags({
+        title: seoService.formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
         description: notFoundDesc,
         ogType: 'website',
         ogImage: siteConfigs?.footer_brand?.logo_url,
@@ -156,20 +146,20 @@ export const BlogDetailPage: React.FC = () => {
     }
     if (!post) return;
 
-    const blogLabel = resolveBlogBaseTitle(menus, siteConfigs);
+    const blogLabel = seoService.resolveBlogBaseTitle(menus, siteConfigs);
     const postTitle = (post.title || '').trim();
     const pageName =
       blogLabel && postTitle
         ? `${blogLabel} - ${postTitle}`
         : postTitle || blogLabel;
-    applyDocumentTitle(brand, pageName);
+    seoService.applyDocumentTitle(brand, pageName);
 
     const effectiveDesc = (post.meta_description || post.excerpt || post.title || '').trim();
     if (effectiveDesc) {
       updateMetaDescription(effectiveDesc);
     }
-    syncSeoMetaTags({
-      title: formatDocumentTitle(brand, pageName) || document.title,
+    seoService.syncSeoMetaTags({
+      title: seoService.formatDocumentTitle(brand, pageName) || document.title,
       description: effectiveDesc,
       ogType: 'article',
       ogImage: post.cover_image || siteConfigs?.footer_brand?.logo_url,
@@ -185,8 +175,8 @@ export const BlogDetailPage: React.FC = () => {
     if (!post?.content_html) {
       return { htmlWithIds: '', toc: [] };
     }
-    const cleanHtml = sanitizeBlogHtmlClient(post.content_html);
-    return extractHeadingsFromHtml(cleanHtml);
+    const cleanHtml = blogSanitizer.sanitizeBlogHtmlClient(post.content_html);
+    return blogSanitizer.extractHeadingsFromHtml(cleanHtml);
   }, [post?.content_html]);
 
   // Hydrate [data-blog-product-cta] cards with live StoreContext.products & SPA navigation

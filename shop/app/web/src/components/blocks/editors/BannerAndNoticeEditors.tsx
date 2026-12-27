@@ -6,8 +6,8 @@ import {
   FlashcardContactNoticeBlockConfig,
   HomepageNoticeTextConfig,
 } from '../../../types';
-import { R2ImageUploader } from '../../R2ImageUploader';
-import { RichTextBlockInput } from '../../RichTextBlockInput';
+import { R2ImageUploader } from '../../media/R2ImageUploader';
+import { RichTextBlockInput } from '../RichTextBlockInput';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 export const BannerAndNoticeEditors: React.FC<UniversalBlockEditorProps> = ({

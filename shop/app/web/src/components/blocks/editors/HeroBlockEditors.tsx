@@ -9,8 +9,8 @@ import {
   ProductHeroBlockConfig,
   ProductSpec,
 } from '../../../types';
-import { R2ImageUploader } from '../../R2ImageUploader';
-import { FormatModeSwitcher, RichTextBlockInput } from '../../RichTextBlockInput';
+import { R2ImageUploader } from '../../media/R2ImageUploader';
+import { FormatModeSwitcher, RichTextBlockInput } from '../RichTextBlockInput';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 export const HeroBlockEditors: React.FC<UniversalBlockEditorProps> = ({

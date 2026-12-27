@@ -6,8 +6,8 @@ import {
   FlashcardIndividualPackageItem,
   FlashcardPricingBlockConfig,
 } from '../../../types';
-import { NumericInput } from '../../NumericInput';
-import { FormatModeSwitcher, RichTextBlockInput } from '../../RichTextBlockInput';
+import { NumericInput } from '../../common/NumericInput';
+import { FormatModeSwitcher, RichTextBlockInput } from '../RichTextBlockInput';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 export const FlashcardBlockEditors: React.FC<UniversalBlockEditorProps> = ({

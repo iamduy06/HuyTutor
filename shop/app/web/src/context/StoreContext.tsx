@@ -12,7 +12,7 @@ import {
   SiteConfigs,
   UiFormatCode,
 } from '../types';
-import { ComboCartEvaluation } from '../utils/comboPricingEngine';
+import { ComboCartEvaluation } from '../domain/pricing/comboPricingEngine';
 import { getClientErrorMessage } from '../utils/errorHandler';
 import { useCatalogState } from './useCatalogState';
 import { useCartOperations } from './useCartOperations';

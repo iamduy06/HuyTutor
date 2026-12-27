@@ -16,12 +16,12 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { apiClient } from '../../api/client';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
-import { parseYoutubeVideoUrl } from '../../utils/blogSanitizer';
+import { blogSanitizer } from './blogSanitizer';
 import { getClientErrorMessage } from '../../utils/errorHandler';
-import { ensureEditorialFontsLoaded } from '../../utils/editorialFonts';
+import { ensureEditorialFontsLoaded } from './editorialFonts';
 import { assertNotVideoFileClient } from '../../utils/mediaValidation';
 import { buildProductUrl } from '../../utils/urlHelper';
-import { R2MediaPickerModal } from '../R2MediaPickerModal';
+import { R2MediaPickerModal } from '../media/R2MediaPickerModal';
 import {
   BLOG_FONT_FAMILY_OPTIONS,
   BLOG_FONT_SIZE_OPTIONS,
@@ -450,7 +450,7 @@ export const BlogRichEditor: React.FC<BlogRichEditorProps> = ({
 
   const handleConfirmYoutube = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseYoutubeVideoUrl(youtubeInput);
+    const parsed = blogSanitizer.parseYoutubeVideoUrl(youtubeInput);
     if (!parsed) {
       setYoutubeError(
         'Liên kết YouTube không hợp lệ. Hỗ trợ dạng youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/..., youtube.com/embed/...'

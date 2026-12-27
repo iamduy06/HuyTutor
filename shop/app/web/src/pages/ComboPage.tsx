@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
-import { buildInitialComboBlocks } from '../components/DynamicComboBlocks';
-import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
+import { buildInitialComboBlocks } from '../components/blocks/dynamic/DynamicComboBlocks';
+import { UniversalBlockRenderer } from '../components/blocks/UniversalBlockRenderer';
 import { useStore } from '../context/StoreContext';
 import { ComboPackageItem, ComboPackagesBlockConfig, Product, UiFormatCode } from '../types';
 

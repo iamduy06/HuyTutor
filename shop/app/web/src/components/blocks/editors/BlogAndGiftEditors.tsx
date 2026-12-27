@@ -8,11 +8,11 @@ import {
   GiftDonateCtaConfig,
   GiftFormEmbedConfig,
 } from '../../../types';
-import { CustomHtmlBlockEditor } from '../../CustomHtmlBlockEditor';
-import { NumericInput } from '../../NumericInput';
-import { R2MultiImageUploader } from '../../R2MultiImageUploader';
-import { ReorderableProductSelector } from '../../ReorderableProductSelector';
-import { RichTextBlockInput } from '../../RichTextBlockInput';
+import { CustomHtmlBlockEditor } from '../CustomHtmlBlockEditor';
+import { NumericInput } from '../../common/NumericInput';
+import { R2MultiImageUploader } from '../../media/R2MultiImageUploader';
+import { ReorderableProductSelector } from '../../product/ReorderableProductSelector';
+import { RichTextBlockInput } from '../RichTextBlockInput';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 // =========================================================================

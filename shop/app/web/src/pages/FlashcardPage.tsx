@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import { buildInitialFlashcardBlocks } from '../components/DynamicFlashcardBlocks';
-import { UniversalBlockRenderer } from '../components/UniversalBlockRenderer';
+import { buildInitialFlashcardBlocks } from '../components/blocks/dynamic/DynamicFlashcardBlocks';
+import { UniversalBlockRenderer } from '../components/blocks/UniversalBlockRenderer';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { getClientErrorMessage } from '../utils/errorHandler';

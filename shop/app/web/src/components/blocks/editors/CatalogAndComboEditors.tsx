@@ -13,11 +13,11 @@ import {
   RelatedProductsBlockConfig,
   UniversalPageContext,
 } from '../../../types';
-import { buildProductImageAlt } from '../../../utils/seoImageAlt';
+import { seoService } from '../../../seo/seoService';
 import { buildProductUrl } from '../../../utils/urlHelper';
-import { NumericInput } from '../../NumericInput';
-import { R2ImageUploader } from '../../R2ImageUploader';
-import { ReorderableProductSelector } from '../../ReorderableProductSelector';
+import { NumericInput } from '../../common/NumericInput';
+import { R2ImageUploader } from '../../media/R2ImageUploader';
+import { ReorderableProductSelector } from '../../product/ReorderableProductSelector';
 import { UniversalBlockEditorProps } from './editorTypes';
 
 // =========================================================================
@@ -888,7 +888,7 @@ const SectionGroupsBlockEditor: React.FC<{
                               type="text"
                               value={it.image_alt || ''}
                               onChange={(e) => updateBook(sIdx, iIdx, { image_alt: e.target.value })}
-                              placeholder={buildProductImageAlt({
+                              placeholder={seoService.buildProductImageAlt({
                                 title: it.display_title || matchedProd?.title,
                                 tagText: it.tag_text || matchedProd?.cover_tag,
                                 categoryName: matchedProd?.category_name,
@@ -1044,7 +1044,7 @@ const CategorySectionBlockEditor: React.FC<{
                 const prodId = it.product_id || it.id?.replace(/^card_/, '') || it.id;
                 const matchedProd = allProducts.find((p) => p.id === prodId || p.slug === prodId);
                 const itemTitle = (it.display_title || it.title || matchedProd?.title || 'Tài liệu').trim();
-                const autoAlt = buildProductImageAlt({
+                const autoAlt = seoService.buildProductImageAlt({
                   title: itemTitle,
                   tagText: it.tag_text || matchedProd?.cover_tag,
                   categoryName: matchedProd?.category_name,
