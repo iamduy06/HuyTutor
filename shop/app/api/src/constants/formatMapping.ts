@@ -23,6 +23,8 @@ export const CUSTOMER_GROUPS = [
   'Other'
 ] as const;
 
+export const GOOGLE_FORM_RESEND_FLAG_VALUE = 'Gửi lại tài liệu (Không tính doanh thu)' as const;
+
 export const FORM_ENTRIES = {
   customerName:       'entry.528749633',  // 1. Tên khách hàng (Bắt buộc)
   paymentDate:        'entry.598112260',  // 2. Ngày mua hàng YYYY-MM-DD (Tự động)
@@ -38,6 +40,7 @@ export const FORM_ENTRIES = {
   discountPointsUsed: 'entry.242891304',  // 12. Điểm KM đã sử dụng (Mặc định để trống "")
   otherUnit:          'entry.317416358',  // 13. Đơn vị khác (Mặc định để trống "")
   sellerName:         'entry.118891792',  // 14. Người bán (Mặc định: 'Website')
+  resendFlag:         'entry.411329643',  // 16. Gửi lại tài liệu (Không tính doanh thu - chỉ gửi khi admin bấm Gửi lại)
 } as const;
 
 export function isValidUiFormat(val: string): val is UiFormatCode {

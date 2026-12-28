@@ -1,4 +1,9 @@
-import { mapFormatToGoogleFormNote, UiFormatCode } from '../constants/formatMapping';
+import {
+  FORM_ENTRIES,
+  GOOGLE_FORM_RESEND_FLAG_VALUE,
+  mapFormatToGoogleFormNote,
+  UiFormatCode,
+} from '../constants/formatMapping';
 import { dbService, SeedOrder } from './dbService';
 
 export interface GoogleFormSyncResult {
@@ -101,7 +106,11 @@ export async function fetchDynamicFormOptions(
  *   3. item.product_title
  * Nhóm khách hàng được giữ nguyên theo danh mục chuẩn của hệ thống.
  */
-export async function submitOrderToGoogleForm(order: SeedOrder): Promise<GoogleFormSyncResult> {
+export async function submitOrderToGoogleForm(
+  order: SeedOrder,
+  options?: { isResend?: boolean }
+): Promise<GoogleFormSyncResult> {
+  const isResend = Boolean(options?.isResend);
   const formUrl = process.env.GOOGLE_FORM_ACTION_URL;
   if (!formUrl) {
     throw new Error('Missing required environment variable: GOOGLE_FORM_ACTION_URL');
@@ -188,8 +197,8 @@ export async function submitOrderToGoogleForm(order: SeedOrder): Promise<GoogleF
     // 5. MST/CCCD (chỉ khi xuất HĐ)
     'entry.575498379': order.need_invoice ? order.invoice_tax_or_cccd || '' : '',
 
-    // 7. Số tiền thực thu (100% số tiền khách chuyển khoản)
-    'entry.801296064': String(finalAmount),
+    // 7. Số tiền thực thu (100% số tiền khách chuyển khoản; gửi lại tài liệu đặt = 0 để không cộng đúp doanh thu)
+    'entry.801296064': isResend ? '0' : String(finalAmount),
 
     // 9. Gmail đã xác thực 2 lớp
     'entry.1610762805': order.customer_email || '',
@@ -213,6 +222,11 @@ export async function submitOrderToGoogleForm(order: SeedOrder): Promise<GoogleF
     fvv: '1',
     pageHistory: '0',
   };
+
+  // 16. Gửi lại tài liệu (Không tính doanh thu - chỉ gắn cờ khi gửi lại)
+  if (isResend) {
+    payloadRecord[FORM_ENTRIES.resendFlag] = GOOGLE_FORM_RESEND_FLAG_VALUE;
+  }
 
   // 6. Tên sản phẩm (entry.2088729906):
   // - Nếu đơn có 1 sản phẩm: Kiểm tra nếu trùng tùy chọn có sẵn thì chọn; nếu không khớp thì điền vào Mục khác (__other_option__)

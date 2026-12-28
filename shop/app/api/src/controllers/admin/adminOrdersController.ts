@@ -21,7 +21,11 @@ export const adminOrdersController = {
         return;
       }
 
-      const syncResult = await submitOrderToGoogleForm(order);
+      const isResend =
+        typeof req.body?.isResend === 'boolean'
+          ? req.body.isResend
+          : Boolean(order.google_form_submitted);
+      const syncResult = await submitOrderToGoogleForm(order, { isResend });
       res.json({
         ok: true,
         syncResult,
