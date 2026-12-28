@@ -139,7 +139,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-gray-800">
                 <input
                   type="radio"
-                  name="accordion_default_state"
+                  name={`accordion_default_state_${block.id}`}
                   checked={isDefaultOpen}
                   onChange={() => updateAccordion({ default_open: true })}
                   className="accent-[#e60049] cursor-pointer"
@@ -150,7 +150,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-gray-800">
                 <input
                   type="radio"
-                  name="accordion_default_state"
+                  name={`accordion_default_state_${block.id}`}
                   checked={!isDefaultOpen}
                   onChange={() => updateAccordion({ default_open: false })}
                   className="accent-[#e60049] cursor-pointer"
@@ -278,7 +278,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                 <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-gray-800">
                   <input
                     type="radio"
-                    name="sample_master_default_state"
+                    name={`sample_master_default_state_${block.id}`}
                     checked={isMasterDefaultOpen}
                     onChange={() => onUpdateConfig({ default_open: true })}
                     className="accent-[#e60049] cursor-pointer"
@@ -289,7 +289,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                 <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-gray-800">
                   <input
                     type="radio"
-                    name="sample_master_default_state"
+                    name={`sample_master_default_state_${block.id}`}
                     checked={!isMasterDefaultOpen}
                     onChange={() => onUpdateConfig({ default_open: false })}
                     className="accent-[#e60049] cursor-pointer"
@@ -418,7 +418,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                 <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-gray-800">
                   <input
                     type="radio"
-                    name={`group_default_state_${groupIdx}`}
+                    name={`group_default_state_${block.id}_${groupIdx}`}
                     checked={group.default_open !== false}
                     onChange={() => handleUpdateGroup(groupIdx, { default_open: true })}
                     className="accent-[#e60049] cursor-pointer"
@@ -429,7 +429,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                 <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-gray-800">
                   <input
                     type="radio"
-                    name={`group_default_state_${groupIdx}`}
+                    name={`group_default_state_${block.id}_${groupIdx}`}
                     checked={group.default_open === false}
                     onChange={() => handleUpdateGroup(groupIdx, { default_open: false })}
                     className="accent-[#e60049] cursor-pointer"
@@ -462,7 +462,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                 <div className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    id={`wm_toggle_${groupIdx}`}
+                    id={`wm_toggle_${block.id}_${groupIdx}`}
                     checked={group.watermark_enabled !== false}
                     onChange={(e) =>
                       handleUpdateGroup(groupIdx, { watermark_enabled: e.target.checked })

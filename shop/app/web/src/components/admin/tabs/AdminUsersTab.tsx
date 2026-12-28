@@ -189,7 +189,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
               QUẢN TRỊ TÀI KHOẢN
             </span>
             <h2 className="text-sm font-black text-gray-900 uppercase">
-              Quản Lý Thành Viên, Phân Quyền &amp; Phiên Đăng Nhập
+              [QUẢN LÝ THÀNH VIÊN] - PHÂN QUYỀN &amp; PHIÊN ĐĂNG NHẬP
             </h2>
           </div>
           <p className="text-xs text-gray-500 mt-1">

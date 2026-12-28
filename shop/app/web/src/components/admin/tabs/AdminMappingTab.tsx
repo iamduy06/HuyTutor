@@ -10,7 +10,7 @@ export const AdminMappingTab: React.FC = () => {
               ĐỐI SOÁT GOOGLE FORM
             </span>
             <h2 className="text-sm font-black text-gray-900 uppercase">
-              Bảng Đối Soát 14 Entry IDs Google Form
+              [ĐỐI SOÁT GOOGLE FORM] - BẢNG 14 ENTRY IDS ĐƠN HÀNG
             </h2>
           </div>
           <p className="text-xs text-gray-500 mt-1">

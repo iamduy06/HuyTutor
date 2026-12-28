@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { buildProductUrl } from '../../utils/urlHelper';
@@ -8,6 +8,17 @@ import '../../integrations/webMcp';
 export const SearchModal: React.FC = () => {
   const { isSearchOpen, setIsSearchOpen, products } = useStore();
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSearchOpen, setIsSearchOpen]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

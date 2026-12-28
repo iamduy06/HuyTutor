@@ -730,7 +730,7 @@ export async function resolveRouteSeoData(
   waitUntil?: (promise: Promise<unknown>) => void
 ): Promise<RouteSeoData> {
   const normalizedPath = normalizeCanonicalPath(pathname);
-  const canonicalUrl = `${origin}${normalizedPath}`;
+  let canonicalUrl = `${origin}${normalizedPath}`;
 
   const init = await getCachedJson<EdgeCatalogInitResponse>(
     env,

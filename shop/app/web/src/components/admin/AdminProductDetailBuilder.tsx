@@ -17,6 +17,7 @@ import {
 } from '../../types';
 import { normalizeTargetUrl } from '../layout/SmartLink';
 import { buildProductUrl } from '../../utils/urlHelper';
+import { getClientErrorMessage } from '../../utils/errorHandler';
 import {
   BottomCtaBlock,
   buildInitialDetailBlocksFromProduct,
@@ -442,7 +443,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
       onSuccess(res.url);
       showToast('Đã tải file lên Cloudflare R2 thành công!');
     } catch (err: any) {
-      showToast(err?.message || 'Lỗi tải file lên R2.');
+      showToast(getClientErrorMessage(err, true) || 'Lỗi tải file lên R2.');
     } finally {
       setUploadingKey(null);
     }
@@ -480,7 +481,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
       });
       showToast(`Đã tải lên ${uploadedUrls.length} trang ảnh mẫu lên Cloudflare R2!`);
     } catch (err: any) {
-      showToast(err?.message || 'Lỗi tải các trang ảnh mẫu lên R2.');
+      showToast(getClientErrorMessage(err, true) || 'Lỗi tải các trang ảnh mẫu lên R2.');
     } finally {
       setUploadingKey(null);
     }
@@ -508,7 +509,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
         >
           <div className="flex-1 min-w-0">
             <h2 className="text-sm sm:text-base font-extrabold text-[#e60049] uppercase flex items-center gap-2 flex-wrap">
-              <span>Quản lý Khối Động Trang Chi Tiết ({buildProductUrl(product.category_slug, product.slug)})</span>
+              <span>[KHỐI ĐỘNG TRANG CHI TIẾT] - QUẢN LÝ NỘI DUNG ({buildProductUrl(product.category_slug, product.slug)})</span>
               <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded">
                 {blocks.length} KHỐI
               </span>

@@ -1189,7 +1189,7 @@ export const CatalogAndComboEditors: React.FC<UniversalBlockEditorProps> = ({
                     value={pkg.title}
                     onChange={(e) => {
                       const updated = [...pkgCfg.packages];
-                      updated[idx].title = e.target.value;
+                      updated[idx] = { ...updated[idx], title: e.target.value };
                       onUpdateConfig({ packages: updated });
                     }}
                     placeholder="Tên gói"
@@ -1200,7 +1200,7 @@ export const CatalogAndComboEditors: React.FC<UniversalBlockEditorProps> = ({
                     value={pkg.discount_badge}
                     onChange={(e) => {
                       const updated = [...pkgCfg.packages];
-                      updated[idx].discount_badge = e.target.value;
+                      updated[idx] = { ...updated[idx], discount_badge: e.target.value };
                       onUpdateConfig({ packages: updated });
                     }}
                     placeholder="Badge (GIẢM 25%)"
@@ -1211,7 +1211,7 @@ export const CatalogAndComboEditors: React.FC<UniversalBlockEditorProps> = ({
                     value={pkg.format_badge}
                     onChange={(e) => {
                       const updated = [...pkgCfg.packages];
-                      updated[idx].format_badge = e.target.value;
+                      updated[idx] = { ...updated[idx], format_badge: e.target.value };
                       onUpdateConfig({ packages: updated });
                     }}
                     placeholder="Định dạng (Word / PDF)"

@@ -91,6 +91,7 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
   const [isFormatsExpanded, setIsFormatsExpanded] = useState(false);
   const [isDecksExpanded, setIsDecksExpanded] = useState(false);
   const [isProductCatalogExpanded, setIsProductCatalogExpanded] = useState(false);
+  const [isAdvancedFieldsExpanded, setIsAdvancedFieldsExpanded] = useState(false);
   const productFormRef = useRef<HTMLFormElement | null>(null);
 
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
@@ -841,11 +842,34 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
         />
 
         {/* 5. Các trường dữ liệu cơ sở mở rộng (Thu gọn mặc định, tự động đồng bộ từ 6 Phần trên) */}
-        <details className="border border-gray-200 rounded-md bg-gray-50/40 p-3">
-          <summary className="text-xs font-extrabold text-gray-600 cursor-pointer select-none">
-            Cấu hình nâng cao / Trường dữ liệu cơ sở (Tự động đồng bộ từ Trình thiết kế 6 Phần)
-          </summary>
-          <div className="pt-3 space-y-4">
+        <div className="border border-gray-200 rounded-sm bg-gray-50/40 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setIsAdvancedFieldsExpanded((prev) => !prev)}
+            className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-gray-100/70 transition cursor-pointer"
+            aria-expanded={isAdvancedFieldsExpanded}
+          >
+            <span className="text-xs font-extrabold text-gray-700 uppercase">
+              [CẤU HÌNH NÂNG CAO] - TRƯỜNG DỮ LIỆU CƠ SỞ ĐỒNG BỘ TỪ TRÌNH THIẾT KẾ 6 PHẦN
+            </span>
+            <svg
+              className={`w-4 h-4 text-gray-500 transition-transform duration-200 shrink-0 ${
+                isAdvancedFieldsExpanded ? 'rotate-180' : ''
+              }`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M19 9l-7 7-7-7"
+              />
+            </svg>
+          </button>
+          {isAdvancedFieldsExpanded && (
+          <div className="p-3 pt-1 space-y-4 border-t border-gray-200">
             {/* 4b. Cấu hình Chế độ Đọc thử (PDF hoặc Ảnh dọc) & Watermark */}
             <div className="border border-gray-200 rounded-md p-4 space-y-3 bg-gray-50/60">
               <div className="text-xs font-extrabold text-[#e60049] uppercase">
@@ -1064,7 +1088,8 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
               ))}
             </div>
           </div>
-        </details>
+          )}
+        </div>
 
         <button
           type="submit"

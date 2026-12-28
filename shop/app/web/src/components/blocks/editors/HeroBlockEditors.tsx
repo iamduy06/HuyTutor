@@ -517,12 +517,12 @@ export const HeroBlockEditors: React.FC<UniversalBlockEditorProps> = ({
         <div className="flex items-center gap-2">
           <input
             type="checkbox"
-            id="chk_pink_glow"
+            id={`chk_pink_glow_${block.id}`}
             checked={catHeroCfg.show_pink_glow ?? true}
             onChange={(e) => onUpdateConfig({ show_pink_glow: e.target.checked })}
             className="rounded text-[#e60049] focus:ring-[#e60049]"
           />
-          <label htmlFor="chk_pink_glow" className="font-bold text-gray-700">
+          <label htmlFor={`chk_pink_glow_${block.id}`} className="font-bold text-gray-700">
             Hiệu ứng ánh hồng phớt nền dịu nhẹ (Pink Glow Background)
           </label>
         </div>

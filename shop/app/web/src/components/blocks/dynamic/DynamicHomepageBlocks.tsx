@@ -86,7 +86,7 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
             width={1360}
             height={420}
             loading="eager"
-            fetchPriority="high"
+            {...({ fetchpriority: 'high' } as React.ImgHTMLAttributes<HTMLImageElement>)}
             className="w-full h-auto object-contain block"
           />
         </div>
@@ -145,7 +145,7 @@ export const HeroBlock: React.FC<{ config?: HomepageHeroConfig | null }> = ({ co
                 width={480}
                 height={340}
                 loading="eager"
-                fetchPriority="high"
+                {...({ fetchpriority: 'high' } as React.ImgHTMLAttributes<HTMLImageElement>)}
                 className="max-h-[280px] sm:max-h-[340px] w-auto max-w-full object-contain mx-auto block"
               />
             </div>
