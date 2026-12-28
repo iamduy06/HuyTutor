@@ -29,7 +29,7 @@ export const CheckoutAuthPromptModal: React.FC<CheckoutAuthPromptModalProps> = (
   onClose: propOnClose,
   items: propItems,
 }) => {
-  const { userLibrary } = useAuth();
+  const { userLibrary, openAuthModal } = useAuth();
   const store = useStore();
 
   const isOpen = propIsOpen !== undefined ? propIsOpen : store.isAuthPromptOpen;
@@ -86,8 +86,13 @@ export const CheckoutAuthPromptModal: React.FC<CheckoutAuthPromptModalProps> = (
   const handleLoginRedirect = () => {
     if (typeof window === 'undefined') return;
     const ssoBase = getSsoUrl();
-    const returnUrl = encodeURIComponent(window.location.href);
-    window.location.href = `${ssoBase}/login?app=shop&redirect=${returnUrl}`;
+    if (ssoBase) {
+      const returnUrl = encodeURIComponent(window.location.href);
+      window.location.href = `${ssoBase}/login?app=shop&redirect=${returnUrl}`;
+      return;
+    }
+    onClose();
+    openAuthModal('login');
   };
 
   return (

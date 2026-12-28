@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { apiClient, SESSION_STORAGE_KEY } from '../api/client';
 import { UserProfile, UserLibraryItem, UiFormatCode } from '../types';
 
@@ -27,8 +27,49 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   setUserState: (user: UserProfile | null) => void;
   userLibrary: UserLibraryItem[];
+  isLibraryLoaded: boolean;
   refreshLibrary: () => Promise<void>;
   isItemInLibrary: (slugOrId: string, formatCode: UiFormatCode) => boolean;
+}
+
+function isSameUserProfile(a: UserProfile | null, b: UserProfile | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.email === b.email &&
+    a.fullName === b.fullName &&
+    a.phone === b.phone &&
+    a.role === b.role &&
+    a.customerGroup === b.customerGroup &&
+    a.schoolOrOrg === b.schoolOrOrg &&
+    a.defaultTaxCccd === b.defaultTaxCccd &&
+    a.defaultInvoiceAddress === b.defaultInvoiceAddress &&
+    a.isActive === b.isActive &&
+    a.lastLoginAt === b.lastLoginAt &&
+    a.createdAt === b.createdAt
+  );
+}
+
+function deriveCookieDomainsFromHost(hostname: string): string[] {
+  const cleanHost = (hostname || '').trim().toLowerCase();
+  const candidates = new Set<string>(['']);
+  if (!cleanHost) return Array.from(candidates);
+  candidates.add(cleanHost);
+  const isIpOrLocal =
+    cleanHost === 'localhost' ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(cleanHost) ||
+    cleanHost.includes(':');
+  if (!isIpOrLocal) {
+    candidates.add(`.${cleanHost}`);
+    const parts = cleanHost.split('.').filter(Boolean);
+    for (let i = 1; i <= parts.length - 2; i++) {
+      const parent = parts.slice(i).join('.');
+      candidates.add(parent);
+      candidates.add(`.${parent}`);
+    }
+  }
+  return Array.from(candidates);
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -50,6 +91,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('login');
   const [userLibrary, setUserLibrary] = useState<UserLibraryItem[]>([]);
+  const [isLibraryLoaded, setIsLibraryLoaded] = useState<boolean>(false);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const lastRefreshCompletedRef = useRef<number>(0);
 
   const refreshLibrary = async () => {
     try {
@@ -59,6 +103,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch {
       setUserLibrary([]);
+    } finally {
+      setIsLibraryLoaded(true);
     }
   };
 
@@ -73,101 +119,119 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
+      setIsLibraryLoaded(false);
       refreshLibrary();
     } else {
       setUserLibrary([]);
+      setIsLibraryLoaded(true);
     }
-  }, [user]);
+  }, [user?.id]);
 
   const refreshUser = async () => {
-    // 0. Extract sso_token or token from URL if redirected from SSO login
-    if (typeof window !== 'undefined') {
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlToken = urlParams.get('sso_token') || urlParams.get('token');
-        if (urlToken) {
-          localStorage.setItem(SESSION_STORAGE_KEY, urlToken);
-          setSessionToken(urlToken);
-          urlParams.delete('sso_token');
-          urlParams.delete('token');
-          const newSearch = urlParams.toString();
-          const newUrl = window.location.pathname + (newSearch ? `?${newSearch}` : '') + window.location.hash;
-          window.history.replaceState({}, '', newUrl);
-        }
-      } catch {
-        // ignore url parsing issues
-      }
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
     }
 
-    // 1. First check if logged in via SSO Master Cookie
-    const ssoBase = getSsoUrl();
-    if (typeof window !== 'undefined' && ssoBase) {
-      try {
-        const ssoRes = await fetch(`${ssoBase}/api/auth/me`, {
-          credentials: 'include',
-        });
-        if (ssoRes.ok) {
-          const ssoData = await ssoRes.json();
-          if (ssoData.success && ssoData.user) {
-            if (ssoData.token) {
-              localStorage.setItem(SESSION_STORAGE_KEY, ssoData.token);
-              setSessionToken(ssoData.token);
+    const run = (async () => {
+      // 0. Extract sso_token or token from URL if redirected from SSO login
+      if (typeof window !== 'undefined') {
+        try {
+          const urlParams = new URLSearchParams(window.location.search);
+          const urlToken = urlParams.get('sso_token') || urlParams.get('token');
+          if (urlToken) {
+            localStorage.setItem(SESSION_STORAGE_KEY, urlToken);
+            setSessionToken(urlToken);
+            urlParams.delete('sso_token');
+            urlParams.delete('token');
+            const newSearch = urlParams.toString();
+            const newUrl = window.location.pathname + (newSearch ? `?${newSearch}` : '') + window.location.hash;
+            window.history.replaceState({}, '', newUrl);
+          }
+        } catch {
+          // ignore url parsing issues
+        }
+      }
+
+      // 1. First check if logged in via SSO Master Cookie
+      const ssoBase = getSsoUrl();
+      if (typeof window !== 'undefined' && ssoBase) {
+        try {
+          const ssoRes = await fetch(`${ssoBase}/api/auth/me`, {
+            credentials: 'include',
+          });
+          if (ssoRes.ok) {
+            const ssoData = await ssoRes.json();
+            if (ssoData.success && ssoData.user) {
+              if (ssoData.token) {
+                localStorage.setItem(SESSION_STORAGE_KEY, ssoData.token);
+                setSessionToken(ssoData.token);
+              }
+              const nextUser: UserProfile = {
+                id: ssoData.user.id,
+                email: ssoData.user.email,
+                fullName: ssoData.user.full_name ? ssoData.user.full_name : '',
+                phone: ssoData.user.phone ? ssoData.user.phone : '',
+                role: String(ssoData.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
+                customerGroup: ssoData.user.customer_group ? ssoData.user.customer_group : 'Học sinh',
+                schoolOrOrg: ssoData.user.school_or_org ? ssoData.user.school_or_org : '',
+                defaultTaxCccd: ssoData.user.default_tax_cccd ? ssoData.user.default_tax_cccd : '',
+                defaultInvoiceAddress: ssoData.user.default_invoice_address ? ssoData.user.default_invoice_address : '',
+                isActive: ssoData.user.is_active,
+                lastLoginAt: ssoData.user.last_login_at,
+                createdAt: ssoData.user.created_at,
+              };
+              setUser((prev) => (isSameUserProfile(prev, nextUser) ? prev : nextUser));
+              setIsLoading(false);
+              return;
             }
-            setUser({
-              id: ssoData.user.id,
-              email: ssoData.user.email,
-              fullName: ssoData.user.full_name ? ssoData.user.full_name : '',
-              phone: ssoData.user.phone ? ssoData.user.phone : '',
-              role: String(ssoData.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
-              customerGroup: ssoData.user.customer_group ? ssoData.user.customer_group : 'Học sinh',
-              schoolOrOrg: ssoData.user.school_or_org ? ssoData.user.school_or_org : '',
-              defaultTaxCccd: ssoData.user.default_tax_cccd ? ssoData.user.default_tax_cccd : '',
-              defaultInvoiceAddress: ssoData.user.default_invoice_address ? ssoData.user.default_invoice_address : '',
-              isActive: ssoData.user.is_active,
-              lastLoginAt: ssoData.user.last_login_at,
-              createdAt: ssoData.user.created_at,
-            });
+          } else if (ssoRes.status === 401 || ssoRes.status === 403) {
+            // Phiên SSO đã bị thu hồi hoặc đã đăng xuất từ Flashcard/SSO portal
+            if (typeof window !== 'undefined') {
+              localStorage.removeItem(SESSION_STORAGE_KEY);
+            }
+            setUser(null);
+            setSessionToken(null);
             setIsLoading(false);
             return;
           }
-        } else if (ssoRes.status === 401 || ssoRes.status === 403) {
-          // Phiên SSO đã bị thu hồi hoặc đã đăng xuất từ Flashcard/SSO portal
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem(SESSION_STORAGE_KEY);
-          }
-          setUser(null);
-          setSessionToken(null);
+        } catch {
+          // Fallback to local storage / shop api if SSO check fails (e.g. offline)
+        }
+      }
+
+      try {
+        const res = await apiClient.getCurrentUser();
+        if (res && res.user) {
+          const nextUser: UserProfile = {
+            ...res.user,
+            role: String(res.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
+          };
+          setUser((prev) => (isSameUserProfile(prev, nextUser) ? prev : nextUser));
+          const saved = typeof window !== 'undefined' ? localStorage.getItem(SESSION_STORAGE_KEY) : null;
+          if (saved) setSessionToken(saved);
           setIsLoading(false);
           return;
         }
       } catch {
-        // Fallback to local storage / shop api if SSO check fails (e.g. offline)
+        // User is not logged in via cookie or token
       }
-    }
 
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+      setUser(null);
+      setSessionToken(null);
+      setIsLoading(false);
+    })();
+
+    inFlightRefreshRef.current = run;
     try {
-      const res = await apiClient.getCurrentUser();
-      if (res && res.user) {
-        setUser({
-          ...res.user,
-          role: String(res.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
-        });
-        const saved = typeof window !== 'undefined' ? localStorage.getItem(SESSION_STORAGE_KEY) : null;
-        if (saved) setSessionToken(saved);
-        setIsLoading(false);
-        return;
-      }
-    } catch {
-      // User is not logged in via cookie or token
+      await run;
+    } finally {
+      inFlightRefreshRef.current = null;
+      lastRefreshCompletedRef.current = Date.now();
     }
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-    }
-    setUser(null);
-    setSessionToken(null);
-    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -176,6 +240,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Tự động kiểm tra và đồng bộ trạng thái đăng xuất khi chuyển tab về Shop
     const handleSyncOnTabFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (Date.now() - lastRefreshCompletedRef.current < 2000) return;
         refreshUser();
       }
     };
@@ -243,7 +308,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.dispatchEvent(new CustomEvent('ht_cart_reset'));
 
         const past = 'Thu, 01 Jan 1970 00:00:00 GMT';
-        const domains = ['.huytutor.edu.vn', 'huytutor.edu.vn', window.location.hostname, `.${window.location.hostname}`, ''];
+        const domains = deriveCookieDomainsFromHost(window.location.hostname);
         const cookieNames = ['ht_sso_token', 'ht_session_token', 'session_token'];
         for (const name of cookieNames) {
           for (const dom of domains) {
@@ -332,6 +397,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshUser,
         setUserState: setUser,
         userLibrary,
+        isLibraryLoaded,
         refreshLibrary,
         isItemInLibrary,
       }}

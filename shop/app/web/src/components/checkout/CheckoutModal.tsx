@@ -71,8 +71,15 @@ export const CheckoutModal: React.FC = () => {
   }, [isCheckoutOpen, user, checkoutItems, selectedCartItems, setIsCheckoutOpen, savePendingCheckout, openAuthPrompt]);
 
   // Strict conditional autofill: CHỈ tự động điền các trường ĐÃ CÓ thông tin trong tài khoản
+  // Chỉ chạy một lần mỗi phiên mở modal cho cùng user.id để tránh ghi đè khi người dùng chuyển tab trình duyệt
+  const hydratedOpenUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (user && isCheckoutOpen) {
+    if (!isCheckoutOpen) {
+      hydratedOpenUserIdRef.current = null;
+      return;
+    }
+    if (user && hydratedOpenUserIdRef.current !== user.id) {
+      hydratedOpenUserIdRef.current = user.id;
       // 1. Họ và tên: Chỉ điền nếu fullName có dữ liệu thực tế
       if (user.fullName && user.fullName.trim()) {
         setCustomerName(user.fullName.trim());

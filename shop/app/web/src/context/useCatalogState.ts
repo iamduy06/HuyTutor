@@ -52,6 +52,8 @@ export function useCatalogState() {
   const [siteConfigs, setSiteConfigs] = useState<SiteConfigs>(DEFAULT_SITE_CONFIGS);
 
   const utilityPagesVersionRef = useRef<number>(0);
+  const adminUtilityPagesRef = useRef<CustomPageItem[]>(adminUtilityPages);
+  adminUtilityPagesRef.current = adminUtilityPages;
 
   const comboPackages = useMemo(() => {
     const blocks = siteConfigs?.combo_page_blocks || [];
@@ -112,11 +114,13 @@ export function useCatalogState() {
     utilityPagesVersionRef.current += 1;
     const res = await apiClient.createAdminPage(payload);
     const created = res.page;
-    setAdminUtilityPages((prev) => {
-      const next = sortPagesList([...prev.filter((p) => p.id !== created.id), created]);
-      setUtilityPages(next.filter((p) => p.is_active !== false));
-      return next;
-    });
+    const next = sortPagesList([
+      ...adminUtilityPagesRef.current.filter((p) => p.id !== created.id),
+      created,
+    ]);
+    adminUtilityPagesRef.current = next;
+    setAdminUtilityPages(next);
+    setUtilityPages(next.filter((p) => p.is_active !== false));
     return created;
   };
 
@@ -127,27 +131,26 @@ export function useCatalogState() {
     utilityPagesVersionRef.current += 1;
     const res = await apiClient.updateAdminPage(id, payload);
     const updated = res.page;
-    setAdminUtilityPages((prev) => {
-      const exists = prev.some((p) => p.id === updated.id);
-      const next = sortPagesList(
-        exists
-          ? prev.map((p) => (p.id === updated.id ? updated : p))
-          : [...prev, updated]
-      );
-      setUtilityPages(next.filter((p) => p.is_active !== false));
-      return next;
-    });
+    const prev = adminUtilityPagesRef.current;
+    const exists = prev.some((p) => p.id === updated.id);
+    const next = sortPagesList(
+      exists
+        ? prev.map((p) => (p.id === updated.id ? updated : p))
+        : [...prev, updated]
+    );
+    adminUtilityPagesRef.current = next;
+    setAdminUtilityPages(next);
+    setUtilityPages(next.filter((p) => p.is_active !== false));
     return updated;
   };
 
   const deleteUtilityPage = async (id: string): Promise<void> => {
     utilityPagesVersionRef.current += 1;
     await apiClient.deleteAdminPage(id);
-    setAdminUtilityPages((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      setUtilityPages(next.filter((p) => p.is_active !== false));
-      return next;
-    });
+    const next = adminUtilityPagesRef.current.filter((p) => p.id !== id);
+    adminUtilityPagesRef.current = next;
+    setAdminUtilityPages(next);
+    setUtilityPages(next.filter((p) => p.is_active !== false));
   };
 
   const updateSiteConfig = async (key: string, value: any) => {

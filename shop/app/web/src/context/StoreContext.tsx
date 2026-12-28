@@ -129,7 +129,7 @@ const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 const PENDING_CHECKOUT_KEY = 'ht_pending_checkout';
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isItemInLibrary, userLibrary, user } = useAuth();
+  const { isItemInLibrary, userLibrary, user, isLibraryLoaded } = useAuth();
   const catalog = useCatalogState();
 
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -268,6 +268,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     comboPackages: catalog.comboPackages,
     user,
     userLibrary,
+    isLibraryLoaded,
     isItemInLibrary,
     showToast,
     setIsCartOpen,
@@ -312,6 +313,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       hasResumedPendingRef.current = false;
       return;
     }
+    setIsAuthPromptOpen(false);
+    setPendingCheckoutItems([]);
     if (!hasResumedPendingRef.current) {
       if (typeof window === 'undefined') return;
       try {

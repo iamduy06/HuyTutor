@@ -29,6 +29,7 @@ interface UseCartOperationsParams {
   comboPackages: ComboPackageItem[];
   user: UserProfile | null;
   userLibrary: UserLibraryItem[];
+  isLibraryLoaded: boolean;
   isItemInLibrary: (slugOrId: string, formatCode: UiFormatCode) => boolean;
   showToast: (msg: string) => void;
   setIsCartOpen: (open: boolean) => void;
@@ -43,6 +44,7 @@ export function useCartOperations({
   comboPackages,
   user,
   userLibrary,
+  isLibraryLoaded,
   isItemInLibrary,
   showToast,
   setIsCartOpen,
@@ -288,14 +290,18 @@ export function useCartOperations({
   }, [cartItems, user]);
 
   // Kịch bản 3, 5, 10: Auth State Transitions (Reconciliation, Logout, User Switch)
-  const prevUserRef = useRef<UserProfile | null>(user);
+  // Chờ isLibraryLoaded && products.length > 0 trước khi chạy reconcile để không mất cảnh báo trùng / upgrade PDF→Word
+  const prevUserIdRef = useRef<string | null>(user?.id ?? null);
+  const reconciledUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const prevUser = prevUserRef.current;
-    prevUserRef.current = user;
+    const prevUserId = prevUserIdRef.current;
+    const currentUserId = user?.id ?? null;
 
     // Kịch bản 5: Đăng xuất (prevUser != null && user == null)
-    if (prevUser && !user) {
+    if (prevUserId && !currentUserId) {
+      prevUserIdRef.current = null;
+      reconciledUserIdRef.current = null;
       setCartItems([]);
       lastSyncedHashRef.current = null;
       if (syncTimerRef.current) {
@@ -311,8 +317,16 @@ export function useCartOperations({
       return;
     }
 
+    if (!currentUserId) return;
+    if (!isLibraryLoaded || products.length === 0) return;
+    if (reconciledUserIdRef.current === currentUserId) return;
+
+    const isAccountSwitch = Boolean(prevUserId && prevUserId !== currentUserId);
+    prevUserIdRef.current = currentUserId;
+    reconciledUserIdRef.current = currentUserId;
+
     // Kịch bản 10: Chuyển đổi tài khoản (userA -> userB)
-    if (prevUser && user && prevUser.id !== user.id) {
+    if (isAccountSwitch) {
       setCartItems([]);
       lastSyncedHashRef.current = null;
       if (syncTimerRef.current) {
@@ -338,125 +352,131 @@ export function useCartOperations({
       return;
     }
 
-    // Kịch bản 3: Đăng nhập (prevUser == null && user != null)
-    if (!prevUser && user) {
-      (async () => {
-        if (isReconcilingRef.current) return;
-        isReconcilingRef.current = true;
-        try {
-          const res = await apiClient.getUserCart();
-          const serverItems = (res.cart?.items || []) as CompactCartItem[];
-          const localItems = cartItemsRef.current;
-          const localCompact = compactCart(localItems);
+    // Kịch bản 3: Đăng nhập (chưa reconcile cho currentUserId)
+    (async () => {
+      if (isReconcilingRef.current) return;
+      isReconcilingRef.current = true;
+      try {
+        const res = await apiClient.getUserCart();
+        const serverItems = (res.cart?.items || []) as CompactCartItem[];
+        const localItems = cartItemsRef.current;
+        const localCompact = compactCart(localItems);
 
-          // Nhánh 1: Server rỗng, Local có món
-          if (serverItems.length === 0 && localCompact.length > 0) {
-            const hash = computeCartHash(localCompact);
-            await apiClient.saveUserCart(localCompact, hash);
-            lastSyncedHashRef.current = hash;
-            return;
+        // Nhánh 1: Server rỗng, Local có món
+        if (serverItems.length === 0 && localCompact.length > 0) {
+          const hydrated = hydrateCompactCart(
+            localCompact,
+            products,
+            isItemInLibrary,
+            comboPackages
+          );
+          setCartItems(hydrated);
+          const hash = computeCartHash(localCompact);
+          await apiClient.saveUserCart(localCompact, hash);
+          lastSyncedHashRef.current = hash;
+          return;
+        }
+
+        // Nhánh 2: Server có món, Local rỗng
+        if (serverItems.length > 0 && localCompact.length === 0) {
+          const hydrated = hydrateCompactCart(
+            serverItems,
+            products,
+            isItemInLibrary,
+            comboPackages
+          );
+          setCartItems(hydrated);
+          lastSyncedHashRef.current = computeCartHash(serverItems);
+          return;
+        }
+
+        // Nhánh 3: Cả Server và Local đều có món -> Hợp nhất
+        if (serverItems.length > 0 && localCompact.length > 0) {
+          // Flashcard: Union theo productId
+          const flashcardMap = new Map<string, CompactCartItem>();
+          for (const item of serverItems.filter((i) => i.formatCode === 'Flashcard')) {
+            flashcardMap.set(item.productId, { ...item });
           }
-
-          // Nhánh 2: Server có món, Local rỗng
-          if (serverItems.length > 0 && localCompact.length === 0) {
-            const hydrated = hydrateCompactCart(
-              serverItems,
-              products,
-              isItemInLibrary,
-              comboPackages
-            );
-            setCartItems(hydrated);
-            lastSyncedHashRef.current = computeCartHash(serverItems);
-            return;
-          }
-
-          // Nhánh 3: Cả Server và Local đều có món -> Hợp nhất
-          if (serverItems.length > 0 && localCompact.length > 0) {
-            // Flashcard: Union theo productId
-            const flashcardMap = new Map<string, CompactCartItem>();
-            for (const item of serverItems.filter((i) => i.formatCode === 'Flashcard')) {
+          for (const item of localCompact.filter((i) => i.formatCode === 'Flashcard')) {
+            if (flashcardMap.has(item.productId)) {
+              const sItem = flashcardMap.get(item.productId)!;
+              flashcardMap.set(item.productId, {
+                ...item,
+                quantity: Math.max(item.quantity, sItem.quantity),
+                selected: item.selected || sItem.selected,
+              });
+            } else {
               flashcardMap.set(item.productId, { ...item });
             }
-            for (const item of localCompact.filter((i) => i.formatCode === 'Flashcard')) {
-              if (flashcardMap.has(item.productId)) {
-                const sItem = flashcardMap.get(item.productId)!;
-                flashcardMap.set(item.productId, {
-                  ...item,
-                  quantity: Math.max(item.quantity, sItem.quantity),
-                  selected: item.selected || sItem.selected,
-                });
-              } else {
-                flashcardMap.set(item.productId, { ...item });
-              }
-            }
-            const flashcards = Array.from(flashcardMap.values());
-
-            // Phi Flashcard: Quy chuẩn User Directive 1 - Ưu tiên tuyệt đối Local
-            const localNonFc = localCompact.filter((i) => i.formatCode !== 'Flashcard');
-            const serverNonFc = serverItems.filter((i) => i.formatCode !== 'Flashcard');
-
-            let chosenNonFc: CompactCartItem | null = null;
-            let hadConflict = false;
-
-            if (localNonFc.length > 0) {
-              chosenNonFc = { ...localNonFc[0], quantity: 1 };
-              if (
-                serverNonFc.length > 0 &&
-                (serverNonFc[0].productId !== chosenNonFc.productId ||
-                  serverNonFc[0].formatCode !== chosenNonFc.formatCode)
-              ) {
-                hadConflict = true;
-              }
-            } else if (serverNonFc.length > 0) {
-              chosenNonFc = { ...serverNonFc[0], quantity: 1 };
-            }
-
-            const mergedCompact: CompactCartItem[] = [...flashcards];
-            if (chosenNonFc) {
-              mergedCompact.push(chosenNonFc);
-            }
-
-            if (hadConflict) {
-              showToastRef.current('Đã đồng bộ giỏ hàng theo lựa chọn mới nhất của bạn.');
-            }
-
-            // Kiểm tra Tủ sách cá nhân
-            if (isItemInLibrary) {
-              for (const item of mergedCompact) {
-                if (!item.isUpgrade && isItemInLibrary(item.productId, item.formatCode)) {
-                  const p = products.find(
-                    (prod) => prod.id === item.productId || prod.slug === item.productId
-                  );
-                  const title = p?.title || item.productId;
-                  showToastRef.current(
-                    `⚠️ Bạn đã sở hữu tài liệu "${title}" (${item.formatCode}) trong Tủ sách cá nhân.`
-                  );
-                }
-              }
-            }
-
-            // Hydrate & Save ngay lập tức lên server
-            const hydrated = hydrateCompactCart(
-              mergedCompact,
-              products,
-              isItemInLibrary,
-              comboPackages
-            );
-            setCartItems(hydrated);
-            const hash = computeCartHash(mergedCompact);
-            await apiClient.saveUserCart(mergedCompact, hash);
-            lastSyncedHashRef.current = hash;
           }
-        } catch (err) {
-          console.error('[StoreContext] Error during cart reconciliation on login:', err);
-        } finally {
-          isReconcilingRef.current = false;
-        }
-      })();
-    }
-  }, [user, products, comboPackages]);
+          const flashcards = Array.from(flashcardMap.values());
 
-  // Kịch bản 8: Tự động rehydrate giỏ hàng khi products cập nhật từ backend
+          // Phi Flashcard: Ưu tiên Local nhưng bảo toàn toàn bộ combo nhiều sản phẩm (khử trùng theo productId:formatCode, qty = 1)
+          const localNonFc = localCompact.filter((i) => i.formatCode !== 'Flashcard');
+          const serverNonFc = serverItems.filter((i) => i.formatCode !== 'Flashcard');
+
+          const dedupeNonFc = (list: CompactCartItem[]): CompactCartItem[] => {
+            const map = new Map<string, CompactCartItem>();
+            for (const item of list) {
+              const key = `${item.productId}:${item.formatCode}`;
+              if (!map.has(key)) {
+                map.set(key, { ...item, quantity: 1 });
+              }
+            }
+            return Array.from(map.values());
+          };
+
+          const winningNonFc = localNonFc.length > 0 ? dedupeNonFc(localNonFc) : dedupeNonFc(serverNonFc);
+          const localKeys = new Set(localNonFc.map((i) => `${i.productId}:${i.formatCode}`));
+          const serverKeys = new Set(serverNonFc.map((i) => `${i.productId}:${i.formatCode}`));
+          const hadConflict =
+            localNonFc.length > 0 &&
+            serverNonFc.length > 0 &&
+            (localKeys.size !== serverKeys.size ||
+              Array.from(serverKeys).some((k) => !localKeys.has(k)));
+
+          const mergedCompact: CompactCartItem[] = [...flashcards, ...winningNonFc];
+
+          if (hadConflict) {
+            showToastRef.current('Đã đồng bộ giỏ hàng theo lựa chọn mới nhất của bạn.');
+          }
+
+          // Kiểm tra Tủ sách cá nhân
+          if (isItemInLibrary) {
+            for (const item of mergedCompact) {
+              if (!item.isUpgrade && isItemInLibrary(item.productId, item.formatCode)) {
+                const p = products.find(
+                  (prod) => prod.id === item.productId || prod.slug === item.productId
+                );
+                const title = p?.title || item.productId;
+                showToastRef.current(
+                  `⚠️ Bạn đã sở hữu tài liệu "${title}" (${item.formatCode}) trong Tủ sách cá nhân.`
+                );
+              }
+            }
+          }
+
+          // Hydrate & Save ngay lập tức lên server
+          const hydrated = hydrateCompactCart(
+            mergedCompact,
+            products,
+            isItemInLibrary,
+            comboPackages
+          );
+          setCartItems(hydrated);
+          const hash = computeCartHash(mergedCompact);
+          await apiClient.saveUserCart(mergedCompact, hash);
+          lastSyncedHashRef.current = hash;
+        }
+      } catch (err) {
+        console.error('[StoreContext] Error during cart reconciliation on login:', err);
+      } finally {
+        isReconcilingRef.current = false;
+      }
+    })();
+  }, [user?.id, isLibraryLoaded, products, comboPackages]);
+
+  // Kịch bản 8: Tự động rehydrate giỏ hàng khi products hoặc comboPackages cập nhật từ backend
   useEffect(() => {
     if (products.length === 0) return;
     setCartItems((prevItems) => {
@@ -465,9 +485,13 @@ export function useCartOperations({
         const p = products.find(
           (prod) => prod.id === item.productId || prod.slug === item.slug
         );
+        const matchedCombo = item.comboPackageId
+          ? comboPackages.find((cp) => cp.id === item.comboPackageId)
+          : undefined;
         if (!p || !p.is_active) {
           return {
             ...item,
+            comboPackageTitle: matchedCombo?.title || item.comboPackageTitle,
             isInactive: true,
             inactiveReason: 'Sản phẩm tạm ngưng kinh doanh',
           };
@@ -476,6 +500,7 @@ export function useCartOperations({
         if (!fmt || !fmt.is_active) {
           return {
             ...item,
+            comboPackageTitle: matchedCombo?.title || item.comboPackageTitle,
             isInactive: true,
             inactiveReason: 'Định dạng sản phẩm tạm ngưng kinh doanh',
           };
@@ -497,6 +522,7 @@ export function useCartOperations({
           code: p.code || item.code,
           title: p.title,
           googleFormProductName: p.google_form_product_name || p.title,
+          comboPackageTitle: matchedCombo?.title || item.comboPackageTitle,
           unitPrice,
           originalPrice: catalogPrice,
           upgradeOffset,
@@ -505,7 +531,7 @@ export function useCartOperations({
         };
       });
     });
-  }, [products]);
+  }, [products, comboPackages]);
 
   const resolveFormatPrice = (product: Product, formatCode: UiFormatCode): number => {
     const found = product.formats.find((f) => f.format_code === formatCode);
@@ -1055,104 +1081,39 @@ export function useCartOperations({
   };
 
   const bulkChangeSelectedFormats = (targetFormat: 'Word' | 'PDF') => {
-    setCartMutationNonce((n) => n + 1);
-    setCartItems((prev) => {
-      let changedCount = 0;
-      let skippedCount = 0;
-      const nextMap = new Map<string, CartItem>();
+    const prev = cartItemsRef.current;
+    let changedCount = 0;
+    let skippedCount = 0;
+    const nextMap = new Map<string, CartItem>();
 
-      for (const item of prev) {
-        if (!item.selected) {
-          if (!nextMap.has(item.cartItemId)) {
-            nextMap.set(item.cartItemId, item);
-          }
-          continue;
+    for (const item of prev) {
+      if (!item.selected) {
+        if (!nextMap.has(item.cartItemId)) {
+          nextMap.set(item.cartItemId, item);
         }
-
-        if (item.formatCode === targetFormat) {
-          nextMap.set(item.cartItemId, { ...item, selected: true });
-          continue;
-        }
-
-        const product = products.find((p) => p.id === item.productId || p.slug === item.slug);
-        const hasTargetFormat = product
-          ? (product.formats || []).some((f) => f.format_code === targetFormat && f.is_active)
-          : true;
-        const status = checkOwnershipStatus(item.slug, targetFormat);
-
-        if (!hasTargetFormat || !status.canPurchase) {
-          skippedCount++;
-          if (!nextMap.has(item.cartItemId)) {
-            nextMap.set(item.cartItemId, item);
-          }
-          continue;
-        }
-
-        let newUnitPrice = product ? resolveFormatPrice(product, targetFormat) : item.unitPrice;
-        const originalPrice = newUnitPrice;
-        let upgradeOffset = 0;
-        const isUpgrade = status.isUpgrade;
-
-        if (isUpgrade && product) {
-          const pdfPrice = resolveFormatPrice(product, 'PDF');
-          upgradeOffset = Math.min(pdfPrice, newUnitPrice);
-          newUnitPrice = Math.max(0, newUnitPrice - upgradeOffset);
-        }
-
-        const newCartItemId = `${item.slug}__${targetFormat}`;
-        const newQty = 1;
-
-        const convertedItem: CartItem = {
-          ...item,
-          cartItemId: newCartItemId,
-          formatCode: targetFormat,
-          unitPrice: newUnitPrice,
-          originalPrice,
-          upgradeOffset,
-          isUpgrade,
-          upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
-          quantity: newQty,
-          selected: true,
-        };
-
-        nextMap.set(newCartItemId, convertedItem);
-        changedCount++;
+        continue;
       }
 
-      if (changedCount > 0) {
-        showToast(`Đã chuyển ${changedCount} tài liệu sang định dạng ${targetFormat}.`);
-      } else if (skippedCount > 0) {
-        showToast(`Không thể chuyển một số tài liệu sang định dạng ${targetFormat} do đã sở hữu hoặc không hỗ trợ.`);
-      } else {
-        showToast(`Các tài liệu đã chọn đều đang ở định dạng ${targetFormat}.`);
+      if (item.formatCode === targetFormat) {
+        nextMap.set(item.cartItemId, { ...item, selected: true });
+        continue;
       }
-
-      return Array.from(nextMap.values());
-    });
-  };
-
-  const updateCartItemFormat = (cartItemId: string, newFormatCode: UiFormatCode) => {
-    const existingItem = cartItems.find((it) => it.cartItemId === cartItemId);
-    if (existingItem && existingItem.formatCode !== newFormatCode) {
-      const statusCheck = checkOwnershipStatus(existingItem.slug, newFormatCode);
-      if (statusCheck.canPurchase) {
-        setCartMutationNonce((n) => n + 1);
-      }
-    }
-    setCartItems((prev) => {
-      const item = prev.find((it) => it.cartItemId === cartItemId);
-      if (!item) return prev;
-      if (item.formatCode === newFormatCode) return prev;
 
       const product = products.find((p) => p.id === item.productId || p.slug === item.slug);
-      const status = checkOwnershipStatus(item.slug, newFormatCode);
+      const hasTargetFormat = product
+        ? (product.formats || []).some((f) => f.format_code === targetFormat && f.is_active)
+        : true;
+      const status = checkOwnershipStatus(item.slug, targetFormat);
 
-      if (!status.canPurchase) {
-        showToast(`⚠️ ${status.errorMessage}`);
-        return prev;
+      if (!hasTargetFormat || !status.canPurchase) {
+        skippedCount++;
+        if (!nextMap.has(item.cartItemId)) {
+          nextMap.set(item.cartItemId, item);
+        }
+        continue;
       }
 
-      let newUnitPrice = product ? resolveFormatPrice(product, newFormatCode) : item.unitPrice;
+      let newUnitPrice = product ? resolveFormatPrice(product, targetFormat) : item.unitPrice;
       const originalPrice = newUnitPrice;
       let upgradeOffset = 0;
       const isUpgrade = status.isUpgrade;
@@ -1163,76 +1124,131 @@ export function useCartOperations({
         newUnitPrice = Math.max(0, newUnitPrice - upgradeOffset);
       }
 
-      const newCartItemId = `${item.slug}__${newFormatCode}`;
-      const newQty = newFormatCode === 'Flashcard' ? item.quantity : 1;
+      const newCartItemId = `${item.slug}__${targetFormat}`;
+      const newQty = 1;
 
-      const existingOtherIndex = prev.findIndex(
-        (it) => it.cartItemId === newCartItemId && it.cartItemId !== cartItemId
-      );
+      const convertedItem: CartItem = {
+        ...item,
+        cartItemId: newCartItemId,
+        formatCode: targetFormat,
+        unitPrice: newUnitPrice,
+        originalPrice,
+        upgradeOffset,
+        isUpgrade,
+        upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+        quantity: newQty,
+        selected: true,
+      };
 
-      let nextItems: CartItem[];
-      if (existingOtherIndex >= 0) {
-        nextItems = prev
-          .filter((it) => it.cartItemId !== cartItemId)
-          .map((it) =>
-            it.cartItemId === newCartItemId
+      nextMap.set(newCartItemId, convertedItem);
+      changedCount++;
+    }
+
+    setCartMutationNonce((n) => n + 1);
+    setCartItems(Array.from(nextMap.values()));
+
+    if (changedCount > 0) {
+      showToast(`Đã chuyển ${changedCount} tài liệu sang định dạng ${targetFormat}.`);
+    } else if (skippedCount > 0) {
+      showToast(`Không thể chuyển một số tài liệu sang định dạng ${targetFormat} do đã sở hữu hoặc không hỗ trợ.`);
+    } else {
+      showToast(`Các tài liệu đã chọn đều đang ở định dạng ${targetFormat}.`);
+    }
+  };
+
+  const updateCartItemFormat = (cartItemId: string, newFormatCode: UiFormatCode) => {
+    const prev = cartItemsRef.current;
+    const item = prev.find((it) => it.cartItemId === cartItemId);
+    if (!item || item.formatCode === newFormatCode) return;
+
+    const product = products.find((p) => p.id === item.productId || p.slug === item.slug);
+    const status = checkOwnershipStatus(item.slug, newFormatCode);
+
+    if (!status.canPurchase) {
+      showToast(`⚠️ ${status.errorMessage}`);
+      return;
+    }
+
+    let newUnitPrice = product ? resolveFormatPrice(product, newFormatCode) : item.unitPrice;
+    const originalPrice = newUnitPrice;
+    let upgradeOffset = 0;
+    const isUpgrade = status.isUpgrade;
+
+    if (isUpgrade && product) {
+      const pdfPrice = resolveFormatPrice(product, 'PDF');
+      upgradeOffset = Math.min(pdfPrice, newUnitPrice);
+      newUnitPrice = Math.max(0, newUnitPrice - upgradeOffset);
+    }
+
+    const newCartItemId = `${item.slug}__${newFormatCode}`;
+    const newQty = newFormatCode === 'Flashcard' ? item.quantity : 1;
+
+    const existingOtherIndex = prev.findIndex(
+      (it) => it.cartItemId === newCartItemId && it.cartItemId !== cartItemId
+    );
+
+    const nextItems: CartItem[] =
+      existingOtherIndex >= 0
+        ? prev
+            .filter((it) => it.cartItemId !== cartItemId)
+            .map((it) =>
+              it.cartItemId === newCartItemId
+                ? {
+                    ...it,
+                    quantity: newFormatCode === 'Flashcard' ? it.quantity + newQty : 1,
+                    unitPrice: newUnitPrice,
+                    originalPrice,
+                    upgradeOffset,
+                    isUpgrade,
+                    upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+                    selected: true,
+                  }
+                : it
+            )
+        : prev.map((it) =>
+            it.cartItemId === cartItemId
               ? {
                   ...it,
-                  quantity: newFormatCode === 'Flashcard' ? it.quantity + newQty : 1,
+                  cartItemId: newCartItemId,
+                  formatCode: newFormatCode,
                   unitPrice: newUnitPrice,
                   originalPrice,
                   upgradeOffset,
                   isUpgrade,
                   upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+                  quantity: newQty,
                   selected: true,
                 }
               : it
           );
-      } else {
-        nextItems = prev.map((it) =>
-          it.cartItemId === cartItemId
-            ? {
-                ...it,
-                cartItemId: newCartItemId,
-                formatCode: newFormatCode,
-                unitPrice: newUnitPrice,
-                originalPrice,
-                upgradeOffset,
-                isUpgrade,
-                upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
-                quantity: newQty,
-                selected: true,
-              }
-            : it
-        );
-      }
 
-      if (isUpgrade) {
-        showToast(`Đã chuyển sang bản Nâng cấp Word (Chỉ bù ${formatVnd(newUnitPrice)}).`);
-      } else {
-        showToast(`Đã đổi định dạng sang ${newFormatCode} (${formatVnd(newUnitPrice)}).`);
-      }
-      return nextItems;
-    });
+    setCartMutationNonce((n) => n + 1);
+    setCartItems(nextItems);
+
+    if (isUpgrade) {
+      showToast(`Đã chuyển sang bản Nâng cấp Word (Chỉ bù ${formatVnd(newUnitPrice)}).`);
+    } else {
+      showToast(`Đã đổi định dạng sang ${newFormatCode} (${formatVnd(newUnitPrice)}).`);
+    }
   };
 
   const updateCartItemQty = (cartItemId: string, delta: number) => {
-    const existingTarget = cartItems.find((it) => it.cartItemId === cartItemId);
-    if (existingTarget && !(existingTarget.formatCode !== 'Flashcard' && delta > 0)) {
+    const prev = cartItemsRef.current;
+    const target = prev.find((it) => it.cartItemId === cartItemId);
+    if (target && target.formatCode !== 'Flashcard' && delta > 0) {
+      showToast(`Định dạng ${target.formatCode} chỉ cho phép đặt số lượng 1 mỗi đơn.`);
+      return;
+    }
+    if (target) {
       setCartMutationNonce((n) => n + 1);
     }
-    setCartItems((prev) => {
-      const target = prev.find((it) => it.cartItemId === cartItemId);
-      if (target && target.formatCode !== 'Flashcard' && delta > 0) {
-        showToast(`Định dạng ${target.formatCode} chỉ cho phép đặt số lượng 1 mỗi đơn.`);
-        return prev;
-      }
-      return prev.map((item) =>
+    setCartItems(
+      prev.map((item) =>
         item.cartItemId === cartItemId
           ? { ...item, quantity: Math.max(1, item.quantity + delta) }
           : item
-      );
-    });
+      )
+    );
   };
 
   const removeCartItem = (cartItemId: string) => {
