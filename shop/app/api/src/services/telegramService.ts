@@ -83,6 +83,53 @@ export function formatVnd(amount: number): string {
   }).format(amount || 0);
 }
 
+function formatOrderItemsList(
+  order: any,
+  options?: { includePrice?: boolean; emptyFallback?: string }
+): string {
+  const items = Array.isArray(order?.items) ? order.items : [];
+  if (items.length === 0) {
+    return options?.emptyFallback || '• 1x Tài liệu đơn hàng';
+  }
+  return items
+    .map((it: any) => {
+      const qty = it.quantity || 1;
+      const name = escapeTelegramHtml(
+        it.product_title || it.product_name || it.title || 'Sản phẩm tài liệu'
+      );
+      const fmt = escapeTelegramHtml(it.format_code || it.format_name || '');
+      const fmtStr = fmt ? ` (${fmt})` : '';
+      const priceStr = options?.includePrice
+        ? ` - ${formatVnd((Number(it.unit_price) || 0) * qty)}`
+        : '';
+      return `• ${qty}x ${name}${fmtStr}${priceStr}`;
+    })
+    .join('\n');
+}
+
+async function dispatchNotification(
+  methodTag: string,
+  orderCode: string,
+  messageHtml: string,
+  resolved: {
+    effectiveBotToken: string;
+    effectiveChatId: string;
+    effectiveThreadId?: number;
+  }
+): Promise<void> {
+  const sendRes = await telegramService.sendTelegramMessage(messageHtml, {
+    botToken: resolved.effectiveBotToken,
+    chatId: resolved.effectiveChatId,
+    messageThreadId: resolved.effectiveThreadId ?? null,
+  });
+  if (!sendRes.ok) {
+    console.warn(
+      `[telegramService.${methodTag}] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+      sendRes.details
+    );
+  }
+}
+
 export const telegramService = {
   /**
    * Đọc cấu hình động từ database public.site_configs (key: telegram_notifications),
@@ -384,29 +431,7 @@ export const telegramService = {
       const paymentMethod = escapeTelegramHtml(getVietQrGatewayLabel());
       const totalAmount = formatVnd(Number(order.total_amount) || 0);
 
-      const items = Array.isArray(order.items) ? order.items : [];
-      const itemsText =
-        items.length > 0
-          ? items
-              .map((it: any) => {
-                const qty = it.quantity || 1;
-                const name = escapeTelegramHtml(
-                  it.product_title ||
-                    it.product_name ||
-                    it.title ||
-                    'Sản phẩm tài liệu'
-                );
-                const fmt = escapeTelegramHtml(
-                  it.format_code || it.format_name || ''
-                );
-                const price = formatVnd(
-                  (Number(it.unit_price) || 0) * qty
-                );
-                const fmtStr = fmt ? ` (${fmt})` : '';
-                return `• ${qty}x ${name}${fmtStr} - ${price}`;
-              })
-              .join('\n')
-          : '• 1x Tài liệu đơn hàng';
+      const itemsText = formatOrderItemsList(order, { includePrice: true });
 
       const orderTime = formatVietnamDateTime(order.created_at);
 
@@ -433,18 +458,11 @@ export const telegramService = {
         `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(orderTime)}`
       );
 
-      const messageHtml = lines.join('\n');
-      const sendRes = await this.sendTelegramMessage(messageHtml, {
-        botToken: effectiveBotToken,
-        chatId: effectiveChatId,
-        messageThreadId: effectiveThreadId ?? null,
+      await dispatchNotification('notifyNewOrderCreated', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
       });
-      if (!sendRes.ok) {
-        console.warn(
-          `[telegramService.notifyNewOrderCreated] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
-          sendRes.details
-        );
-      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyNewOrderCreated] Lỗi gửi thông báo đơn hàng mới:',
@@ -490,17 +508,12 @@ export const telegramService = {
         `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(orderTime)}`,
       ];
 
-      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
-        botToken: effectiveBotToken,
-        chatId: effectiveChatId,
-        messageThreadId: effectiveThreadId ?? null,
-      });
-      if (!sendRes.ok) {
-        console.warn(
-          `[telegramService.notifyAwaitingQuoteOrderCreated] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
-          sendRes.details
-        );
-      }
+      await dispatchNotification(
+        'notifyAwaitingQuoteOrderCreated',
+        orderCode,
+        lines.join('\n'),
+        { effectiveBotToken, effectiveChatId, effectiveThreadId }
+      );
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyAwaitingQuoteOrderCreated] Lỗi gửi thông báo:',
@@ -560,26 +573,7 @@ export const telegramService = {
         gatewayLabel = escapeTelegramHtml(meta.gateway);
       }
 
-      const items = Array.isArray(order.items) ? order.items : [];
-      const itemsText =
-        items.length > 0
-          ? items
-              .map((it: any) => {
-                const qty = it.quantity || 1;
-                const name = escapeTelegramHtml(
-                  it.product_title ||
-                    it.product_name ||
-                    it.title ||
-                    'Sản phẩm tài liệu'
-                );
-                const fmt = escapeTelegramHtml(
-                  it.format_code || it.format_name || ''
-                );
-                const fmtStr = fmt ? ` (${fmt})` : '';
-                return `• ${qty}x ${name}${fmtStr}`;
-              })
-              .join('\n')
-          : '• 1x Tài liệu đơn hàng';
+      const itemsText = formatOrderItemsList(order);
 
       const paidTime = formatVietnamDateTime(order.paid_at || new Date());
 
@@ -600,18 +594,11 @@ export const telegramService = {
         `⏰ <b>Hoàn tất lúc:</b> ${escapeTelegramHtml(paidTime)}`,
       ];
 
-      const messageHtml = lines.join('\n');
-      const sendRes = await this.sendTelegramMessage(messageHtml, {
-        botToken: effectiveBotToken,
-        chatId: effectiveChatId,
-        messageThreadId: effectiveThreadId ?? null,
+      await dispatchNotification('notifyOrderPaid', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
       });
-      if (!sendRes.ok) {
-        console.warn(
-          `[telegramService.notifyOrderPaid] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
-          sendRes.details
-        );
-      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyOrderPaid] Lỗi gửi thông báo thanh toán thành công:',
@@ -655,26 +642,7 @@ export const telegramService = {
       const totalAmount = formatVnd(Number(order.total_amount) || 0);
       const rejectedTime = formatVietnamDateTime(order.rejected_at || new Date());
 
-      const items = Array.isArray(order.items) ? order.items : [];
-      const itemsText =
-        items.length > 0
-          ? items
-              .map((it: any) => {
-                const qty = it.quantity || 1;
-                const name = escapeTelegramHtml(
-                  it.product_title ||
-                    it.product_name ||
-                    it.title ||
-                    'Sản phẩm tài liệu'
-                );
-                const fmt = escapeTelegramHtml(
-                  it.format_code || it.format_name || ''
-                );
-                const fmtStr = fmt ? ` (${fmt})` : '';
-                return `• ${qty}x ${name}${fmtStr}`;
-              })
-              .join('\n')
-          : '• 1x Tài liệu đơn hàng';
+      const itemsText = formatOrderItemsList(order);
 
       const lines = [
         '❌ <b>ĐƠN HÀNG ĐÃ BỊ TỪ CHỐI (REJECT)</b>',
@@ -692,17 +660,11 @@ export const telegramService = {
         `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(rejectedTime)}`,
       ];
 
-      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
-        botToken: effectiveBotToken,
-        chatId: effectiveChatId,
-        messageThreadId: effectiveThreadId ?? null,
+      await dispatchNotification('notifyOrderRejected', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
       });
-      if (!sendRes.ok) {
-        console.warn(
-          `[telegramService.notifyOrderRejected] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
-          sendRes.details
-        );
-      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyOrderRejected] Lỗi gửi thông báo từ chối đơn hàng:',
@@ -774,20 +736,210 @@ export const telegramService = {
         `⏰ <b>Thời điểm nhận Webhook:</b> ${escapeTelegramHtml(eventTime)}`,
       ];
 
-      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
-        botToken: effectiveBotToken,
-        chatId: effectiveChatId,
-        messageThreadId: effectiveThreadId ?? null,
-      });
-      if (!sendRes.ok) {
-        console.warn(
-          `[telegramService.notifyLateWebhookOnRejectedOrder] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
-          sendRes.details
-        );
-      }
+      await dispatchNotification(
+        'notifyLateWebhookOnRejectedOrder',
+        orderCode,
+        lines.join('\n'),
+        { effectiveBotToken, effectiveChatId, effectiveThreadId }
+      );
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyLateWebhookOnRejectedOrder] Lỗi gửi cảnh báo webhook muộn:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
+   * Bắn thông báo khi Admin gửi lại / đồng bộ lại tài liệu qua Google Form
+   */
+  async notifyOrderResynced(
+    order: SeedOrder | any,
+    meta: {
+      isResend: boolean;
+      allSuccess: boolean;
+      submissionCount: number;
+      failedCount: number;
+      adminEmail?: string;
+    }
+  ): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active) return;
+      if (!effectiveBotToken || !effectiveChatId) {
+        console.warn(
+          '[telegramService.notifyOrderResynced] Bỏ qua gửi thông báo: thiếu bot_token hoặc chat_id.'
+        );
+        return;
+      }
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(order.customer_name || 'Khách hàng');
+      const customerEmail = escapeTelegramHtml(order.customer_email || 'Chưa cung cấp');
+      const safeAdmin = escapeTelegramHtml(meta.adminEmail || 'admin');
+      const total = Math.max(0, Number(meta.submissionCount) || 0);
+      const failed = Math.max(0, Number(meta.failedCount) || 0);
+      const okCount = Math.max(0, total - failed);
+      const header = meta.isResend
+        ? '📨 <b>GỬI LẠI TÀI LIỆU (GOOGLE FORM)</b>'
+        : '📨 <b>ĐỒNG BỘ TÀI LIỆU (GOOGLE FORM)</b>';
+      const modeLabel = meta.isResend ? 'Gửi lại tài liệu' : 'Đồng bộ lần đầu';
+      const resultLabel = meta.allSuccess
+        ? `✅ Thành công (${okCount}/${total})`
+        : `⚠️ Có lỗi (${okCount}/${total} thành công, ${failed} lỗi)`;
+
+      const lines = [
+        header,
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        `🔁 <b>Chế độ:</b> ${modeLabel}`,
+        `📊 <b>Kết quả:</b> ${resultLabel}`,
+        `🛡️ <b>Người thao tác:</b> ${safeAdmin}`,
+        '',
+        '📦 <b>Sản phẩm trong đơn:</b>',
+        formatOrderItemsList(order),
+        '━━━━━━━━━━━━━━━━━━━━',
+        `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(formatVietnamDateTime())}`,
+      ];
+
+      await dispatchNotification('notifyOrderResynced', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyOrderResynced] Lỗi gửi thông báo gửi lại tài liệu:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
+   * Bắn thông báo khi Admin khôi phục đơn đã từ chối về trạng thái chờ thanh toán (pending)
+   */
+  async notifyOrderReopened(
+    order: SeedOrder | any,
+    meta?: {
+      adminEmail?: string;
+      previousReason?: string;
+    }
+  ): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active) return;
+      if (!effectiveBotToken || !effectiveChatId) {
+        console.warn(
+          '[telegramService.notifyOrderReopened] Bỏ qua gửi thông báo: thiếu bot_token hoặc chat_id.'
+        );
+        return;
+      }
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(order.customer_name || 'Khách hàng');
+      const customerEmail = escapeTelegramHtml(order.customer_email || 'Chưa cung cấp');
+      const totalAmount = formatVnd(Number(order.total_amount) || 0);
+      const safeAdmin = escapeTelegramHtml(meta?.adminEmail || 'admin');
+      const prevReason = meta?.previousReason?.trim();
+
+      const lines = [
+        '🔄 <b>KHÔI PHỤC ĐƠN HÀNG VỀ CHỜ THANH TOÁN</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        `💰 <b>Giá trị đơn:</b> ${totalAmount}`,
+        ...(prevReason
+          ? [`📝 <b>Lý do từ chối trước đó:</b> ${escapeTelegramHtml(prevReason)}`]
+          : []),
+        `🛡️ <b>Người thao tác:</b> ${safeAdmin}`,
+        '',
+        '📦 <b>Sản phẩm trong đơn:</b>',
+        formatOrderItemsList(order),
+        '━━━━━━━━━━━━━━━━━━━━',
+        '⏳ <b>Trạng thái mới:</b> Chờ thanh toán (pending)',
+        `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(formatVietnamDateTime())}`,
+      ];
+
+      await dispatchNotification('notifyOrderReopened', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyOrderReopened] Lỗi gửi thông báo khôi phục đơn:',
+        err?.message || err
+      );
+    }
+  },
+
+  /**
+   * Bắn thông báo khi Admin áp báo giá thủ công cho đơn awaiting_quote (Hướng 2)
+   */
+  async notifyOrderQuoteApplied(
+    order: SeedOrder | any,
+    meta: {
+      quotedAmount: number;
+      quoteNote?: string;
+      adminEmail?: string;
+    }
+  ): Promise<void> {
+    try {
+      if (!order) return;
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
+        await this.getResolvedConfig();
+
+      if (!config.is_active) return;
+      if (!effectiveBotToken || !effectiveChatId) {
+        console.warn(
+          '[telegramService.notifyOrderQuoteApplied] Bỏ qua gửi thông báo: thiếu bot_token hoặc chat_id.'
+        );
+        return;
+      }
+
+      const orderCode = escapeTelegramHtml(order.order_code || order.id || 'N/A');
+      const customerName = escapeTelegramHtml(order.customer_name || 'Khách hàng');
+      const customerEmail = escapeTelegramHtml(order.customer_email || 'Chưa cung cấp');
+      const safeAdmin = escapeTelegramHtml(meta.adminEmail || order.quoted_by || 'admin');
+      const quoteNote = meta.quoteNote?.trim();
+      const quotedTime = formatVietnamDateTime(order.quoted_at || new Date());
+
+      const lines = [
+        '🏷️ <b>ĐÃ ÁP BÁO GIÁ THỦ CÔNG (HƯỚNG 2)</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `📋 <b>Mã đơn:</b> <code>${orderCode}</code>`,
+        `👤 <b>Khách hàng:</b> ${customerName}`,
+        `📧 <b>Email:</b> ${customerEmail}`,
+        `💵 <b>Giá đã áp:</b> <b>${formatVnd(meta.quotedAmount)}</b>`,
+        ...(quoteNote
+          ? [`📝 <b>Ghi chú báo giá:</b> ${escapeTelegramHtml(quoteNote)}`]
+          : []),
+        `🛡️ <b>Người thao tác:</b> ${safeAdmin}`,
+        '',
+        '📦 <b>Gói trong đơn:</b>',
+        formatOrderItemsList(order, { emptyFallback: '• Gói Flashcard quy mô lớn' }),
+        '━━━━━━━━━━━━━━━━━━━━',
+        '⏳ <b>Trạng thái mới:</b> Chờ thanh toán VietQR (pending)',
+        `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(quotedTime)}`,
+      ];
+
+      await dispatchNotification('notifyOrderQuoteApplied', orderCode, lines.join('\n'), {
+        effectiveBotToken,
+        effectiveChatId,
+        effectiveThreadId,
+      });
+    } catch (err: any) {
+      console.warn(
+        '[telegramService.notifyOrderQuoteApplied] Lỗi gửi thông báo áp báo giá:',
         err?.message || err
       );
     }

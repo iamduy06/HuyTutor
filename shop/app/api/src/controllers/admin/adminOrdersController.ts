@@ -26,6 +26,25 @@ export const adminOrdersController = {
           ? req.body.isResend
           : Boolean(order.google_form_submitted);
       const syncResult = await submitOrderToGoogleForm(order, { isResend });
+      const submissions = Array.isArray(syncResult?.submissions) ? syncResult.submissions : [];
+      const failedCount = submissions.filter((s) => !s.isSuccess).length;
+      const adminActor = req.user?.email || 'admin';
+
+      telegramService
+        .notifyOrderResynced(order, {
+          isResend,
+          allSuccess: Boolean(syncResult?.allSuccess),
+          submissionCount: submissions.length,
+          failedCount,
+          adminEmail: adminActor,
+        })
+        .catch((teleErr: any) => {
+          console.warn(
+            '[adminController.resyncOrderToGoogleForm] Telegram notification error:',
+            teleErr?.message || teleErr
+          );
+        });
+
       res.json({
         ok: true,
         syncResult,
@@ -324,6 +343,21 @@ export const adminOrdersController = {
         return;
       }
 
+      const previousReason = order.rejected_reason || '';
+      const adminActor = req.user?.email || 'admin';
+
+      telegramService
+        .notifyOrderReopened(updatedOrder, {
+          adminEmail: adminActor,
+          previousReason,
+        })
+        .catch((teleErr: any) => {
+          console.warn(
+            '[adminController.reopenRejectedOrder] Telegram notification error:',
+            teleErr?.message || teleErr
+          );
+        });
+
       res.json({
         ok: true,
         message: `Đã khôi phục đơn hàng ${order.order_code} về trạng thái chờ duyệt (pending).`,
@@ -403,6 +437,19 @@ export const adminOrdersController = {
       }
 
       const paymentInstruction = buildPaymentInstruction(updatedOrder);
+
+      telegramService
+        .notifyOrderQuoteApplied(updatedOrder, {
+          quotedAmount,
+          quoteNote,
+          adminEmail: adminActor,
+        })
+        .catch((teleErr: any) => {
+          console.warn(
+            '[adminController.applyManualQuoteToOrder] Telegram notification error:',
+            teleErr?.message || teleErr
+          );
+        });
 
       res.json({
         ok: true,
