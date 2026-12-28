@@ -40,7 +40,7 @@ export function LoginForm({ supportUrl }: LoginFormProps = {}) {
             </Button>
           ) : (
             <Button variant="ghost" className="w-full text-xs text-gray-500" asChild>
-              <Link href="/register">
+              <Link href="/register" prefetch={false}>
                 Liên hệ Admin hỗ trợ
               </Link>
             </Button>
@@ -57,7 +57,7 @@ export function LoginForm({ supportUrl }: LoginFormProps = {}) {
       <p className="text-xs text-muted-foreground mb-6">Đăng nhập một tài khoản chung cho toàn bộ hệ thống.</p>
 
       <Button variant="brand-outline" size="sm" asChild>
-        <Link href="/login" className="gap-2">
+        <Link href="/login" prefetch={false} className="gap-2">
           <span>Tiếp tục đăng nhập</span>
           <ArrowRight className="w-4 h-4" />
         </Link>

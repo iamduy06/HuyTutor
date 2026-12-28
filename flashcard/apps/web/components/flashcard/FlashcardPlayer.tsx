@@ -326,7 +326,7 @@ export function FlashcardPlayer({ tabs, deckTitle, deckDesc, isDemo, previewLimi
                 : "bg-yellow-50 border border-yellow-200 text-yellow-700")}>
               {isKid ? "🎁 Bản thử — " : "🎯 Bản demo — "}
               tối đa {previewLimit ?? 10} từ.{" "}
-              <Link href="/login" className={cn("font-bold underline", isKid ? "text-purple-600" : "text-brand")}>
+              <Link href="/login" prefetch={false} className={cn("font-bold underline", isKid ? "text-purple-600" : "text-brand")}>
                 Đăng nhập
               </Link>{" "}để học đầy đủ.
             </div>

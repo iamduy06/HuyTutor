@@ -12,7 +12,7 @@ export default function RegisterPage() {
       <p className="text-xs text-muted-foreground mb-6">Đăng ký tài khoản chung cho toàn bộ hệ thống Huy Tutor.</p>
 
       <Button variant="brand-outline" size="sm" asChild>
-        <Link href="/register">Bấm vào đây nếu trình duyệt không tự chuyển</Link>
+        <Link href="/register" prefetch={false}>Bấm vào đây nếu trình duyệt không tự chuyển</Link>
       </Button>
     </div>
   );

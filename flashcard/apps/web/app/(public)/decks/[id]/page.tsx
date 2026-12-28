@@ -36,7 +36,7 @@ export default async function DeckDetailPage({ params }: Props) {
         <h2 className="text-2xl font-bold text-[#1a1a2e] mb-2">Bộ Flashcard có giới hạn quyền truy cập</h2>
         <p className="text-muted-foreground mb-6">Vui lòng đăng nhập hoặc liên hệ Admin để được cấp quyền học bộ Flashcard này.</p>
         <div className="flex gap-4">
-          <Button variant="brand" asChild><Link href="/login">Đăng nhập ngay</Link></Button>
+          <Button variant="brand" asChild><Link href="/login" prefetch={false}>Đăng nhập ngay</Link></Button>
           <Button variant="outline" asChild><Link href={FACEBOOK_URL} target="_blank">Liên hệ mua tài liệu</Link></Button>
         </div>
       </div>
@@ -59,7 +59,7 @@ export default async function DeckDetailPage({ params }: Props) {
         <div className="bg-yellow-50 border-b border-yellow-200 px-4 py-2.5 text-center text-sm text-yellow-800 flex items-center justify-center gap-3 flex-wrap">
           <span>🎯 Bản xem trước — tối đa {previewLimit} từ.</span>
           <Button variant="brand" size="sm" asChild className="rounded-full h-7 text-xs px-3">
-            <Link href="/login">Đăng nhập để học đầy đủ</Link>
+            <Link href="/login" prefetch={false}>Đăng nhập để học đầy đủ</Link>
           </Button>
           <Button variant="outline" size="sm" asChild className="rounded-full h-7 text-xs px-3">
             <Link href={FACEBOOK_URL} target="_blank">💬 Mua bộ Flashcard</Link>

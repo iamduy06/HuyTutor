@@ -17,6 +17,7 @@ export function SiteHeader() {
   const { user, loading } = useUser();
   const { toast } = useToast();
   const { branding } = useBranding();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const isLearningPage = pathname.startsWith("/learning/") || pathname.startsWith("/decks/");
   const showModeToggle = isLearningPage && pathname.split("/").length >= 3;
@@ -27,8 +28,6 @@ export function SiteHeader() {
 
   const loginUrl = "/login";
   const registerUrl = "/register";
-
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   async function handleLogout() {
     if (isLoggingOut) return;
@@ -113,12 +112,12 @@ export function SiteHeader() {
         ) : (
           <>
             <Button variant="ghost" size="sm" asChild>
-              <Link href={loginUrl}>
+              <Link href={loginUrl} prefetch={false}>
                 Đăng nhập
               </Link>
             </Button>
             <Button variant="brand" size="sm" asChild>
-              <Link href={registerUrl}>
+              <Link href={registerUrl} prefetch={false}>
                 Đăng ký
               </Link>
             </Button>
