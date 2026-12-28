@@ -250,6 +250,10 @@ export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ 
             </label>
           </div>
 
+          <p className="text-[11px] text-gray-500">
+            Khi bật thông báo Telegram, bot cũng tự động báo các thao tác quản trị đơn hàng (khôi phục đơn về pending, áp báo giá thủ công, gửi lại tài liệu Google Form) và cảnh báo webhook thanh toán muộn trên đơn đã từ chối.
+          </p>
+
           {/* Cấu hình Chat ID, Topic ID và Bot Token */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
