@@ -19,7 +19,9 @@ const DEFAULT_SITE_CONFIGS: SiteConfigs = {
     is_active: true,
     notify_on_order_created: true,
     notify_on_order_paid: true,
+    notify_on_order_rejected: true,
     chat_id: '',
+    message_thread_id: null,
     bot_token: '',
   },
   google_analytics: {

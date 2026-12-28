@@ -321,8 +321,12 @@ export interface TelegramNotificationConfig {
   is_active: boolean;
   notify_on_order_created: boolean;
   notify_on_order_paid: boolean;
+  notify_on_order_rejected?: boolean;
   chat_id: string;
+  message_thread_id?: number | null;
   bot_token: string;
+  has_bot_token?: boolean;
+  bot_token_preview?: string;
 }
 
 export interface GoogleAnalyticsConfig {

@@ -376,6 +376,7 @@ export const apiClient = {
   async sendTelegramTestMessage(payload?: {
     chat_id?: string;
     bot_token?: string;
+    message_thread_id?: number | null;
   }): Promise<{ ok: boolean; message: string; messageId?: number }> {
     return requestJson<{ ok: boolean; message: string; messageId?: number }>('/api/admin/telegram/test', {
       method: 'POST',

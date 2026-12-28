@@ -9,39 +9,109 @@ interface AdminTelegramConfigCmsProps {
 }
 
 export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ showToast: propShowToast }) => {
-  const { siteConfigs, updateSiteConfig, showToast: storeShowToast } = useStore();
+  const { siteConfigs, showToast: storeShowToast } = useStore();
   const showToast = propShowToast || storeShowToast;
 
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
+  const [hasBotToken, setHasBotToken] = useState<boolean>(false);
+  const [botTokenPreview, setBotTokenPreview] = useState<string>('');
+  const [threadIdInput, setThreadIdInput] = useState<string>('');
 
   const [formConfig, setFormConfig] = useState<TelegramNotificationConfig>({
     is_active: true,
     notify_on_order_created: true,
     notify_on_order_paid: true,
+    notify_on_order_rejected: true,
     chat_id: '',
+    message_thread_id: null,
     bot_token: '',
   });
 
-  // Đồng bộ cấu hình từ siteConfigs khi có thay đổi
-  useEffect(() => {
-    if (siteConfigs?.telegram_notifications) {
-      setFormConfig({
-        is_active: siteConfigs.telegram_notifications.is_active ?? true,
-        notify_on_order_created: siteConfigs.telegram_notifications.notify_on_order_created ?? true,
-        notify_on_order_paid: siteConfigs.telegram_notifications.notify_on_order_paid ?? true,
-        chat_id: siteConfigs.telegram_notifications.chat_id || '',
-        bot_token: siteConfigs.telegram_notifications.bot_token || '',
-      });
+  const applyConfigToState = (cfg: Partial<TelegramNotificationConfig>) => {
+    const parsedThread =
+      cfg.message_thread_id !== undefined &&
+      cfg.message_thread_id !== null &&
+      String(cfg.message_thread_id).trim() !== ''
+        ? Number(cfg.message_thread_id)
+        : NaN;
+    const validThread = Number.isInteger(parsedThread) && parsedThread > 0 ? parsedThread : null;
+
+    setFormConfig({
+      is_active: cfg.is_active ?? true,
+      notify_on_order_created: cfg.notify_on_order_created ?? true,
+      notify_on_order_paid: cfg.notify_on_order_paid ?? true,
+      notify_on_order_rejected: cfg.notify_on_order_rejected ?? true,
+      chat_id: cfg.chat_id || '',
+      message_thread_id: validThread,
+      bot_token: '',
+    });
+    setThreadIdInput(validThread ? String(validThread) : '');
+    if (cfg.has_bot_token !== undefined) {
+      setHasBotToken(Boolean(cfg.has_bot_token));
     }
-  }, [siteConfigs?.telegram_notifications]);
+    if (cfg.bot_token_preview !== undefined) {
+      setBotTokenPreview(cfg.bot_token_preview || '');
+    }
+  };
+
+  // Nạp cấu hình quản trị từ /api/admin/configs (có trạng thái has_bot_token & message_thread_id)
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .getSiteConfigs()
+      .then((res) => {
+        if (cancelled) return;
+        const tg = res?.configs?.telegram_notifications;
+        if (tg) {
+          applyConfigToState(tg);
+        } else if (siteConfigs?.telegram_notifications) {
+          applyConfigToState(siteConfigs.telegram_notifications);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && siteConfigs?.telegram_notifications) {
+          applyConfigToState(siteConfigs.telegram_notifications);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const parseThreadIdInput = (): number | null | 'invalid' => {
+    const trimmed = threadIdInput.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    if (!Number.isInteger(num) || num <= 0) return 'invalid';
+    return num;
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedThread = parseThreadIdInput();
+    if (parsedThread === 'invalid') {
+      showToast('Topic ID (message_thread_id) phải là số nguyên dương (ví dụ: 61) hoặc để trống.');
+      return;
+    }
     setIsSaving(true);
     try {
-      await updateSiteConfig('telegram_notifications', formConfig);
+      const payload: TelegramNotificationConfig = {
+        is_active: formConfig.is_active,
+        notify_on_order_created: formConfig.notify_on_order_created,
+        notify_on_order_paid: formConfig.notify_on_order_paid,
+        notify_on_order_rejected: formConfig.notify_on_order_rejected ?? true,
+        chat_id: formConfig.chat_id.trim(),
+        message_thread_id: parsedThread,
+        bot_token: formConfig.bot_token.trim(),
+      };
+      const res = await apiClient.updateSiteConfig('telegram_notifications', payload);
+      if (res?.value) {
+        applyConfigToState(res.value);
+      } else {
+        setFormConfig((prev) => ({ ...prev, bot_token: '', message_thread_id: parsedThread }));
+      }
       showToast('Đã lưu cấu hình thông báo Telegram thành công!');
     } catch (err: any) {
       const errorMsg = getClientErrorMessage(err, true);
@@ -52,16 +122,22 @@ export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ 
   };
 
   const handleSendTest = async () => {
+    const parsedThread = parseThreadIdInput();
+    if (parsedThread === 'invalid') {
+      showToast('Topic ID (message_thread_id) phải là số nguyên dương (ví dụ: 61) hoặc để trống.');
+      return;
+    }
     setIsTesting(true);
     try {
       const res = await apiClient.sendTelegramTestMessage({
         chat_id: formConfig.chat_id.trim() || undefined,
         bot_token: formConfig.bot_token.trim() || undefined,
+        message_thread_id: parsedThread,
       });
       showToast(res.message || 'Gửi tin nhắn test Telegram thành công! Vui lòng kiểm tra nhóm Telegram.');
     } catch (err: any) {
       const errorMsg = getClientErrorMessage(err, true);
-      showToast(errorMsg || 'Lỗi gửi tin nhắn test Telegram. Vui lòng kiểm tra Bot Token hoặc Chat ID.');
+      showToast(errorMsg || 'Lỗi gửi tin nhắn test Telegram. Vui lòng kiểm tra Bot Token, Chat ID hoặc Topic ID.');
     } finally {
       setIsTesting(false);
     }
@@ -115,7 +191,7 @@ export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ 
       {/* Nội dung khối */}
       {isExpanded && (
         <form onSubmit={handleSave} className="p-4 sm:p-5 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 bg-gray-50 border border-gray-200 rounded-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-3.5 bg-gray-50 border border-gray-200 rounded-sm">
             {/* Master Toggle */}
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input
@@ -156,39 +232,83 @@ export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ 
                 Báo khi thanh toán thành công (Paid)
               </span>
             </label>
+
+            {/* Toggle Báo Từ chối */}
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formConfig.notify_on_order_rejected ?? true}
+                disabled={!formConfig.is_active}
+                onChange={(e) =>
+                  setFormConfig((prev) => ({ ...prev, notify_on_order_rejected: e.target.checked }))
+                }
+                className="w-4 h-4 text-[#e60049] rounded-sm focus:ring-[#e60049] disabled:opacity-50"
+              />
+              <span className={`text-xs font-bold ${formConfig.is_active ? 'text-gray-800' : 'text-gray-400'}`}>
+                Báo khi từ chối đơn (Rejected)
+              </span>
+            </label>
           </div>
 
-          {/* Cấu hình Chat ID và Bot Token */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Cấu hình Chat ID, Topic ID và Bot Token */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Telegram Chat ID (Group ID hoặc User ID)
               </label>
               <input
                 type="text"
-                placeholder="Để trống sẽ dùng TELEGRAM_CHAT_ID từ biến môi trường"
+                placeholder="Để trống sẽ dùng TELEGRAM_CHAT_ID từ server env"
                 value={formConfig.chat_id}
                 onChange={(e) => setFormConfig((prev) => ({ ...prev, chat_id: e.target.value }))}
                 className="w-full text-xs px-3 py-2 border border-gray-300 rounded-sm focus:outline-none focus:border-[#e60049]"
               />
               <p className="text-[11px] text-gray-500 mt-1">
-                Ví dụ: <code className="bg-gray-100 px-1 py-0.5 rounded-xs text-gray-700">-1004365184788</code>. Nếu để trống, hệ thống tự nạp từ server env.
+                Ví dụ: <code className="bg-gray-100 px-1 py-0.5 rounded-sm text-gray-700">-1001234567890</code>. Để trống để đọc từ server env.
               </p>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Telegram Bot Token (Từ @BotFather)
+                Topic ID / Thread ID (Tùy chọn)
               </label>
               <input
+                type="text"
+                inputMode="numeric"
+                placeholder="Để trống nếu gửi vào nhóm thường / General"
+                value={threadIdInput}
+                onChange={(e) => setThreadIdInput(e.target.value.replace(/[^\d]/g, ''))}
+                className="w-full text-xs px-3 py-2 border border-gray-300 rounded-sm focus:outline-none focus:border-[#e60049]"
+              />
+              <p className="text-[11px] text-gray-500 mt-1">
+                Dành cho supergroup bật Topics (Forum). Ví dụ lấy số cuối ở link topic: <code className="bg-gray-100 px-1 py-0.5 rounded-sm text-gray-700">61</code>.
+              </p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-gray-700">
+                  Telegram Bot Token (Từ @BotFather)
+                </label>
+                {hasBotToken && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-sm bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                    Đã lưu {botTokenPreview ? `(${botTokenPreview})` : ''}
+                  </span>
+                )}
+              </div>
+              <input
                 type="password"
-                placeholder="Để trống sẽ dùng TELEGRAM_BOT_TOKEN từ biến môi trường"
+                placeholder={
+                  hasBotToken
+                    ? 'Để trống để giữ nguyên Bot Token đã lưu'
+                    : 'Để trống sẽ dùng TELEGRAM_BOT_TOKEN từ server env'
+                }
                 value={formConfig.bot_token}
                 onChange={(e) => setFormConfig((prev) => ({ ...prev, bot_token: e.target.value }))}
                 className="w-full text-xs px-3 py-2 border border-gray-300 rounded-sm focus:outline-none focus:border-[#e60049]"
               />
               <p className="text-[11px] text-gray-500 mt-1">
-                Khóa bí mật Telegram Bot. Đã được mã hóa và bảo mật tại server API.
+                Lưu an toàn tại server API; để trống khi lưu sẽ <strong>không</strong> xóa token hiện có.
               </p>
             </div>
           </div>
@@ -210,10 +330,7 @@ export const AdminTelegramConfigCms: React.FC<AdminTelegramConfigCmsProps> = ({ 
                   <span>Đang gửi tin test...</span>
                 </>
               ) : (
-                <>
-                  <span>💬</span>
-                  <span>Gửi tin nhắn test</span>
-                </>
+                <span>Gửi tin nhắn test</span>
               )}
             </button>
 
