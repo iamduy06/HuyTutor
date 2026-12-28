@@ -250,6 +250,16 @@ export function normalizeCanonicalPath(pathname: string): string {
   return collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
 }
 
+const norm = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+
+function getLastPathSegment(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') return '';
+  const cleaned = rawUrl.split('#')[0].split('?')[0].trim().replace(/\/+$/g, '');
+  if (!cleaned) return '';
+  const parts = cleaned.split('/').filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1].toLowerCase() : '';
+}
+
 export function escapeHtml(text: string): string {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -858,12 +868,17 @@ export async function resolveRouteSeoData(
           : [];
         const articles: string[] = [];
         for (const item of secItems) {
-          const matchedProd = products.find(
-            (p) =>
+          const matchedProd = products.find((p) => {
+            if (!p) return false;
+            const pSlug = norm(p.slug);
+            const pTitle = norm(p.title);
+            const lastSeg = getLastPathSegment(item.target_url);
+            return Boolean(
               (item.product_id && (p.id === item.product_id || p.slug === item.product_id)) ||
-              (item.display_title && p.title.trim().toLowerCase() === item.display_title.trim().toLowerCase()) ||
-              (item.target_url && item.target_url.toLowerCase().includes(p.slug.toLowerCase()))
-          );
+                (item.display_title && pTitle && pTitle === norm(item.display_title)) ||
+                (lastSeg && pSlug && lastSeg === pSlug)
+            );
+          });
           if (matchedProd) {
             articles.push(renderProductArticleHtml(matchedProd));
           } else if (item.display_title?.trim()) {
@@ -1128,11 +1143,13 @@ export async function resolveRouteSeoData(
   // 6. Custom page (/p/:slug)
   else if (segments.length === 2 && segments[0] === 'p') {
     const slug = segments[1];
+    const normSlug = norm(slug);
     const matched =
       customPages.find(
         (p) =>
-          p.slug.toLowerCase() === slug.toLowerCase() ||
-          (Array.isArray(p.aliases) && p.aliases.some((a) => a.toLowerCase() === slug.toLowerCase()))
+          p &&
+          (norm(p.slug) === normSlug ||
+            (Array.isArray(p.aliases) && p.aliases.some((a) => norm(a) === normSlug)))
       ) ||
       (
         await getCachedJson<EdgePageDetailResponse>(
@@ -1171,8 +1188,9 @@ export async function resolveRouteSeoData(
   // 7. Category route (/category/:slug)
   else if (segments.length === 2 && segments[0] === 'category') {
     const catSlug = segments[1];
-    let matchedCat = categories.find((c) => c.slug.toLowerCase() === catSlug.toLowerCase());
-    let catProducts = products.filter((p) => p.category_slug?.toLowerCase() === catSlug.toLowerCase());
+    const normCatSlug = norm(catSlug);
+    let matchedCat = categories.find((c) => c && norm(c.slug) === normCatSlug);
+    let catProducts = products.filter((p) => p && norm(p.category_slug) === normCatSlug);
 
     if (!matchedCat) {
       const catRes = await getCachedJson<EdgeCategoryDetailResponse>(
@@ -1214,8 +1232,10 @@ export async function resolveRouteSeoData(
   }
   // 8. Product detail (/:categorySlug/:productSlug)
   else if (segments.length === 2) {
+    const reqCategorySlug = norm(segments[0]);
     const productSlug = segments[1];
-    let product = products.find((p) => p.slug.toLowerCase() === productSlug.toLowerCase());
+    const reqProductSlug = norm(productSlug);
+    let product = products.find((p) => p && norm(p.slug) === reqProductSlug);
     if (!product) {
       const prodRes = await getCachedJson<EdgeProductDetailResponse>(
         env,
@@ -1229,7 +1249,13 @@ export async function resolveRouteSeoData(
       }
     }
 
-    if (product) {
+    const catMatches =
+      !product?.category_slug || norm(product.category_slug) === reqCategorySlug;
+
+    if (product && catMatches) {
+      const catSlug = (product.category_slug || segments[0]).replace(/^\/+|\/+$/g, '');
+      const canonicalProductUrl = `${origin}/${encodeURIComponent(catSlug)}/${encodeURIComponent(product.slug)}`;
+      canonicalUrl = canonicalProductUrl;
       title = formatDocumentTitle(brandName, product.title);
       description = truncateDescription(
         product.short_desc || product.title,
@@ -1268,7 +1294,6 @@ export async function resolveRouteSeoData(
       if (product.category_name) productSchema.category = product.category_name;
       if (offers.length > 0) productSchema.offers = offers;
 
-      const catSlug = (product.category_slug || segments[0]).replace(/^\/+|\/+$/g, '');
       const catName = product.category_name || catSlug;
 
       graph.push(
@@ -1307,10 +1332,11 @@ export async function resolveRouteSeoData(
   // 9. Single segment (/:slug -> category or custom page)
   else if (segments.length === 1) {
     const singleSlug = segments[0];
-    const matchedCat = categories.find((c) => c.slug.toLowerCase() === singleSlug.toLowerCase());
+    const normSingleSlug = norm(singleSlug);
+    const matchedCat = categories.find((c) => c && norm(c.slug) === normSingleSlug);
     if (matchedCat) {
       const catProducts = products.filter(
-        (p) => p.category_slug?.toLowerCase() === matchedCat.slug.toLowerCase()
+        (p) => p && norm(p.category_slug) === norm(matchedCat.slug)
       );
       title = formatDocumentTitle(brandName, matchedCat.name);
       description = truncateDescription(
@@ -1337,9 +1363,9 @@ export async function resolveRouteSeoData(
       const matchedPage =
         customPages.find(
           (p) =>
-            p.slug.toLowerCase() === singleSlug.toLowerCase() ||
-            (Array.isArray(p.aliases) &&
-              p.aliases.some((a) => a.toLowerCase() === singleSlug.toLowerCase()))
+            p &&
+            (norm(p.slug) === normSingleSlug ||
+              (Array.isArray(p.aliases) && p.aliases.some((a) => norm(a) === normSingleSlug)))
         ) ||
         (
           await getCachedJson<EdgePageDetailResponse>(

@@ -803,21 +803,26 @@ export async function renderRouteAsMarkdown(
 
   // 8. Generic product detail route (/:categorySlug/:productSlug)
   if (segments.length === 2) {
+    const reqCategorySlug = safeDecodeSegment(rawSegments[0]);
     const productSlug = safeDecodeSegment(rawSegments[1]);
-    if (productSlug === null) {
+    if (reqCategorySlug === null || productSlug === null) {
       return buildFallbackMarkdown(origin);
     }
     const res = await fetchShopPublicJson<CatalogProductDetailResponse>(
       env,
       `/api/catalog/products/${encodeURIComponent(productSlug)}`
     );
-    if (!res?.product || res.product.is_active === false) {
+    const product = res?.product;
+    const catMatches =
+      !product?.category_slug ||
+      product.category_slug.trim().toLowerCase() === reqCategorySlug.trim().toLowerCase();
+    if (!product || product.is_active === false || !catMatches) {
       return buildFallbackMarkdown(
         origin,
         `Document \`${productSlug}\` was not found or is currently inactive.`
       );
     }
-    return renderProductMarkdown(res.product, origin);
+    return renderProductMarkdown(product, origin);
   }
 
   // 9. Single segment route (/:singleSegment -> category or custom page)

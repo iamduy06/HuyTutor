@@ -71,6 +71,7 @@ function appendVaryAccept(headers: Headers): void {
 }
 
 export const onRequest: PagesFunction = async (context) => {
+  context.passThroughOnException?.();
   const { request, env } = context;
   const url = new URL(request.url);
 
@@ -118,69 +119,73 @@ export const onRequest: PagesFunction = async (context) => {
     return responseWithHeaders;
   }
 
-  const seo = await resolveRouteSeoData(
-    url.pathname,
-    origin,
-    env,
-    context.waitUntil ? (p) => context.waitUntil(p) : undefined
-  );
+  try {
+    const seo = await resolveRouteSeoData(
+      url.pathname,
+      origin,
+      env,
+      context.waitUntil ? (p) => context.waitUntil(p) : undefined
+    );
 
-  const headTagsHtml = [
-    `<link rel="canonical" href="${escapeAttr(seo.canonicalUrl)}" />`,
-    `<meta property="og:type" content="${escapeAttr(seo.ogType)}" />`,
-    `<meta property="og:site_name" content="${escapeAttr(seo.siteName)}" />`,
-    `<meta property="og:locale" content="vi_VN" />`,
-    `<meta property="og:title" content="${escapeAttr(seo.title)}" />`,
-    `<meta property="og:description" content="${escapeAttr(seo.description)}" />`,
-    `<meta property="og:url" content="${escapeAttr(seo.canonicalUrl)}" />`,
-    `<meta property="og:image" content="${escapeAttr(seo.ogImage)}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="twitter:title" content="${escapeAttr(seo.title)}" />`,
-    `<meta name="twitter:description" content="${escapeAttr(seo.description)}" />`,
-    `<meta name="twitter:image" content="${escapeAttr(seo.ogImage)}" />`,
-    `<script type="application/ld+json">${seo.jsonLdScript}</script>`,
-  ].join('');
+    const headTagsHtml = [
+      `<link rel="canonical" href="${escapeAttr(seo.canonicalUrl)}" />`,
+      `<meta property="og:type" content="${escapeAttr(seo.ogType)}" />`,
+      `<meta property="og:site_name" content="${escapeAttr(seo.siteName)}" />`,
+      `<meta property="og:locale" content="vi_VN" />`,
+      `<meta property="og:title" content="${escapeAttr(seo.title)}" />`,
+      `<meta property="og:description" content="${escapeAttr(seo.description)}" />`,
+      `<meta property="og:url" content="${escapeAttr(seo.canonicalUrl)}" />`,
+      `<meta property="og:image" content="${escapeAttr(seo.ogImage)}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="${escapeAttr(seo.title)}" />`,
+      `<meta name="twitter:description" content="${escapeAttr(seo.description)}" />`,
+      `<meta name="twitter:image" content="${escapeAttr(seo.ogImage)}" />`,
+      `<script type="application/ld+json">${seo.jsonLdScript}</script>`,
+    ].join('');
 
-  return new HTMLRewriter()
-    .on('title', {
-      element(el) {
-        el.setInnerContent(seo.title);
-      },
-    })
-    .on('meta[name="description"]', {
-      element(el) {
-        el.setAttribute('content', seo.description);
-      },
-    })
-    .on('link[rel="canonical"]', {
-      element(el) {
-        el.remove();
-      },
-    })
-    .on('meta[property^="og:"]', {
-      element(el) {
-        el.remove();
-      },
-    })
-    .on('meta[name^="twitter:"]', {
-      element(el) {
-        el.remove();
-      },
-    })
-    .on('script[type="application/ld+json"]', {
-      element(el) {
-        el.remove();
-      },
-    })
-    .on('head', {
-      element(el) {
-        el.append(headTagsHtml, { html: true });
-      },
-    })
-    .on('div#root', {
-      element(el) {
-        el.setInnerContent(seo.rootHtml, { html: true });
-      },
-    })
-    .transform(responseWithHeaders);
+    return new HTMLRewriter()
+      .on('title', {
+        element(el) {
+          el.setInnerContent(seo.title);
+        },
+      })
+      .on('meta[name="description"]', {
+        element(el) {
+          el.setAttribute('content', seo.description);
+        },
+      })
+      .on('link[rel="canonical"]', {
+        element(el) {
+          el.remove();
+        },
+      })
+      .on('meta[property^="og:"]', {
+        element(el) {
+          el.remove();
+        },
+      })
+      .on('meta[name^="twitter:"]', {
+        element(el) {
+          el.remove();
+        },
+      })
+      .on('script[type="application/ld+json"]', {
+        element(el) {
+          el.remove();
+        },
+      })
+      .on('head', {
+        element(el) {
+          el.append(headTagsHtml, { html: true });
+        },
+      })
+      .on('div#root', {
+        element(el) {
+          el.setInnerContent(seo.rootHtml, { html: true });
+        },
+      })
+      .transform(responseWithHeaders);
+  } catch {
+    return responseWithHeaders;
+  }
 };

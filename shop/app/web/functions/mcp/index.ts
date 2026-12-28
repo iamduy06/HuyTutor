@@ -217,7 +217,7 @@ function sanitizeBlogSummary(post: PublicBlogPostSummary, origin: string): Recor
     reading_time_minutes: Number(post.reading_time_minutes) || 0,
     published_at: post.published_at ?? null,
     updated_at: post.updated_at ?? '',
-    url: `${origin}/blog/${post.slug}`,
+    url: `${origin}/blog/${encodeURIComponent(post.slug)}`,
   };
 }
 
@@ -304,7 +304,7 @@ async function handleListCategories(
       slug: category.slug,
       description: category.description,
       sort_order: Number(category.sort_order) || 0,
-      url: `${origin}/${category.slug}`,
+      url: `${origin}/${encodeURIComponent(category.slug)}`,
     }));
 
   const payload = { count: categories.length, categories };
