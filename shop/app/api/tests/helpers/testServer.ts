@@ -13,12 +13,25 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const apiRoot = path.resolve(__dirname, '..', '..');
 const distRouterPath = path.resolve(apiRoot, 'dist', 'routes', 'index.js');
-const srcRouterPath = path.resolve(apiRoot, 'src', 'routes', 'index.ts');
+const srcDir = path.resolve(apiRoot, 'src');
 
-// Ensure dist is built and fresh
+function getLatestSrcMtimeMs(dir: string): number {
+  let latest = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      latest = Math.max(latest, getLatestSrcMtimeMs(full));
+    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+      latest = Math.max(latest, fs.statSync(full).mtimeMs);
+    }
+  }
+  return latest;
+}
+
+// Ensure dist is built and fresh against all TypeScript sources under src/
 if (
   !fs.existsSync(distRouterPath) ||
-  (fs.existsSync(srcRouterPath) && fs.statSync(srcRouterPath).mtimeMs > fs.statSync(distRouterPath).mtimeMs)
+  (fs.existsSync(srcDir) && getLatestSrcMtimeMs(srcDir) > fs.statSync(distRouterPath).mtimeMs)
 ) {
   execSync('npm run build', { cwd: apiRoot, stdio: 'ignore' });
 }

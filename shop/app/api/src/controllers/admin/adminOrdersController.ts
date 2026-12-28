@@ -90,10 +90,14 @@ export const adminOrdersController = {
         return;
       }
 
-      // Xử lý thời gian thanh toán thực tế do admin nhập (datetime-local hoặc ISO)
+      // Xử lý thời gian thanh toán thực tế do admin nhập (datetime-local hoặc ISO; mặc định UTC+7 nếu thiếu offset)
       let paidAtIso = new Date().toISOString();
       if (req.body?.paidAt) {
-        const parsedDate = new Date(req.body.paidAt);
+        const rawPaidAt = String(req.body.paidAt).trim();
+        const normalizedPaidAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(rawPaidAt)
+          ? `${rawPaidAt}+07:00`
+          : rawPaidAt;
+        const parsedDate = new Date(normalizedPaidAt);
         if (!isNaN(parsedDate.getTime())) {
           paidAtIso = parsedDate.toISOString();
         }

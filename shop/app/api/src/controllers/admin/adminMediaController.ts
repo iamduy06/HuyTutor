@@ -145,9 +145,10 @@ async function findMediaUsagesInSystem(
       for (const u of resolvedUsages) {
         const matchedTarget = targets.find((t) => {
           const cleanTarget = normalizeR2ComparableKey(t.key, r2Domain);
-          const cleanUsageKey = normalizeR2ComparableKey(u.key, r2Domain);
+          const cleanUsageKey = normalizeR2ComparableKey(u.key, r2Domain).trim();
+          if (!cleanUsageKey) return false;
           return (
-            t.patterns.some((p) => u.key.includes(p) || p.includes(u.key)) ||
+            t.patterns.some((p) => cleanUsageKey.includes(p) || p.includes(cleanUsageKey)) ||
             (Boolean(cleanTarget) &&
               (cleanTarget === cleanUsageKey ||
                 cleanUsageKey.endsWith(cleanTarget) ||
