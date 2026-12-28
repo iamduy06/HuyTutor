@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { AdminBlogCms } from '../components/admin/cms/AdminBlogCms';
 import { AdminCampaignFrameCms } from '../components/admin/cms/AdminCampaignFrameCms';
@@ -77,24 +77,27 @@ export const AdminPage: React.FC = () => {
     refreshAdminUtilityPages().catch(() => {});
   }, []);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>(() => {
-    if (typeof window !== 'undefined') {
-      const urlParams = new URLSearchParams(window.location.search);
-      const tabParam = urlParams.get('tab') as AdminTab;
-      if (tabParam && VALID_ADMIN_TABS.includes(tabParam)) {
-        return tabParam;
-      }
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTabParam = searchParams.get('tab') as AdminTab | null;
+  const resolvedUrlTab: AdminTab =
+    urlTabParam && VALID_ADMIN_TABS.includes(urlTabParam) ? urlTabParam : 'products';
+
+  const [activeTab, setActiveTab] = useState<AdminTab>(resolvedUrlTab);
+  const [mountedTabs, setMountedTabs] = useState<Set<AdminTab>>(() => new Set([resolvedUrlTab]));
+
+  useEffect(() => {
+    if (urlTabParam && VALID_ADMIN_TABS.includes(urlTabParam) && urlTabParam !== activeTab) {
+      setActiveTab(urlTabParam);
+      setMountedTabs((prev) => (prev.has(urlTabParam) ? prev : new Set(prev).add(urlTabParam)));
     }
-    return 'products';
-  });
+  }, [urlTabParam]);
 
   const switchTab = (tab: AdminTab) => {
     setActiveTab(tab);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      url.searchParams.set('tab', tab);
-      window.history.replaceState({}, '', url.toString());
-    }
+    setMountedTabs((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', tab);
+    setSearchParams(nextParams, { replace: false });
   };
 
   const [loading, setLoading] = useState(true);
@@ -315,85 +318,132 @@ export const AdminPage: React.FC = () => {
               </div>
             )}
 
-            {activeTab === 'homepage_cms' && <AdminHomepageCms />}
-
-            {activeTab === 'category_cms' && <AdminCategoryCms />}
-
-            {activeTab === 'product_detail_cms' && (
-              <AdminProductDetailTab
-                products={products}
-                setProducts={setProducts}
-                selectedDetailProductSlug={selectedDetailProductSlug}
-                setSelectedDetailProductSlug={setSelectedDetailProductSlug}
-                onGoToProductsTab={() => switchTab('products')}
-                onEditBasicProduct={(prod) => {
-                  setPendingEditProduct(prod);
-                  switchTab('products');
-                }}
-                showToast={showToast}
-              />
+            {mountedTabs.has('homepage_cms') && (
+              <div className={activeTab === 'homepage_cms' ? '' : 'hidden'}>
+                <AdminHomepageCms />
+              </div>
             )}
 
-            {activeTab === 'combo_cms' && <AdminComboCms />}
-
-            {activeTab === 'flashcard_cms' && <AdminFlashcardCms />}
-
-            {activeTab === 'utility_cms' && <AdminUtilityPagesCms />}
-
-            {activeTab === 'campaign_cms' && <AdminCampaignFrameCms />}
-
-            {activeTab === 'products' && (
-              <AdminProductsTab
-                products={products}
-                categories={categories}
-                flashcardDecks={flashcardDecks}
-                loading={loading}
-                pendingEditProduct={pendingEditProduct}
-                onClearPendingEditProduct={() => setPendingEditProduct(null)}
-                onOpenDetailCms={(slug) => {
-                  setSelectedDetailProductSlug(slug);
-                  switchTab('product_detail_cms');
-                }}
-                loadOverview={loadOverview}
-                refreshCatalog={refreshCatalog}
-                showToast={showToast}
-              />
+            {mountedTabs.has('category_cms') && (
+              <div className={activeTab === 'category_cms' ? '' : 'hidden'}>
+                <AdminCategoryCms />
+              </div>
             )}
 
-            {activeTab === 'orders' && (
-              <AdminOrdersTab
-                orders={orders}
-                siteConfigs={siteConfigs}
-                updateSiteConfig={updateSiteConfig}
-                loadOverview={loadOverview}
-                showToast={showToast}
-              />
+            {mountedTabs.has('product_detail_cms') && (
+              <div className={activeTab === 'product_detail_cms' ? '' : 'hidden'}>
+                <AdminProductDetailTab
+                  products={products}
+                  setProducts={setProducts}
+                  selectedDetailProductSlug={selectedDetailProductSlug}
+                  setSelectedDetailProductSlug={setSelectedDetailProductSlug}
+                  onGoToProductsTab={() => switchTab('products')}
+                  onEditBasicProduct={(prod) => {
+                    setPendingEditProduct(prod);
+                    switchTab('products');
+                  }}
+                  refreshCatalog={refreshCatalog}
+                  showToast={showToast}
+                />
+              </div>
             )}
 
-            {activeTab === 'mapping' && <AdminMappingTab />}
-
-            {activeTab === 'users' && (
-              <AdminUsersTab
-                adminUsers={adminUsers}
-                setAdminUsers={setAdminUsers}
-                products={products}
-                loadOverview={loadOverview}
-                showToast={showToast}
-              />
+            {mountedTabs.has('combo_cms') && (
+              <div className={activeTab === 'combo_cms' ? '' : 'hidden'}>
+                <AdminComboCms />
+              </div>
             )}
 
-            {activeTab === 'configs' && (
-              <AdminConfigsTab
-                adminMenus={adminMenus}
-                setAdminMenus={setAdminMenus}
-                refreshCatalog={refreshCatalog}
-                showToast={showToast}
-              />
+            {mountedTabs.has('flashcard_cms') && (
+              <div className={activeTab === 'flashcard_cms' ? '' : 'hidden'}>
+                <AdminFlashcardCms />
+              </div>
             )}
 
-            {activeTab === 'media' && <AdminMediaManager />}
+            {mountedTabs.has('utility_cms') && (
+              <div className={activeTab === 'utility_cms' ? '' : 'hidden'}>
+                <AdminUtilityPagesCms />
+              </div>
+            )}
 
-            {activeTab === 'blog_cms' && <AdminBlogCms />}
+            {mountedTabs.has('campaign_cms') && (
+              <div className={activeTab === 'campaign_cms' ? '' : 'hidden'}>
+                <AdminCampaignFrameCms />
+              </div>
+            )}
+
+            {mountedTabs.has('products') && (
+              <div className={activeTab === 'products' ? '' : 'hidden'}>
+                <AdminProductsTab
+                  products={products}
+                  categories={categories}
+                  flashcardDecks={flashcardDecks}
+                  loading={loading}
+                  pendingEditProduct={pendingEditProduct}
+                  onClearPendingEditProduct={() => setPendingEditProduct(null)}
+                  onOpenDetailCms={(slug) => {
+                    setSelectedDetailProductSlug(slug);
+                    switchTab('product_detail_cms');
+                  }}
+                  loadOverview={loadOverview}
+                  refreshCatalog={refreshCatalog}
+                  showToast={showToast}
+                />
+              </div>
+            )}
+
+            {mountedTabs.has('orders') && (
+              <div className={activeTab === 'orders' ? '' : 'hidden'}>
+                <AdminOrdersTab
+                  orders={orders}
+                  siteConfigs={siteConfigs}
+                  updateSiteConfig={updateSiteConfig}
+                  loadOverview={loadOverview}
+                  showToast={showToast}
+                />
+              </div>
+            )}
+
+            {mountedTabs.has('mapping') && (
+              <div className={activeTab === 'mapping' ? '' : 'hidden'}>
+                <AdminMappingTab />
+              </div>
+            )}
+
+            {mountedTabs.has('users') && (
+              <div className={activeTab === 'users' ? '' : 'hidden'}>
+                <AdminUsersTab
+                  adminUsers={adminUsers}
+                  setAdminUsers={setAdminUsers}
+                  products={products}
+                  loadOverview={loadOverview}
+                  showToast={showToast}
+                />
+              </div>
+            )}
+
+            {mountedTabs.has('configs') && (
+              <div className={activeTab === 'configs' ? '' : 'hidden'}>
+                <AdminConfigsTab
+                  adminMenus={adminMenus}
+                  setAdminMenus={setAdminMenus}
+                  refreshCatalog={refreshCatalog}
+                  showToast={showToast}
+                />
+              </div>
+            )}
+
+            {mountedTabs.has('media') && (
+              <div className={activeTab === 'media' ? '' : 'hidden'}>
+                <AdminMediaManager />
+              </div>
+            )}
+
+            {mountedTabs.has('blog_cms') && (
+              <div className={activeTab === 'blog_cms' ? '' : 'hidden'}>
+                <AdminBlogCms />
+              </div>
+            )}
           </main>
         </div>
       </div>

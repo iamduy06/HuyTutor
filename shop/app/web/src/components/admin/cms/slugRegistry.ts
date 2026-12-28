@@ -1,9 +1,9 @@
 /**
  * HUY TUTOR - CAMPAIGN FRAME SLUG REGISTRY MODULE
- * File: shop/app/web/src/utils/slugRegistry.ts
+ * File: shop/app/web/src/components/admin/cms/slugRegistry.ts
  *
  * Single Source of Truth for all static & dynamic routes/slugs in web shop.
- * Used by AdminCampaignFrameCms and ProductImageFrame.
+ * Used by AdminCampaignFrameCms.
  * Tuân thủ quy chuẩn: GEMINI.md & strict-env-urls (không hardcode URL/domain, dùng relative path)
  */
 
@@ -301,39 +301,6 @@ function deselectAllSlugs(
   return Array.from(currentSet);
 }
 
-/**
- * Kiểm tra xem một đường dẫn (rawPath) có khớp với danh sách applied_slugs hay không
- * theo chế độ matchMode: 'exact' | 'include_children'
- */
-function isPathMatchingAppliedSlugs(
-  rawPath: string,
-  appliedSlugs: string[],
-  matchMode: CampaignSlugMatchMode = 'exact'
-): boolean {
-  if (!appliedSlugs || appliedSlugs.length === 0) return false;
-
-  // Chuẩn hóa path: bỏ trailing slash (trừ root '/'), nếu rỗng thì là '/'
-  const normalizedPath = rawPath.replace(/\/+$/, '') || '/';
-  const appliedSet = new Set(appliedSlugs.map((s) => s.replace(/\/+$/, '') || '/'));
-
-  if (matchMode === 'exact') {
-    return appliedSet.has(normalizedPath);
-  }
-
-  // matchMode === 'include_children'
-  for (const slug of appliedSet) {
-    if (slug === '/') {
-      if (normalizedPath === '/') return true;
-    } else {
-      if (normalizedPath === slug || normalizedPath.startsWith(slug + '/')) {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
 export const slugRegistry = {
   SLUG_GROUPS,
   extractAllSlugs,
@@ -341,5 +308,4 @@ export const slugRegistry = {
   isSlugSelected,
   selectAllSlugs,
   deselectAllSlugs,
-  isPathMatchingAppliedSlugs,
 };

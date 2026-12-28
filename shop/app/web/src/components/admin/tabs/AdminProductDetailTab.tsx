@@ -13,6 +13,7 @@ interface AdminProductDetailTabProps {
   setSelectedDetailProductSlug: (slug: string) => void;
   onGoToProductsTab: () => void;
   onEditBasicProduct: (product: Product) => void;
+  refreshCatalog: () => Promise<void>;
   showToast: (message: string) => void;
 }
 
@@ -23,6 +24,7 @@ export const AdminProductDetailTab: React.FC<AdminProductDetailTabProps> = ({
   setSelectedDetailProductSlug,
   onGoToProductsTab,
   onEditBasicProduct,
+  refreshCatalog,
   showToast,
 }) => {
   const [currentDetailProduct, setCurrentDetailProduct] = useState<Partial<Product> | null>(null);
@@ -87,6 +89,7 @@ export const AdminProductDetailTab: React.FC<AdminProductDetailTabProps> = ({
           p.slug === payloadToSave.slug ? { ...p, ...payloadToSave } : p
         )
       );
+      await refreshCatalog();
       showToast(`Đã lưu cấu hình Trang cấp 2 cho "${currentDetailProduct.title}" thành công!`);
     } catch (err: any) {
       const detailed = getClientErrorMessage(err, true);
