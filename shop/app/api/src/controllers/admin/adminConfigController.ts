@@ -12,6 +12,45 @@ import {
 import { adminMediaController } from './adminMediaController';
 import type { MediaUsageResolver } from '../../types/dbTypes';
 
+function sanitizeTelegramConfigForAdmin(raw: any): Record<string, any> {
+  const cfg = raw && typeof raw === 'object' ? raw : {};
+  const dbToken = typeof cfg.bot_token === 'string' ? cfg.bot_token.trim() : '';
+  const envToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+  const parsedThread =
+    cfg.message_thread_id !== undefined &&
+    cfg.message_thread_id !== null &&
+    cfg.message_thread_id !== ''
+      ? Number(cfg.message_thread_id)
+      : NaN;
+  const normalizedThreadId =
+    Number.isInteger(parsedThread) && parsedThread > 0 ? parsedThread : null;
+
+  return {
+    is_active: cfg.is_active !== undefined ? Boolean(cfg.is_active) : true,
+    notify_on_order_created:
+      cfg.notify_on_order_created !== undefined
+        ? Boolean(cfg.notify_on_order_created)
+        : true,
+    notify_on_order_paid:
+      cfg.notify_on_order_paid !== undefined
+        ? Boolean(cfg.notify_on_order_paid)
+        : true,
+    notify_on_order_rejected:
+      cfg.notify_on_order_rejected !== undefined
+        ? Boolean(cfg.notify_on_order_rejected)
+        : true,
+    chat_id: typeof cfg.chat_id === 'string' ? cfg.chat_id.trim() : '',
+    message_thread_id: normalizedThreadId,
+    bot_token: '',
+    has_bot_token: Boolean(dbToken || envToken),
+    bot_token_preview: dbToken
+      ? `${dbToken.slice(0, 8)}...`
+      : envToken
+      ? 'ENV'
+      : '',
+  };
+}
+
 function createWithUsageResolver(resolver?: MediaUsageResolver) {
   return {
     /**
@@ -21,9 +60,21 @@ function createWithUsageResolver(resolver?: MediaUsageResolver) {
     async getSiteConfigs(_req: Request, res: Response): Promise<void> {
       try {
         const configs = await dbService.getSiteConfigs();
+        const safeConfigs = configs
+          ? {
+              ...configs,
+              ...(configs.telegram_notifications
+                ? {
+                    telegram_notifications: sanitizeTelegramConfigForAdmin(
+                      configs.telegram_notifications
+                    ),
+                  }
+                : {}),
+            }
+          : configs;
         res.json({
           ok: true,
-          configs,
+          configs: safeConfigs,
         });
       } catch (err: any) {
         res.status(500).json({
@@ -58,11 +109,60 @@ function createWithUsageResolver(resolver?: MediaUsageResolver) {
           }
           value = normalized;
         }
+        if (key === 'telegram_notifications' && value && typeof value === 'object') {
+          const existingConfigs = await dbService.getSiteConfigs();
+          const existing = (existingConfigs?.telegram_notifications || {}) as Record<string, any>;
+          const incomingToken =
+            typeof value.bot_token === 'string' ? value.bot_token.trim() : '';
+          const shouldClearToken = value.clear_bot_token === true;
+          const preservedToken =
+            typeof existing.bot_token === 'string' ? existing.bot_token.trim() : '';
+          const nextToken = shouldClearToken
+            ? ''
+            : incomingToken || preservedToken;
+
+          const rawThread = value.message_thread_id;
+          const parsedThread =
+            rawThread !== undefined && rawThread !== null && String(rawThread).trim() !== ''
+              ? Number(String(rawThread).trim())
+              : NaN;
+          const nextThreadId =
+            Number.isInteger(parsedThread) && parsedThread > 0 ? parsedThread : null;
+
+          value = {
+            is_active:
+              value.is_active !== undefined ? Boolean(value.is_active) : Boolean(existing.is_active ?? true),
+            notify_on_order_created:
+              value.notify_on_order_created !== undefined
+                ? Boolean(value.notify_on_order_created)
+                : Boolean(existing.notify_on_order_created ?? true),
+            notify_on_order_paid:
+              value.notify_on_order_paid !== undefined
+                ? Boolean(value.notify_on_order_paid)
+                : Boolean(existing.notify_on_order_paid ?? true),
+            notify_on_order_rejected:
+              value.notify_on_order_rejected !== undefined
+                ? Boolean(value.notify_on_order_rejected)
+                : Boolean(existing.notify_on_order_rejected ?? true),
+            chat_id:
+              typeof value.chat_id === 'string'
+                ? value.chat_id.trim()
+                : typeof existing.chat_id === 'string'
+                ? existing.chat_id.trim()
+                : '',
+            message_thread_id: nextThreadId,
+            bot_token: nextToken,
+          };
+        }
         const updatedValue = await dbService.updateSiteConfig(key, value);
+        const responseValue =
+          key === 'telegram_notifications'
+            ? sanitizeTelegramConfigForAdmin(updatedValue)
+            : updatedValue;
         res.json({
           ok: true,
           key,
-          value: updatedValue,
+          value: responseValue,
           message: `Đã cập nhật cấu hình "${key}" thành công.`,
         });
       } catch (err: any) {
@@ -145,10 +245,26 @@ function createWithUsageResolver(resolver?: MediaUsageResolver) {
      */
     async testTelegramNotification(req: Request, res: Response): Promise<void> {
       try {
-        const { chat_id, bot_token } = req.body || {};
+        const { chat_id, bot_token, message_thread_id } = req.body || {};
+        const hasThreadKey =
+          req.body && Object.prototype.hasOwnProperty.call(req.body, 'message_thread_id');
+        const parsedThread =
+          message_thread_id !== undefined &&
+          message_thread_id !== null &&
+          String(message_thread_id).trim() !== ''
+            ? Number(String(message_thread_id).trim())
+            : NaN;
         const result = await telegramService.sendTestMessage({
           chat_id: chat_id ? String(chat_id).trim() : undefined,
           bot_token: bot_token ? String(bot_token).trim() : undefined,
+          ...(hasThreadKey
+            ? {
+                message_thread_id:
+                  Number.isInteger(parsedThread) && parsedThread > 0
+                    ? parsedThread
+                    : null,
+              }
+            : {}),
         });
 
         if (!result.ok) {

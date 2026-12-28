@@ -263,6 +263,7 @@ export interface TelegramNotificationConfig {
   notify_on_order_paid: boolean;
   notify_on_order_rejected?: boolean;
   chat_id: string;
+  message_thread_id?: number | null;
   bot_token: string;
 }
 
@@ -355,6 +356,7 @@ export const INITIAL_SITE_CONFIGS: SiteConfigs = {
     notify_on_order_paid: true,
     notify_on_order_rejected: true,
     chat_id: '',
+    message_thread_id: null,
     bot_token: '',
   },
   google_analytics: {

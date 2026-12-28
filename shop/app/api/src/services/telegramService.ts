@@ -22,6 +22,16 @@ function getTelegramApiUrl(botToken: string): string {
 }
 
 /**
+ * Chuẩn hóa message_thread_id (Telegram Forum Topic ID) sang số nguyên dương hợp lệ.
+ */
+function parseThreadId(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const num = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isInteger(num) || num <= 0) return undefined;
+  return num;
+}
+
+/**
  * Lấy nhãn cổng thanh toán VietQR động từ biến môi trường SEPAY_BANK_NAME
  * Tuyệt đối không hardcode tên ngân hàng hay số tài khoản.
  */
@@ -83,6 +93,7 @@ export const telegramService = {
     config: TelegramNotificationConfig;
     effectiveChatId: string;
     effectiveBotToken: string;
+    effectiveThreadId?: number;
   }> {
     try {
       const siteConfigs = await dbService.getSiteConfigs();
@@ -91,6 +102,7 @@ export const telegramService = {
 
       const envChatId = process.env.TELEGRAM_CHAT_ID?.trim() || '';
       const envBotToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+      const envThreadId = parseThreadId(process.env.TELEGRAM_THREAD_ID);
 
       const effectiveChatId = (
         dbConfig.chat_id?.trim() ||
@@ -101,6 +113,9 @@ export const telegramService = {
         dbConfig.bot_token?.trim() ||
         envBotToken
       ).trim();
+
+      const effectiveThreadId =
+        parseThreadId(dbConfig.message_thread_id) ?? envThreadId;
 
       const config: TelegramNotificationConfig = {
         is_active:
@@ -118,6 +133,7 @@ export const telegramService = {
             ? Boolean(dbConfig.notify_on_order_rejected)
             : true,
         chat_id: effectiveChatId,
+        message_thread_id: effectiveThreadId ?? null,
         bot_token: effectiveBotToken,
       };
 
@@ -125,6 +141,7 @@ export const telegramService = {
         config,
         effectiveChatId,
         effectiveBotToken,
+        effectiveThreadId,
       };
     } catch (err: any) {
       console.warn(
@@ -134,6 +151,7 @@ export const telegramService = {
 
       const envChatId = process.env.TELEGRAM_CHAT_ID?.trim() || '';
       const envBotToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+      const envThreadId = parseThreadId(process.env.TELEGRAM_THREAD_ID);
 
       return {
         config: {
@@ -142,10 +160,12 @@ export const telegramService = {
           notify_on_order_paid: true,
           notify_on_order_rejected: true,
           chat_id: envChatId,
+          message_thread_id: envThreadId ?? null,
           bot_token: envBotToken,
         },
         effectiveChatId: envChatId,
         effectiveBotToken: envBotToken,
+        effectiveThreadId: envThreadId,
       };
     }
   },
@@ -156,12 +176,22 @@ export const telegramService = {
    */
   async sendTelegramMessage(
     htmlText: string,
-    options?: { botToken?: string; chatId?: string }
+    options?: {
+      botToken?: string;
+      chatId?: string;
+      messageThreadId?: number | null;
+    }
   ): Promise<TelegramTestResult> {
     try {
       const resolved = await this.getResolvedConfig();
       const token = options?.botToken?.trim() || resolved.effectiveBotToken;
       const chatId = options?.chatId?.trim() || resolved.effectiveChatId;
+      const threadId =
+        options && 'messageThreadId' in options
+          ? options.messageThreadId === null
+            ? undefined
+            : parseThreadId(options.messageThreadId)
+          : resolved.effectiveThreadId;
 
       if (!token) {
         return {
@@ -194,6 +224,7 @@ export const telegramService = {
           },
           body: JSON.stringify({
             chat_id: chatId,
+            ...(threadId ? { message_thread_id: threadId } : {}),
             text: htmlText,
             parse_mode: 'HTML',
             disable_web_page_preview: true,
@@ -206,9 +237,14 @@ export const telegramService = {
         const responseData: any = await response.json().catch(() => null);
 
         if (!response.ok || !responseData?.ok) {
-          const errorDesc =
+          const rawDesc =
             responseData?.description ||
             `HTTP ${response.status} ${response.statusText}`;
+          const topicHint =
+            /TOPIC_CLOSED|message thread not found/i.test(rawDesc)
+              ? ' (Gợi ý: nhóm bật Topics/Forum — vui lòng kiểm tra lại Topic ID / message_thread_id hoặc mở lại Topic).'
+              : '';
+          const errorDesc = `${rawDesc}${topicHint}`;
           console.warn(
             `[telegramService] Telegram API trả về lỗi: ${errorDesc}`,
             responseData
@@ -216,7 +252,7 @@ export const telegramService = {
           return {
             ok: false,
             error: `Telegram API error: ${errorDesc}`,
-            details: responseData || { status: response.status },
+            details: responseData || { status: response.status, threadId },
           };
         }
 
@@ -267,6 +303,12 @@ export const telegramService = {
     const effectiveChatId = (
       customConfig?.chat_id?.trim() || resolved.effectiveChatId
     ).trim();
+    const effectiveThreadId =
+      customConfig && 'message_thread_id' in customConfig
+        ? customConfig.message_thread_id === null
+          ? undefined
+          : parseThreadId(customConfig.message_thread_id)
+        : resolved.effectiveThreadId;
 
     if (!effectiveBotToken) {
       return {
@@ -297,6 +339,9 @@ export const telegramService = {
       `💬 <b>Nhóm nhận tin (Chat ID):</b> <code>${escapeTelegramHtml(
         effectiveChatId
       )}</code>`,
+      ...(effectiveThreadId
+        ? [`🧵 <b>Topic (Thread ID):</b> <code>${effectiveThreadId}</code>`]
+        : []),
       `⏰ <b>Thời gian kiểm tra:</b> ${escapeTelegramHtml(timeStr)}`,
       '━━━━━━━━━━━━━━━━━━━━',
       '<i>Tin nhắn này được gửi từ nút [Gửi tin nhắn test] tại Admin CMS Huy Tutor.</i>',
@@ -305,6 +350,7 @@ export const telegramService = {
     return this.sendTelegramMessage(testHtml, {
       botToken: effectiveBotToken,
       chatId: effectiveChatId,
+      messageThreadId: effectiveThreadId ?? null,
     });
   },
 
@@ -314,7 +360,7 @@ export const telegramService = {
   async notifyNewOrderCreated(order: SeedOrder | any): Promise<void> {
     try {
       if (!order) return;
-      const { config, effectiveBotToken, effectiveChatId } =
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
         await this.getResolvedConfig();
 
       if (!config.is_active || !config.notify_on_order_created) {
@@ -388,10 +434,17 @@ export const telegramService = {
       );
 
       const messageHtml = lines.join('\n');
-      await this.sendTelegramMessage(messageHtml, {
+      const sendRes = await this.sendTelegramMessage(messageHtml, {
         botToken: effectiveBotToken,
         chatId: effectiveChatId,
+        messageThreadId: effectiveThreadId ?? null,
       });
+      if (!sendRes.ok) {
+        console.warn(
+          `[telegramService.notifyNewOrderCreated] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+          sendRes.details
+        );
+      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyNewOrderCreated] Lỗi gửi thông báo đơn hàng mới:',
@@ -406,7 +459,7 @@ export const telegramService = {
   async notifyAwaitingQuoteOrderCreated(order: SeedOrder | any): Promise<void> {
     try {
       if (!order) return;
-      const { config, effectiveBotToken, effectiveChatId } =
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
         await this.getResolvedConfig();
 
       if (!config.is_active) return;
@@ -437,10 +490,17 @@ export const telegramService = {
         `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(orderTime)}`,
       ];
 
-      await this.sendTelegramMessage(lines.join('\n'), {
+      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
         botToken: effectiveBotToken,
         chatId: effectiveChatId,
+        messageThreadId: effectiveThreadId ?? null,
       });
+      if (!sendRes.ok) {
+        console.warn(
+          `[telegramService.notifyAwaitingQuoteOrderCreated] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+          sendRes.details
+        );
+      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyAwaitingQuoteOrderCreated] Lỗi gửi thông báo:',
@@ -462,7 +522,7 @@ export const telegramService = {
   ): Promise<void> {
     try {
       if (!order) return;
-      const { config, effectiveBotToken, effectiveChatId } =
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
         await this.getResolvedConfig();
 
       if (!config.is_active || !config.notify_on_order_paid) {
@@ -541,10 +601,17 @@ export const telegramService = {
       ];
 
       const messageHtml = lines.join('\n');
-      await this.sendTelegramMessage(messageHtml, {
+      const sendRes = await this.sendTelegramMessage(messageHtml, {
         botToken: effectiveBotToken,
         chatId: effectiveChatId,
+        messageThreadId: effectiveThreadId ?? null,
       });
+      if (!sendRes.ok) {
+        console.warn(
+          `[telegramService.notifyOrderPaid] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+          sendRes.details
+        );
+      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyOrderPaid] Lỗi gửi thông báo thanh toán thành công:',
@@ -563,7 +630,7 @@ export const telegramService = {
   ): Promise<void> {
     try {
       if (!order) return;
-      const { config, effectiveBotToken, effectiveChatId } =
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
         await this.getResolvedConfig();
 
       if (!config.is_active || config.notify_on_order_rejected === false) {
@@ -625,10 +692,17 @@ export const telegramService = {
         `⏰ <b>Thời gian:</b> ${escapeTelegramHtml(rejectedTime)}`,
       ];
 
-      await this.sendTelegramMessage(lines.join('\n'), {
+      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
         botToken: effectiveBotToken,
         chatId: effectiveChatId,
+        messageThreadId: effectiveThreadId ?? null,
       });
+      if (!sendRes.ok) {
+        console.warn(
+          `[telegramService.notifyOrderRejected] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+          sendRes.details
+        );
+      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyOrderRejected] Lỗi gửi thông báo từ chối đơn hàng:',
@@ -650,7 +724,7 @@ export const telegramService = {
   ): Promise<void> {
     try {
       if (!order) return;
-      const { config, effectiveBotToken, effectiveChatId } =
+      const { config, effectiveBotToken, effectiveChatId, effectiveThreadId } =
         await this.getResolvedConfig();
 
       if (!config.is_active) {
@@ -700,10 +774,17 @@ export const telegramService = {
         `⏰ <b>Thời điểm nhận Webhook:</b> ${escapeTelegramHtml(eventTime)}`,
       ];
 
-      await this.sendTelegramMessage(lines.join('\n'), {
+      const sendRes = await this.sendTelegramMessage(lines.join('\n'), {
         botToken: effectiveBotToken,
         chatId: effectiveChatId,
+        messageThreadId: effectiveThreadId ?? null,
       });
+      if (!sendRes.ok) {
+        console.warn(
+          `[telegramService.notifyLateWebhookOnRejectedOrder] Gửi thất bại cho đơn ${orderCode}: ${sendRes.error}`,
+          sendRes.details
+        );
+      }
     } catch (err: any) {
       console.warn(
         '[telegramService.notifyLateWebhookOnRejectedOrder] Lỗi gửi cảnh báo webhook muộn:',
