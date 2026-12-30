@@ -21,17 +21,6 @@ function formatBlogDate(dateStr?: string | null): string {
   });
 }
 
-function updateMetaDescription(content: string): void {
-  if (typeof document === 'undefined') return;
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-  if (!meta) {
-    meta = document.createElement('meta');
-    meta.name = 'description';
-    document.head.appendChild(meta);
-  }
-  meta.content = content;
-}
-
 interface BlogArticleHtmlBodyProps {
   html: string;
   containerRef: React.RefObject<HTMLDivElement>;
@@ -134,7 +123,6 @@ export const BlogDetailPage: React.FC = () => {
     if (isNotFound) {
       seoService.applyDocumentTitle(brand, siteConfigs?.page_titles?.not_found);
       const notFoundDesc = 'Bài viết không tồn tại hoặc hiện đang tạm ẩn trên hệ thống Huy Tutor.';
-      updateMetaDescription(notFoundDesc);
       seoService.syncSeoMetaTags({
         title: seoService.formatDocumentTitle(brand, siteConfigs?.page_titles?.not_found) || document.title,
         description: notFoundDesc,
@@ -155,9 +143,6 @@ export const BlogDetailPage: React.FC = () => {
     seoService.applyDocumentTitle(brand, pageName);
 
     const effectiveDesc = (post.meta_description || post.excerpt || post.title || '').trim();
-    if (effectiveDesc) {
-      updateMetaDescription(effectiveDesc);
-    }
     seoService.syncSeoMetaTags({
       title: seoService.formatDocumentTitle(brand, pageName) || document.title,
       description: effectiveDesc,

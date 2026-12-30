@@ -19,17 +19,6 @@ function formatBlogDate(dateStr?: string | null): string {
   });
 }
 
-function updateMetaDescription(content: string): void {
-  if (typeof document === 'undefined') return;
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-  if (!meta) {
-    meta = document.createElement('meta');
-    meta.name = 'description';
-    document.head.appendChild(meta);
-  }
-  meta.content = content;
-}
-
 export const BlogListPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { menus, siteConfigs } = useStore();
@@ -144,7 +133,6 @@ export const BlogListPage: React.FC = () => {
     const desc =
       activeCategoryObj?.description?.trim() ||
       'Chuyên trang chia sẻ kiến thức, phương pháp ôn thi THPT, kinh nghiệm giảng dạy và tài liệu học tập chất lượng từ Huy Tutor.';
-    updateMetaDescription(desc);
     seoService.syncSeoMetaTags({
       title: seoService.formatDocumentTitle(brand, pageName) || document.title,
       description: desc,

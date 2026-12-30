@@ -17,6 +17,15 @@ export interface PublicProductSpec {
   val: string;
 }
 
+export interface PublicBlockItem {
+  id?: string;
+  type?: string;
+  title_label?: string;
+  is_active?: boolean;
+  sort_order?: number;
+  config?: Record<string, unknown>;
+}
+
 export interface PublicProduct {
   id: string;
   category_id: string;
@@ -36,6 +45,9 @@ export interface PublicProduct {
   is_featured: boolean;
   is_combo_eligible: boolean;
   is_active: boolean;
+  is_free?: boolean;
+  download_url?: string;
+  detail_blocks?: PublicBlockItem[];
   formats: PublicProductFormat[];
 }
 
@@ -46,6 +58,7 @@ export interface PublicCategory {
   description: string;
   sort_order: number;
   is_active: boolean;
+  blocks?: PublicBlockItem[];
 }
 
 export interface PublicComboRule {

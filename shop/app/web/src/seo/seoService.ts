@@ -31,6 +31,100 @@ function cleanText(raw?: string | null): string {
   return String(raw).replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function decodeHtmlEntities(input: string): string {
+  const namedMap: Record<string, string> = {
+    nbsp: ' ',
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    ndash: '–',
+    mdash: '—',
+    hellip: '…',
+    lsquo: '‘',
+    rsquo: '’',
+    ldquo: '“',
+    rdquo: '”',
+  };
+
+  // Decode named entities first so double-encoded entities like &amp;#9662; become &#9662;
+  const afterNamed = input.replace(/&([a-zA-Z]+);/g, (match, name) => {
+    const key = String(name).toLowerCase();
+    return key in namedMap ? namedMap[key] : match;
+  });
+
+  // Decode decimal and hexadecimal numeric entities
+  return afterNamed
+    .replace(/&#(\d+);/g, (match, dec) => {
+      const cp = Number.parseInt(dec, 10);
+      if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        return match;
+      }
+      return String.fromCodePoint(cp);
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (match, hex) => {
+      const cp = Number.parseInt(hex, 16);
+      if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        return match;
+      }
+      return String.fromCodePoint(cp);
+    });
+}
+
+function stripHtmlAndMarkdown(raw?: string | null): string {
+  if (!raw) return '';
+  let text = String(raw);
+
+  // Remove <script> and <style> blocks, then strip remaining HTML tags
+  text = text
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+
+  // Decode HTML entities (including double-encoded numeric entities)
+  text = decodeHtmlEntities(text);
+
+  // Strip Markdown image/link syntax before emphasis markers
+  text = text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+
+  // Strip line-start Markdown headings, blockquotes, and list markers
+  text = text
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]+|[-*+][ \t]+|\d+\.[ \t]+)/gm, '')
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/```[^\n]*\n?|```/g, ' '))
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([\s\S]+?)\*\*/g, '$1')
+    .replace(/__([\s\S]+?)__/g, '$1')
+    .replace(/~~([\s\S]+?)~~/g, '$1')
+    .replace(/\*([^*\n]+?)\*/g, '$1')
+    .replace(/(^|[^\w])_([^_\n]+?)_(?=[^\w]|$)/g, '$1$2');
+
+  return text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeSeoDescription(
+  raw?: string | null,
+  fallback?: string | null,
+  maxLen = 158
+): string {
+  let cleaned = stripHtmlAndMarkdown(raw);
+  if (!cleaned && fallback) {
+    cleaned = stripHtmlAndMarkdown(fallback);
+  }
+  if (!cleaned) return '';
+
+  const limit = Number.isFinite(maxLen) && maxLen > 1 ? Math.floor(maxLen) : 158;
+  if (cleaned.length <= limit) return cleaned;
+
+  const sliced = cleaned.slice(0, limit - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(limit * 0.65) ? sliced.slice(0, lastSpace) : sliced;
+  const trimmedCut = cut.replace(/[.,;:\-–—\s]+$/, '').trim();
+  return trimmedCut ? `${trimmedCut}…` : `${sliced.trim()}…`;
+}
+
 function truncateAtWordBoundary(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   const sliced = text.slice(0, maxLen).trim();
@@ -168,10 +262,10 @@ function syncSeoMetaTags(payload: SpaSeoMetaPayload): void {
   const cleanPath = normalizePath(payload.pathname || window.location.pathname);
   const canonicalUrl = `${origin}${cleanPath}`;
 
-  const effectiveTitle = (payload.title || document.title || '').trim();
+  const effectiveTitle = cleanText(payload.title || document.title || '');
   const existingDesc =
     document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content || '';
-  const effectiveDescription = (payload.description || existingDesc).trim();
+  const effectiveDescription = normalizeSeoDescription(payload.description, existingDesc, 158);
   const effectiveImage = resolveAbsoluteAssetUrl(payload.ogImage);
   const effectiveType = payload.ogType || 'website';
 
@@ -324,6 +418,7 @@ function matchUtilityPageBySlug(
 
 export const seoService = {
   buildProductImageAlt,
+  normalizeSeoDescription,
   resolveAbsoluteAssetUrl,
   syncSeoMetaTags,
   normalizeRoutePath,

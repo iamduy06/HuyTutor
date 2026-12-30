@@ -27,7 +27,7 @@ export const PageTitleSync: React.FC = () => {
       seoService.applyDocumentTitle(brand, pageName);
       seoService.syncSeoMetaTags({
         title: seoService.formatDocumentTitle(brand, pageName) || document.title,
-        description: description || siteSlogan,
+        description: seoService.normalizeSeoDescription(description, siteSlogan),
         pathname: normalizedPath,
         ogType: 'website',
         ogImage: ogImage || defaultLogo,

@@ -125,16 +125,69 @@ export const ProductDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!product?.title) return;
+
+    const introParagraph = (() => {
+      const blocks = Array.isArray(product.detail_blocks)
+        ? [...product.detail_blocks]
+            .filter((b) => b && b.is_active !== false && b.type === 'product_intro')
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        : [];
+      for (const block of blocks) {
+        const paragraphs = Array.isArray(block?.config?.paragraphs)
+          ? block.config.paragraphs
+          : [];
+        for (const p of paragraphs) {
+          if (typeof p === 'string' && seoService.normalizeSeoDescription(p)) {
+            return p;
+          }
+        }
+      }
+      return '';
+    })();
+
+    const joinedFeatures = Array.isArray(product.features)
+      ? product.features
+          .map((f) => seoService.normalizeSeoDescription(f))
+          .filter(Boolean)
+          .join(', ')
+      : '';
+
+    const joinedSpecs = Array.isArray(product.specs)
+      ? product.specs
+          .map((s) => {
+            const label = seoService.normalizeSeoDescription(s?.label);
+            const val = seoService.normalizeSeoDescription(s?.val);
+            if (label && val) return `${label}: ${val}`;
+            return label || val;
+          })
+          .filter(Boolean)
+          .join(', ')
+      : '';
+
+    const categoryFallback = product.category_name?.trim()
+      ? `${product.title} — ${product.category_name.trim()}`
+      : product.title;
+
+    const productDesc =
+      (seoService.normalizeSeoDescription(product.short_desc) ? product.short_desc : '') ||
+      introParagraph ||
+      joinedFeatures ||
+      joinedSpecs ||
+      categoryFallback;
+
     const brand = seoService.resolveBrandName(siteConfigs);
     seoService.applyDocumentTitle(brand, product.title);
     seoService.syncSeoMetaTags({
       title: seoService.formatDocumentTitle(brand, product.title) || document.title,
-      description: product.short_desc?.trim() || product.title,
+      description: seoService.normalizeSeoDescription(
+        productDesc,
+        siteConfigs?.footer_brand?.slogan
+      ),
       ogType: 'product',
       ogImage: product.thumbnail_url || siteConfigs?.footer_brand?.logo_url,
       siteName: brand,
     });
-  }, [product?.title, product?.short_desc, product?.thumbnail_url, siteConfigs]);
+  }, [product, siteConfigs]);
 
   useEffect(() => {
     if (product) {
