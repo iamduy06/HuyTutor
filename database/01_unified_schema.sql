@@ -15,14 +15,13 @@ CREATE TABLE IF NOT EXISTS public.users (
   password_hash TEXT NOT NULL,                     -- Chuỗi băm Bcrypt 60 ký tự ($2a$ / $2b$)
   role TEXT NOT NULL DEFAULT 'USER' 
     CHECK (role IN ('USER', 'SUBADMIN', 'ADMIN')), -- 3 cấp quyền Flashcard
-  max_devices INTEGER DEFAULT 3,                   -- Giới hạn riêng từng học viên (NULL = dùng nhóm/hệ thống)
+  max_devices INTEGER DEFAULT NULL,                -- Giới hạn riêng từng học viên (NULL = dùng nhóm/hệ thống)
   
   -- Thông tin hồ sơ mở rộng (phục vụ cả Shop & Flashcard)
   full_name TEXT NOT NULL DEFAULT '',
   phone TEXT DEFAULT '',
   customer_group TEXT DEFAULT 'Học sinh',          -- 'Giáo viên', 'Học sinh', 'Phụ huynh', 'Khác'
   school_or_org TEXT DEFAULT '',
-  default_tax_cccd TEXT DEFAULT '',
   default_invoice_address TEXT DEFAULT '',
   
   is_active BOOLEAN NOT NULL DEFAULT true,
@@ -258,8 +257,6 @@ CREATE TABLE IF NOT EXISTS public.orders (
   flashcard_quantity INT DEFAULT NULL,
   need_invoice BOOLEAN DEFAULT false,
   invoice_company TEXT DEFAULT '',
-  invoice_tax_code TEXT DEFAULT '',
-  invoice_tax_or_cccd TEXT DEFAULT '',
   invoice_address TEXT DEFAULT '',
   subtotal_amount INT DEFAULT 0,
   discount_percent INT DEFAULT 0,
@@ -419,6 +416,158 @@ ALTER TABLE public.flashcard_pending_activations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_join_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.flashcard_entitlement_grants ENABLE ROW LEVEL SECURITY;
 
+-- ── 5.1 BẬT RLS CHO TOÀN BỘ BẢNG LÕI (DENY ANON/AUTHENTICATED, SERVICE_ROLE FULL ACCESS) ──
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to users" ON public.users;
+CREATE POLICY "Deny public access to users" ON public.users FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on users" ON public.users;
+CREATE POLICY "Service role full access on users" ON public.users FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.user_sessions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to user_sessions" ON public.user_sessions;
+CREATE POLICY "Deny public access to user_sessions" ON public.user_sessions FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on user_sessions" ON public.user_sessions;
+CREATE POLICY "Service role full access on user_sessions" ON public.user_sessions FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.user_devices ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to user_devices" ON public.user_devices;
+CREATE POLICY "Deny public access to user_devices" ON public.user_devices FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on user_devices" ON public.user_devices;
+CREATE POLICY "Service role full access on user_devices" ON public.user_devices FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.deck_groups ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to deck_groups" ON public.deck_groups;
+CREATE POLICY "Deny public access to deck_groups" ON public.deck_groups FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on deck_groups" ON public.deck_groups;
+CREATE POLICY "Service role full access on deck_groups" ON public.deck_groups FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.decks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to decks" ON public.decks;
+CREATE POLICY "Deny public access to decks" ON public.decks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on decks" ON public.decks;
+CREATE POLICY "Service role full access on decks" ON public.decks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.flashcards ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to flashcards" ON public.flashcards;
+CREATE POLICY "Deny public access to flashcards" ON public.flashcards FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on flashcards" ON public.flashcards;
+CREATE POLICY "Service role full access on flashcards" ON public.flashcards FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.user_decks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to user_decks" ON public.user_decks;
+CREATE POLICY "Deny public access to user_decks" ON public.user_decks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on user_decks" ON public.user_decks;
+CREATE POLICY "Service role full access on user_decks" ON public.user_decks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to app_settings" ON public.app_settings;
+CREATE POLICY "Deny public access to app_settings" ON public.app_settings FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on app_settings" ON public.app_settings;
+CREATE POLICY "Service role full access on app_settings" ON public.app_settings FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to groups" ON public.groups;
+CREATE POLICY "Deny public access to groups" ON public.groups FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on groups" ON public.groups;
+CREATE POLICY "Service role full access on groups" ON public.groups FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.group_users ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to group_users" ON public.group_users;
+CREATE POLICY "Deny public access to group_users" ON public.group_users FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on group_users" ON public.group_users;
+CREATE POLICY "Service role full access on group_users" ON public.group_users FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.group_decks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to group_decks" ON public.group_decks;
+CREATE POLICY "Deny public access to group_decks" ON public.group_decks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on group_decks" ON public.group_decks;
+CREATE POLICY "Service role full access on group_decks" ON public.group_decks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to categories" ON public.categories;
+CREATE POLICY "Deny public access to categories" ON public.categories FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on categories" ON public.categories;
+CREATE POLICY "Service role full access on categories" ON public.categories FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to products" ON public.products;
+CREATE POLICY "Deny public access to products" ON public.products FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on products" ON public.products;
+CREATE POLICY "Service role full access on products" ON public.products FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.product_formats ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to product_formats" ON public.product_formats;
+CREATE POLICY "Deny public access to product_formats" ON public.product_formats FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on product_formats" ON public.product_formats;
+CREATE POLICY "Service role full access on product_formats" ON public.product_formats FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to orders" ON public.orders;
+CREATE POLICY "Deny public access to orders" ON public.orders FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on orders" ON public.orders;
+CREATE POLICY "Service role full access on orders" ON public.orders FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to order_items" ON public.order_items;
+CREATE POLICY "Deny public access to order_items" ON public.order_items FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on order_items" ON public.order_items;
+CREATE POLICY "Service role full access on order_items" ON public.order_items FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.user_library ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to user_library" ON public.user_library;
+CREATE POLICY "Deny public access to user_library" ON public.user_library FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on user_library" ON public.user_library;
+CREATE POLICY "Service role full access on user_library" ON public.user_library FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.menus ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to menus" ON public.menus;
+CREATE POLICY "Deny public access to menus" ON public.menus FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on menus" ON public.menus;
+CREATE POLICY "Service role full access on menus" ON public.menus FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.homepage_blocks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to homepage_blocks" ON public.homepage_blocks;
+CREATE POLICY "Deny public access to homepage_blocks" ON public.homepage_blocks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on homepage_blocks" ON public.homepage_blocks;
+CREATE POLICY "Service role full access on homepage_blocks" ON public.homepage_blocks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.site_configs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Deny public access to site_configs" ON public.site_configs;
+CREATE POLICY "Deny public access to site_configs" ON public.site_configs FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on site_configs" ON public.site_configs;
+CREATE POLICY "Service role full access on site_configs" ON public.site_configs FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+-- Explicit deny/service_role policies cho các bảng đã bật RLS ở trên
+DROP POLICY IF EXISTS "Deny public access to group_user_decks" ON public.group_user_decks;
+CREATE POLICY "Deny public access to group_user_decks" ON public.group_user_decks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on group_user_decks" ON public.group_user_decks;
+CREATE POLICY "Service role full access on group_user_decks" ON public.group_user_decks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny public access to product_decks" ON public.product_decks;
+CREATE POLICY "Deny public access to product_decks" ON public.product_decks FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on product_decks" ON public.product_decks;
+CREATE POLICY "Service role full access on product_decks" ON public.product_decks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny public access to user_system_subscriptions" ON public.user_system_subscriptions;
+CREATE POLICY "Deny public access to user_system_subscriptions" ON public.user_system_subscriptions FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on user_system_subscriptions" ON public.user_system_subscriptions;
+CREATE POLICY "Service role full access on user_system_subscriptions" ON public.user_system_subscriptions FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny public access to flashcard_pending_activations" ON public.flashcard_pending_activations;
+CREATE POLICY "Deny public access to flashcard_pending_activations" ON public.flashcard_pending_activations FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on flashcard_pending_activations" ON public.flashcard_pending_activations;
+CREATE POLICY "Service role full access on flashcard_pending_activations" ON public.flashcard_pending_activations FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny public access to group_join_requests" ON public.group_join_requests;
+CREATE POLICY "Deny public access to group_join_requests" ON public.group_join_requests FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on group_join_requests" ON public.group_join_requests;
+CREATE POLICY "Service role full access on group_join_requests" ON public.group_join_requests FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny public access to flashcard_entitlement_grants" ON public.flashcard_entitlement_grants;
+CREATE POLICY "Deny public access to flashcard_entitlement_grants" ON public.flashcard_entitlement_grants FOR ALL TO anon, authenticated USING (false);
+DROP POLICY IF EXISTS "Service role full access on flashcard_entitlement_grants" ON public.flashcard_entitlement_grants;
+CREATE POLICY "Service role full access on flashcard_entitlement_grants" ON public.flashcard_entitlement_grants FOR ALL TO service_role USING (true) WITH CHECK (true);
+
 -- ── 6. CÁC HÀM BẢO MẬT & TÍNH TOÁN NGHIỆP VỤ ─────────────────────
 CREATE OR REPLACE FUNCTION public.is_admin(p_user_id UUID)
 RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
@@ -428,12 +577,12 @@ RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
   );
 $$;
 
--- Overload tương thích hàm is_admin() không tham số
+-- Overload tương thích hàm is_admin() không tham số (gắn chặt với auth.uid())
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.users
-    WHERE role = 'ADMIN'
+    WHERE id = auth.uid() AND role = 'ADMIN'
   );
 $$;
 
@@ -449,7 +598,7 @@ CREATE OR REPLACE FUNCTION public.is_subadmin()
 RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.group_users 
-    WHERE is_subadmin = true
+    WHERE user_id = auth.uid() AND is_subadmin = true
   );
 $$;
 

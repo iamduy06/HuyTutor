@@ -125,7 +125,6 @@ CREATE TABLE IF NOT EXISTS orders (
     -- TÙY CHỌN XUẤT HÓA ĐƠN VAT (NẾU KHÔNG TICK ĐỂ TRỐNG "")
     need_invoice BOOLEAN DEFAULT FALSE,
     customer_address TEXT DEFAULT '',
-    tax_id_or_cccd VARCHAR(100) DEFAULT '',
     
     -- GIÁ TRỊ ĐƠN HÀNG
     original_subtotal NUMERIC(12, 0) NOT NULL,

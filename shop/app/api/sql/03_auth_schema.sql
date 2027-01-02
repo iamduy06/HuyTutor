@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS public.users (
   role VARCHAR(20) NOT NULL DEFAULT 'user',     -- 'user' hoặc 'admin'
   customer_group VARCHAR(50) DEFAULT 'Giáo viên', -- Giáo viên, Học sinh, Phụ huynh, Khác
   school_or_org TEXT DEFAULT '',                -- Trường học hoặc Cơ quan công tác
-  default_tax_cccd VARCHAR(50) DEFAULT '',      -- Lưu sẵn MST/CCCD khi xuất hóa đơn VAT
   default_invoice_address TEXT DEFAULT '',      -- Lưu sẵn Địa chỉ xuất hóa đơn
   
   -- Các trường phục vụ chức năng Quên mật khẩu qua Email Supabase
