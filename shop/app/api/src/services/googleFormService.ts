@@ -66,6 +66,7 @@ export async function fetchDynamicFormOptions(
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
       },
+      signal: AbortSignal.timeout(10000),
     });
 
     if (res.ok) {
@@ -99,7 +100,7 @@ export async function fetchDynamicFormOptions(
 }
 
 /**
- * Tự động gửi dữ liệu đơn hàng đã thanh toán vào Google Form nội bộ (14 entry IDs).
+ * Tự động gửi dữ liệu đơn hàng đã thanh toán vào Google Form nội bộ (13 entry IDs).
  * Tên sản phẩm được lấy trực tiếp và linh hoạt từ:
  *   1. item.google_form_product_name (nhập trong Admin CMS khi thêm/sửa tài liệu)
  *   2. Tra cứu từ database (dbService.getProductBySlugOrId)
@@ -193,9 +194,6 @@ export async function submitOrderToGoogleForm(
 
     // 4. Địa chỉ (chỉ khi xuất HĐ)
     'entry.681163783': order.need_invoice ? order.invoice_address || '' : '',
-
-    // 5. MST/CCCD (chỉ khi xuất HĐ)
-    'entry.575498379': order.need_invoice ? order.invoice_tax_or_cccd || '' : '',
 
     // 7. Số tiền thực thu (100% số tiền khách chuyển khoản; gửi lại tài liệu đặt = 0 để không cộng đúp doanh thu)
     'entry.801296064': isResend ? '0' : String(finalAmount),
@@ -307,6 +305,7 @@ export async function submitOrderToGoogleForm(
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
       },
       body: formBody.toString(),
+      signal: AbortSignal.timeout(10000),
     });
     httpStatus = response.status;
     const htmlText = await response.text();

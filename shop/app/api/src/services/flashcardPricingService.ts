@@ -891,7 +891,11 @@ export function calculateFlashcardQuote(
       (a, b) => a.min_accounts - b.min_accounts
     );
     const minAcc = sortedTiers[0]?.min_accounts ?? 2;
-    const accountCount = Math.floor(Number(input.accountCount || 0));
+    const parsedAcc = Number(input.accountCount);
+    if (!Number.isFinite(parsedAcc) || !Number.isInteger(parsedAcc)) {
+      return makeErr('Số lượng tài khoản phải là số nguyên hợp lệ.');
+    }
+    const accountCount = parsedAcc;
     if (accountCount < minAcc) {
       return makeErr(`Gói Nhóm Toàn hệ thống yêu cầu tối thiểu ${minAcc} tài khoản (gồm cả chủ nhóm).`);
     }
@@ -930,7 +934,7 @@ export function calculateFlashcardQuote(
           cfg.a2_a3_group_system.duration_columns.find((c) => c.duration_months === 12) ||
           cfg.a2_a3_group_system.duration_columns[0];
         const price1y = col1y ? Number(calc.coveringTier.new_prices[String(col1y.duration_months)] ?? 0) : 0;
-        offsetAmount = ratio * price1y;
+        offsetAmount = Math.round(ratio * price1y);
         offsetDetails = `Khấu trừ ${Math.round(ratio * 100)}% đơn giá 1 năm của 1 suất bậc ${calc.coveringTier.tier_label} (nâng từ gói Cá nhân ${indMonths} tháng)`;
       }
     }
@@ -1040,7 +1044,11 @@ export function calculateFlashcardQuote(
     }
 
     const currentQuota = targetGroup.system_access_quota;
-    const newTotal = Math.floor(Number(input.accountCount || 0));
+    const parsedTotal = Number(input.accountCount);
+    if (!Number.isFinite(parsedTotal) || !Number.isInteger(parsedTotal)) {
+      return makeErr('Số lượng tài khoản phải là số nguyên hợp lệ.');
+    }
+    const newTotal = parsedTotal;
     if (newTotal <= currentQuota) {
       return makeErr(`Tổng số tài khoản mới (${newTotal}) phải lớn hơn quy mô hiện tại (${currentQuota}).`);
     }
@@ -1071,7 +1079,7 @@ export function calculateFlashcardQuote(
     if (cfg.add_slot_duration_pricing_mode === 'prorated') {
       const colMs = coveringCol.duration_months * 30.4375 * 24 * 60 * 60 * 1000;
       const factor = Math.min(1, remainingMs / Math.max(1, colMs));
-      finalAmount = calc.grossAmount * factor;
+      finalAmount = Math.round(calc.grossAmount * factor);
     }
 
     const delta = newTotal - currentQuota;
@@ -1106,7 +1114,11 @@ export function calculateFlashcardQuote(
       targetGroup.word_member_quota > 0
         ? targetGroup.word_member_quota
         : cfg.word_default_student_slots;
-    const newTotal = Math.floor(Number(input.accountCount || 0));
+    const parsedTotal = Number(input.accountCount);
+    if (!Number.isFinite(parsedTotal) || !Number.isInteger(parsedTotal)) {
+      return makeErr('Số lượng học viên phải là số nguyên hợp lệ.');
+    }
+    const newTotal = parsedTotal;
     if (newTotal <= currentQuota) {
       return makeErr(`Số học viên mới (${newTotal}) phải lớn hơn hạn mức hiện tại (${currentQuota}).`);
     }
@@ -1143,7 +1155,7 @@ export function calculateFlashcardQuote(
     if (cfg.add_slot_duration_pricing_mode === 'prorated') {
       const colMs = coveringCol.duration_months * 30.4375 * 24 * 60 * 60 * 1000;
       const factor = Math.min(1, remainingMs / Math.max(1, colMs));
-      finalAmount = calc.grossAmount * factor;
+      finalAmount = Math.round(calc.grossAmount * factor);
     }
 
     const delta = newTotal - currentQuota;

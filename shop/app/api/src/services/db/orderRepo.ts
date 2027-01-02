@@ -17,13 +17,14 @@ export const orderRepo = {
         flashcard_quantity: order.flashcard_quantity || null,
         need_invoice: Boolean(order.need_invoice),
         invoice_company: '',
-        invoice_tax_code: order.invoice_tax_or_cccd || '',
         invoice_address: order.invoice_address || '',
         subtotal_amount: Math.round(order.subtotal_amount || order.total_amount),
         discount_percent: Math.round(order.discount_percent || 0),
         discount_amount: Math.round(order.discount_amount || 0),
-        total_amount: Math.round(order.subtotal_amount || order.total_amount),
+        total_amount: Math.round(order.total_amount),
         final_amount: Math.round(order.total_amount),
+        consent_order_processing: Boolean(order.consent_order_processing ?? true),
+        consent_marketing_emails: Boolean(order.consent_marketing_emails),
         status:
           order.payment_status === 'paid'
             ? 'completed'
@@ -58,20 +59,26 @@ export const orderRepo = {
 
       if (insertedOrder) {
         order.id = insertedOrder.id;
-        for (const item of order.items) {
-          const { error: itemErr } = await supabaseAdmin.from('order_items').insert({
-            order_id: insertedOrder.id,
-            ...(item.product_id && uuidRegex.test(item.product_id) ? { product_id: item.product_id } : {}),
-            product_title: item.product_title,
-            google_form_product_name: item.google_form_product_name || '',
-            format_code: item.format_code,
-            unit_price: Math.round(Number(item.unit_price) || 0),
-            quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
-            subtotal: Math.round(Number(item.subtotal) || 0),
-          });
-          if (itemErr) {
-            console.error('[dbService] Error inserting order_item to Supabase:', itemErr);
+        try {
+          for (const item of order.items) {
+            const { error: itemErr } = await supabaseAdmin.from('order_items').insert({
+              order_id: insertedOrder.id,
+              ...(item.product_id && uuidRegex.test(item.product_id) ? { product_id: item.product_id } : {}),
+              product_title: item.product_title,
+              google_form_product_name: item.google_form_product_name || '',
+              format_code: item.format_code,
+              unit_price: Math.round(Number(item.unit_price) || 0),
+              quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
+              subtotal: Math.round(Number(item.subtotal) || 0),
+            });
+            if (itemErr) {
+              console.error('[dbService] Error inserting order_item to Supabase:', itemErr);
+              throw itemErr;
+            }
           }
+        } catch (itemsErr) {
+          await supabaseAdmin.from('orders').delete().eq('id', insertedOrder.id);
+          throw itemsErr;
         }
       }
     }

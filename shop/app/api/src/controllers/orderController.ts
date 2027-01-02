@@ -330,7 +330,6 @@ export const orderController = {
         customerPhone,
         customerGroup,
         needInvoice,
-        invoiceTaxOrCccd,
         invoiceAddress,
         flashcardQuantity,
         paymentMethod,
@@ -416,8 +415,9 @@ export const orderController = {
       if (selectedFormat !== 'Flashcard') {
         const seenKeys = new Set<string>();
         for (const item of items) {
-          const qty = Number(item?.quantity || 1);
-          if (qty !== 1) {
+          const rawQty = item?.quantity;
+          const qty = rawQty === undefined || rawQty === null ? 1 : Number(rawQty);
+          if (!Number.isFinite(qty) || !Number.isInteger(qty) || qty !== 1) {
             res.status(400).json({
               ok: false,
               error:
@@ -536,10 +536,10 @@ export const orderController = {
       const isVatInvoiceEnabled = Boolean((siteConfigs as any)?.checkout_config?.enable_vat_invoice);
       const isInvoiceRequested = isVatInvoiceEnabled && Boolean(needInvoice);
       if (isInvoiceRequested) {
-        if (!invoiceTaxOrCccd || !invoiceAddress) {
+        if (!invoiceAddress || !String(invoiceAddress).trim()) {
           res.status(400).json({
             ok: false,
-            error: 'Vui lòng nhập đầy đủ MST/CCCD và Địa chỉ xuất hóa đơn khi tích chọn Xuất hóa đơn.',
+            error: 'Vui lòng nhập đầy đủ Địa chỉ xuất hóa đơn khi tích chọn Xuất hóa đơn.',
           });
           return;
         }
@@ -551,10 +551,24 @@ export const orderController = {
 
       for (const rawItem of items) {
         const slugOrId = String(rawItem.productId || rawItem.slug || rawItem.code || '');
-        const qty =
-          selectedFormat === 'Flashcard' && flashcardQuantity
-            ? Math.max(1, Number(flashcardQuantity))
-            : Math.max(1, Number(rawItem.quantity || 1));
+        let qty = 1;
+        if (selectedFormat === 'Flashcard') {
+          const rawQtyInput =
+            rawItem?.quantity !== undefined && rawItem?.quantity !== null
+              ? rawItem.quantity
+              : items.length === 1 && flashcardQuantity !== undefined && flashcardQuantity !== null
+              ? flashcardQuantity
+              : 1;
+          const parsedQty = Number(rawQtyInput);
+          if (!Number.isFinite(parsedQty) || !Number.isInteger(parsedQty) || parsedQty < 1) {
+            res.status(400).json({
+              ok: false,
+              error: 'Số lượng Flashcard phải là số nguyên dương lớn hơn hoặc bằng 1.',
+            });
+            return;
+          }
+          qty = parsedQty;
+        }
         const dbProd = allProducts.find(
           (p) =>
             String(p.id || '').toLowerCase().trim() === slugOrId.toLowerCase().trim() ||
@@ -562,20 +576,20 @@ export const orderController = {
             String(p.code || '').toLowerCase().trim() === slugOrId.toLowerCase().trim()
         );
 
-        // SEC-06: Chặn đứng thao túng giá từ client - Bắt buộc sản phẩm và định dạng phải tồn tại trong DB
-        if (!dbProd) {
+        // SEC-06: Chặn đứng thao túng giá từ client - Bắt buộc sản phẩm đang kích hoạt và định dạng đang bật
+        if (!dbProd || !dbProd.is_active) {
           res.status(400).json({
             ok: false,
-            error: `Sản phẩm với mã/slug "${slugOrId}" không tồn tại trên hệ thống.`,
+            error: `Sản phẩm với mã/slug "${slugOrId}" không tồn tại hoặc đang ngừng cung cấp.`,
           });
           return;
         }
 
         const fmtObj = dbProd.formats.find((f: SeedProductFormat) => f.format_code === selectedFormat);
-        if (!fmtObj || typeof fmtObj.price !== 'number' || fmtObj.price <= 0) {
+        if (!fmtObj || !fmtObj.is_active || typeof fmtObj.price !== 'number' || fmtObj.price <= 0) {
           res.status(400).json({
             ok: false,
-            error: `Sản phẩm "${dbProd.title}" không hỗ trợ định dạng "${selectedFormat}".`,
+            error: `Sản phẩm "${dbProd.title}" không hỗ trợ hoặc đã tạm khóa định dạng "${selectedFormat}".`,
           });
           return;
         }
@@ -609,7 +623,9 @@ export const orderController = {
 
       // 3.1 Đánh giá Gói Combo tối ưu nhất và Khấu trừ tài liệu đã sở hữu
       const comboBlocks = (siteConfigs as any)?.combo_page_blocks || [];
-      const pkgBlock = comboBlocks.find((b: any) => b.type === 'combo_packages');
+      const pkgBlock = comboBlocks.find(
+        (b: any) => b.type === 'combo_packages' && b.is_active !== false
+      );
       const comboPackages: any[] = (pkgBlock?.config?.packages || []) as any[];
 
       const userId = req.user.id;
@@ -686,6 +702,7 @@ export const orderController = {
         cartProductIds: string[];
         ownedOffsetAmount: number;
         comboPayable: number;
+        extraItemsCount: number;
         extraItemsPayable: number;
         totalPayable: number;
       }
@@ -700,6 +717,7 @@ export const orderController = {
       const candidateCombos: CandidateCombo[] = [];
 
       for (const pkg of comboPackages) {
+        if (!pkg || pkg.is_active === false) continue;
         const pkgProductIds: string[] = Array.isArray(pkg.product_ids) ? pkg.product_ids : [];
         if (pkgProductIds.length === 0) continue;
 
@@ -722,7 +740,8 @@ export const orderController = {
             : 0;
 
         const pricings: any[] = Array.isArray(pkg.format_pricings) ? pkg.format_pricings : [];
-        const formatPricing = pricings.find((fp: any) => fp.format_code === selectedFormat && fp.is_enabled);
+        const hasConfiguredFormatPricings = pricings.length > 0;
+        const formatPricing = pricings.find((fp: any) => fp.format_code === selectedFormat);
 
         const getRetailPrice = (prodKey: string): number => {
           const prod = allProducts.find((p) => matchesProductKey(p, prodKey));
@@ -733,8 +752,15 @@ export const orderController = {
         };
 
         let comboPrice = 0;
-        if (formatPricing && typeof formatPricing.combo_price === 'number' && formatPricing.combo_price > 0) {
-          comboPrice = formatPricing.combo_price;
+        if (hasConfiguredFormatPricings) {
+          if (
+            formatPricing &&
+            formatPricing.is_enabled &&
+            typeof formatPricing.combo_price === 'number' &&
+            formatPricing.combo_price > 0
+          ) {
+            comboPrice = formatPricing.combo_price;
+          }
         } else {
           const badgeFormat = (pkg.format_badge || '').toLowerCase().includes('pdf') ? 'PDF' : 'Word';
           if (badgeFormat === selectedFormat) {
@@ -947,6 +973,7 @@ export const orderController = {
         );
 
         let comboItemsPreComboSum = 0;
+        let extraItemsCount = 0;
         let extraItemsPayable = 0;
         for (const item of resolvedItems) {
           const itId = String(item.product_id || '').toLowerCase().trim();
@@ -965,6 +992,7 @@ export const orderController = {
           if (isPartOfCombo) {
             comboItemsPreComboSum += linePreCombo;
           } else {
+            extraItemsCount += 1;
             extraItemsPayable += linePreCombo;
           }
         }
@@ -984,13 +1012,32 @@ export const orderController = {
           cartProductIds,
           ownedOffsetAmount,
           comboPayable,
+          extraItemsCount,
           extraItemsPayable,
           totalPayable,
         });
       }
 
-      if (candidateCombos.length > 0) {
-        candidateCombos.sort((a, b) => {
+      const applicableCombos =
+        selectedFormat !== 'Flashcard' && resolvedItems.length > 1
+          ? candidateCombos.filter((c) => c.extraItemsCount === 0)
+          : candidateCombos;
+
+      if (
+        selectedFormat !== 'Flashcard' &&
+        resolvedItems.length > 1 &&
+        applicableCombos.length === 0
+      ) {
+        res.status(400).json({
+          ok: false,
+          error:
+            'Quy tắc đặt hàng: Trừ định dạng Flashcard hoặc gói Combo THPT hợp lệ, mỗi đơn hàng chỉ được phép đặt duy nhất 1 sản phẩm.',
+        });
+        return;
+      }
+
+      if (applicableCombos.length > 0) {
+        applicableCombos.sort((a, b) => {
           if (a.totalPayable !== b.totalPayable) {
             return a.totalPayable - b.totalPayable;
           }
@@ -1000,7 +1047,7 @@ export const orderController = {
           return b.cartProductIds.length - a.cartProductIds.length;
         });
 
-        const best = candidateCombos[0];
+        const best = applicableCombos[0];
         totalAmount = Math.max(0, best.totalPayable);
         discountAmount = Math.max(0, subtotalAmount - totalAmount);
         discountPercent = subtotalAmount > 0 ? Math.round((discountAmount / subtotalAmount) * 100) : 0;
@@ -1041,15 +1088,18 @@ export const orderController = {
         }
       }
 
-      const now = new Date();
-      const MM = String(now.getMonth() + 1).padStart(2, '0');
-      const YY = String(now.getFullYear()).slice(-2);
-      const DD = String(now.getDate()).padStart(2, '0');
-      const ss = String(now.getSeconds()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const ms = String(Math.floor(now.getMilliseconds() / 10)).padStart(2, '0');
       const prefix = process.env.ORDER_CODE_PREFIX || 'DH';
-      const orderCode = `${prefix}${MM}${YY}${DD}${ss}${mm}${ms}`;
+      const generateOrderCode = (): string => {
+        const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+        const YY = String(vnNow.getUTCFullYear()).slice(-2);
+        const MM = String(vnNow.getUTCMonth() + 1).padStart(2, '0');
+        const DD = String(vnNow.getUTCDate()).padStart(2, '0');
+        const HH = String(vnNow.getUTCHours()).padStart(2, '0');
+        const mm = String(vnNow.getUTCMinutes()).padStart(2, '0');
+        const ss = String(vnNow.getUTCSeconds()).padStart(2, '0');
+        const rand = String(crypto.randomInt(100, 1000));
+        return `${prefix}${YY}${MM}${DD}${HH}${mm}${ss}${rand}`;
+      };
       const viewToken = crypto.randomBytes(16).toString('hex');
 
       if (
@@ -1070,7 +1120,7 @@ export const orderController = {
       const newOrder: SeedOrder = {
         id: `ord-${Date.now()}`,
         user_id: req.user.id,
-        order_code: orderCode,
+        order_code: generateOrderCode(),
         customer_name: String(customerName).trim(),
         customer_email: lockedEmail,
         customer_phone: String(customerPhone || '').trim(),
@@ -1078,10 +1128,12 @@ export const orderController = {
         selected_format: selectedFormat,
         flashcard_quantity:
           selectedFormat === 'Flashcard'
-            ? Math.max(1, Number(resolvedItems[0]?.quantity || flashcardQuantity || 1))
+            ? Math.max(
+                1,
+                resolvedItems.reduce((sum, it) => sum + it.quantity, 0)
+              )
             : null,
         need_invoice: isInvoiceRequested,
-        invoice_tax_or_cccd: isInvoiceRequested ? String(invoiceTaxOrCccd).trim() : '',
         invoice_address: isInvoiceRequested ? String(invoiceAddress).trim() : '',
         subtotal_amount: subtotalAmount,
         discount_percent: discountPercent,
@@ -1101,7 +1153,21 @@ export const orderController = {
         items: resolvedItems,
       };
 
-      const savedOrder = await dbService.createOrder(newOrder);
+      let savedOrder!: SeedOrder;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          savedOrder = await dbService.createOrder({
+            ...newOrder,
+            order_code: attempt === 0 ? newOrder.order_code : generateOrderCode(),
+          });
+          break;
+        } catch (createErr: any) {
+          if (createErr?.code === '23505' && attempt < 2) {
+            continue;
+          }
+          throw createErr;
+        }
+      }
 
       // Bắn thông báo Telegram đơn hàng mới tạo (non-blocking async)
       telegramService.notifyNewOrderCreated(savedOrder).catch((teleErr: any) => {
@@ -1117,9 +1183,10 @@ export const orderController = {
         paymentInstruction,
       });
     } catch (err: any) {
+      console.error('[orderController.createOrder] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi khởi tạo đơn hàng tại Backend.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -1199,9 +1266,10 @@ export const orderController = {
           order.payment_status === 'awaiting_quote' ? null : buildPaymentInstruction(order),
       });
     } catch (err: any) {
+      console.error('[orderController.getOrderStatus] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tra cứu đơn hàng.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -1237,9 +1305,10 @@ export const orderController = {
         quote,
       });
     } catch (err: any) {
+      console.error('[orderController.getUpgradeQuote] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi kiểm tra báo giá nâng cấp định dạng.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

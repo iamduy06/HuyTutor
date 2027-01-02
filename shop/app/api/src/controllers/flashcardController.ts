@@ -51,9 +51,10 @@ export const flashcardController = {
         flashcardUrl: (process.env.FLASHCARD_URL || '').replace(/\/+$/, ''),
       });
     } catch (err: any) {
+      console.error('[flashcardController.getPricingConfig] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải cấu hình bảng giá Flashcard.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -74,9 +75,10 @@ export const flashcardController = {
         ...summary,
       });
     } catch (err: any) {
+      console.error('[flashcardController.getMyEntitlements] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải thông tin quyền Flashcard của tài khoản.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -95,6 +97,14 @@ export const flashcardController = {
 
       if (!VALID_TRANSACTIONS.includes(transactionType)) {
         res.status(400).json({ ok: false, error: 'Loại giao dịch Flashcard không hợp lệ.' });
+        return;
+      }
+
+      if (
+        accountCount !== undefined &&
+        (!Number.isFinite(Number(accountCount)) || !Number.isInteger(Number(accountCount)))
+      ) {
+        res.status(400).json({ ok: false, error: 'Số lượng tài khoản phải là số nguyên hợp lệ.' });
         return;
       }
 
@@ -123,9 +133,10 @@ export const flashcardController = {
 
       res.json({ ok: true, quote });
     } catch (err: any) {
+      console.error('[flashcardController.calculateQuote] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tính giá gói Flashcard.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -155,7 +166,6 @@ export const flashcardController = {
         customerPhone,
         customerGroup,
         needInvoice,
-        invoiceTaxOrCccd,
         invoiceAddress,
         consentOrderProcessing,
         consentMarketingEmails,
@@ -189,13 +199,21 @@ export const flashcardController = {
         return;
       }
 
+      if (
+        accountCount !== undefined &&
+        (!Number.isFinite(Number(accountCount)) || !Number.isInteger(Number(accountCount)))
+      ) {
+        res.status(400).json({ ok: false, error: 'Số lượng tài khoản phải là số nguyên hợp lệ.' });
+        return;
+      }
+
       const siteConfigs = await dbService.getSiteConfigs();
       const isVatInvoiceEnabled = Boolean((siteConfigs as any)?.checkout_config?.enable_vat_invoice);
       const isInvoiceRequested = isVatInvoiceEnabled && Boolean(needInvoice);
-      if (isInvoiceRequested && (!invoiceTaxOrCccd || !invoiceAddress)) {
+      if (isInvoiceRequested && (!invoiceAddress || !String(invoiceAddress).trim())) {
         res.status(400).json({
           ok: false,
-          error: 'Vui lòng nhập đầy đủ MST/CCCD và Địa chỉ xuất hóa đơn.',
+          error: 'Vui lòng nhập đầy đủ Địa chỉ xuất hóa đơn.',
         });
         return;
       }
@@ -224,18 +242,26 @@ export const flashcardController = {
       }
 
       const now = new Date();
-      const MM = String(now.getMonth() + 1).padStart(2, '0');
-      const YY = String(now.getFullYear()).slice(-2);
-      const DD = String(now.getDate()).padStart(2, '0');
-      const ss = String(now.getSeconds()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const ms = String(Math.floor(now.getMilliseconds() / 10)).padStart(2, '0');
       const prefix = process.env.ORDER_CODE_PREFIX || 'DH';
-      const orderCode = `${prefix}${MM}${YY}${DD}${ss}${mm}${ms}`;
+      const generateOrderCode = (): string => {
+        const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+        const YY = String(vnNow.getUTCFullYear()).slice(-2);
+        const MM = String(vnNow.getUTCMonth() + 1).padStart(2, '0');
+        const DD = String(vnNow.getUTCDate()).padStart(2, '0');
+        const HH = String(vnNow.getUTCHours()).padStart(2, '0');
+        const mm = String(vnNow.getUTCMinutes()).padStart(2, '0');
+        const ss = String(vnNow.getUTCSeconds()).padStart(2, '0');
+        const rand = String(crypto.randomInt(100, 1000));
+        return `${prefix}${YY}${MM}${DD}${HH}${mm}${ss}${rand}`;
+      };
       const viewToken = crypto.randomBytes(16).toString('hex');
 
       const lockedEmail = req.user.email.trim().toLowerCase();
       const isManualQuote = Boolean(quote.isManualQuote);
+
+      const roundedSubtotalAmount = isManualQuote ? 0 : Math.round(quote.grossAmount);
+      const roundedDiscountAmount = isManualQuote ? 0 : Math.round(quote.offsetAmount);
+      const roundedTotalAmount = isManualQuote ? 0 : Math.round(quote.finalAmount);
 
       const meta: FlashcardPackageOrderMeta = {
         transactionType: quote.transactionType,
@@ -247,20 +273,15 @@ export const flashcardController = {
         targetGroupChoice: quote.targetGroupChoice,
         packageLabel: quote.packageLabel,
         googleFormProductName: quote.googleFormProductName,
-        offsetAmount: quote.offsetAmount,
-        exactFinalAmount: isManualQuote ? 0 : quote.finalAmount,
+        offsetAmount: roundedDiscountAmount,
+        exactFinalAmount: roundedTotalAmount,
         isManualQuote,
       };
-
-      const subtotalAmount = isManualQuote ? 0 : quote.grossAmount;
-      const discountAmount = isManualQuote ? 0 : quote.offsetAmount;
-      const totalAmount = isManualQuote ? 0 : quote.finalAmount;
-      const roundedTotalAmount = Math.round(totalAmount);
 
       const newOrder: SeedOrder = {
         id: `ord-${Date.now()}`,
         user_id: req.user.id,
-        order_code: orderCode,
+        order_code: generateOrderCode(),
         customer_name: String(customerName).trim(),
         customer_email: lockedEmail,
         customer_phone: String(customerPhone || '').trim(),
@@ -268,14 +289,15 @@ export const flashcardController = {
         selected_format: 'Flashcard',
         flashcard_quantity: Math.max(1, quote.accountCount),
         need_invoice: isInvoiceRequested,
-        invoice_tax_or_cccd: isInvoiceRequested ? String(invoiceTaxOrCccd).trim() : '',
         invoice_address: isInvoiceRequested ? String(invoiceAddress).trim() : '',
-        subtotal_amount: subtotalAmount,
+        subtotal_amount: roundedSubtotalAmount,
         discount_percent:
-          subtotalAmount > 0 ? Math.round((discountAmount / subtotalAmount) * 100) : 0,
-        discount_amount: discountAmount,
-        total_amount: totalAmount,
-        final_amount: totalAmount,
+          roundedSubtotalAmount > 0
+            ? Math.round((roundedDiscountAmount / roundedSubtotalAmount) * 100)
+            : 0,
+        discount_amount: roundedDiscountAmount,
+        total_amount: roundedTotalAmount,
+        final_amount: roundedTotalAmount,
         payment_method: 'sepay',
         payment_status: isManualQuote ? 'awaiting_quote' : 'pending',
         status: isManualQuote ? 'awaiting_quote' : 'pending',
@@ -303,7 +325,21 @@ export const flashcardController = {
         ],
       };
 
-      const savedOrder = await dbService.createOrder(newOrder);
+      let savedOrder!: SeedOrder;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          savedOrder = await dbService.createOrder({
+            ...newOrder,
+            order_code: attempt === 0 ? newOrder.order_code : generateOrderCode(),
+          });
+          break;
+        } catch (createErr: any) {
+          if (createErr?.code === '23505' && attempt < 2) {
+            continue;
+          }
+          throw createErr;
+        }
+      }
 
       if (isManualQuote) {
         telegramService.notifyAwaitingQuoteOrderCreated(savedOrder).catch((err) => {
@@ -318,15 +354,21 @@ export const flashcardController = {
       res.status(201).json({
         ok: true,
         order: savedOrder,
-        quote,
+        quote: {
+          ...quote,
+          grossAmount: roundedSubtotalAmount,
+          offsetAmount: roundedDiscountAmount,
+          finalAmount: roundedTotalAmount,
+        },
         isManualQuote,
         mappedGoogleFormNote: mapFormatToGoogleFormNote('Flashcard'),
         paymentInstruction: isManualQuote ? null : buildPaymentInstruction(savedOrder),
       });
     } catch (err: any) {
+      console.error('[flashcardController.createFlashcardOrder] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tạo đơn hàng gói Flashcard.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -359,9 +401,10 @@ export const flashcardController = {
         activation: result.activation,
       });
     } catch (err: any) {
+      console.error('[flashcardController.confirmPendingActivation] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi kích hoạt gói Flashcard.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

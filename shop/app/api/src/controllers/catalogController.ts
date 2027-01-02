@@ -185,9 +185,10 @@ export const catalogController = {
         products,
       });
     } catch (err: any) {
+      console.error('[catalogController.getProducts] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi truy vấn danh sách sản phẩm.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -199,7 +200,7 @@ export const catalogController = {
     try {
       const slug = String(req.params.slug || '');
       const rawProduct = await dbService.getProductBySlugOrId(slug);
-      if (!rawProduct) {
+      if (!rawProduct || !rawProduct.is_active) {
         res.status(404).json({
           ok: false,
           error: `Không tìm thấy sản phẩm với mã/slug "${slug}".`,
@@ -222,9 +223,10 @@ export const catalogController = {
         relatedProducts,
       });
     } catch (err: any) {
+      console.error('[catalogController.getProductDetail] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải chi tiết sản phẩm.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -256,9 +258,10 @@ export const catalogController = {
         products: rawProducts.map(sanitizeProductForPublic),
       });
     } catch (err: any) {
+      console.error('[catalogController.getCategoryDetail] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải danh mục sản phẩm.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

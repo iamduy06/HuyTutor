@@ -112,9 +112,10 @@ export const userController = {
         items: enriched,
       });
     } catch (err: any) {
+      console.error('[userController.getLibrary] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải Tủ sách cá nhân.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -141,9 +142,10 @@ export const userController = {
         orders: safeOrders,
       });
     } catch (err: any) {
+      console.error('[userController.getOrders] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải lịch sử đơn hàng.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -164,7 +166,6 @@ export const userController = {
         phone,
         customerGroup,
         schoolOrOrg,
-        defaultTaxCccd,
         defaultInvoiceAddress,
       } = req.body;
 
@@ -179,10 +180,6 @@ export const userController = {
         customer_group: safeGroup,
         school_or_org:
           schoolOrOrg !== undefined ? String(schoolOrOrg).trim() : req.user.schoolOrOrg,
-        default_tax_cccd:
-          defaultTaxCccd !== undefined
-            ? String(defaultTaxCccd).trim()
-            : req.user.defaultTaxCccd,
         default_invoice_address:
           defaultInvoiceAddress !== undefined
             ? String(defaultInvoiceAddress).trim()
@@ -200,9 +197,10 @@ export const userController = {
         message: 'Đã lưu thông tin hồ sơ tài khoản.',
       });
     } catch (err: any) {
+      console.error('[userController.updateProfile] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi cập nhật hồ sơ.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

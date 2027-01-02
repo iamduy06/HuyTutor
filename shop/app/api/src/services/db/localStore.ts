@@ -238,7 +238,7 @@ function buildNormalizedSeedState(): DbState {
       sample_pdf_url: p.sample_pdf_url || '',
       watermark_enabled: p.watermark_enabled ?? true,
       watermark_text:
-        p.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+        p.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
       preview_images: Array.isArray(p.r2_demo_images_urls) ? p.r2_demo_images_urls : [],
       specs: Array.isArray(p.specs) ? p.specs : [],
       topics: Array.isArray(p.topics) ? p.topics : [],
@@ -264,7 +264,6 @@ function buildNormalizedSeedState(): DbState {
     selected_format: o.checkout_format,
     flashcard_quantity: o.flashcard_quantity ?? null,
     need_invoice: o.need_invoice,
-    invoice_tax_or_cccd: o.tax_id_or_cccd || '',
     invoice_address: o.customer_address || '',
     subtotal_amount: o.original_subtotal,
     discount_percent:
@@ -289,33 +288,13 @@ function buildNormalizedSeedState(): DbState {
     })),
   }));
 
-  const defaultAdminUser: SeedUser = {
-    id: '00000000-0000-4000-8000-000000000001',
-    email: 'huymdcc@gmail.com',
-    password_hash: '8e6b8cb7aa0ce9ec3c88a50e42cc9bb51c4aa62fd0fc2a3139fbf713ec7d6eda', // SHA3-256('Admin@123')
-    full_name: 'Thầy Huỳnh Thanh Duy (Huy Tutor)',
-    phone: '0358999147',
-    role: 'admin',
-    customer_group: 'Giáo viên',
-    school_or_org: 'Huy Tutor Education',
-    default_tax_cccd: '',
-    default_invoice_address: '',
-    reset_password_token: null,
-    reset_password_expires_at: null,
-    email_verified: true,
-    is_active: true,
-    last_login_at: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-
   return {
     menus: [],
     categories: [],
     combo_rules: [],
     products: [],
     orders,
-    users: [defaultAdminUser],
+    users: [],
     user_sessions: [],
     user_library: [],
     site_configs: INITIAL_SITE_CONFIGS,
@@ -338,30 +317,27 @@ function ensureAuthArraysInState(parsed: DbState): boolean {
     parsed.users = [];
     mutated = true;
   }
-  const hasAdmin = parsed.users.some(
-    (u) => u.email.toLowerCase() === 'huymdcc@gmail.com'
-  );
-  if (!hasAdmin) {
-    parsed.users.unshift({
-      id: '00000000-0000-4000-8000-000000000001',
-      email: 'huymdcc@gmail.com',
-      password_hash: '8e6b8cb7aa0ce9ec3c88a50e42cc9bb51c4aa62fd0fc2a3139fbf713ec7d6eda',
-      full_name: 'Thầy Huỳnh Thanh Duy (Huy Tutor)',
-      phone: '0358999147',
-      role: 'admin',
-      customer_group: 'Giáo viên',
-      school_or_org: 'Huy Tutor Education',
-      default_tax_cccd: '',
-      default_invoice_address: '',
-      reset_password_token: null,
-      reset_password_expires_at: null,
-      email_verified: true,
-      is_active: true,
-      last_login_at: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-    mutated = true;
+  for (const user of parsed.users as any[]) {
+    if (user && typeof user === 'object') {
+      for (const k of Object.keys(user)) {
+        if (k.startsWith('default_tax_')) {
+          delete user[k];
+          mutated = true;
+        }
+      }
+    }
+  }
+  if (Array.isArray(parsed.orders)) {
+    for (const ord of parsed.orders as any[]) {
+      if (ord && typeof ord === 'object') {
+        for (const k of Object.keys(ord)) {
+          if (k.startsWith('invoice_tax_') || k.startsWith('tax_id_')) {
+            delete ord[k];
+            mutated = true;
+          }
+        }
+      }
+    }
   }
   if (!Array.isArray(parsed.user_sessions)) {
     parsed.user_sessions = [];
@@ -537,7 +513,6 @@ function mapSupabaseOrderRow(row: any): SeedOrder {
     selected_format: row.selected_format as UiFormatCode,
     flashcard_quantity: row.flashcard_quantity,
     need_invoice: Boolean(row.need_invoice),
-    invoice_tax_or_cccd: row.invoice_tax_or_cccd || '',
     invoice_address: row.invoice_address || '',
     subtotal_amount: Number(row.subtotal_amount || row.total_amount || 0),
     discount_percent: Number(row.discount_percent || 0),
@@ -586,13 +561,30 @@ function normalizeLocalOrder(order: SeedOrder): SeedOrder {
       ''
     : '';
 
+  const rest = { ...order } as Record<string, any>;
+  for (const k of Object.keys(rest)) {
+    if (k.startsWith('invoice_tax_') || k.startsWith('tax_id_')) {
+      delete rest[k];
+    }
+  }
+
   return {
-    ...order,
+    ...(rest as SeedOrder),
     customer_note: stripRejectedTagFromNote(rawNote),
     rejected_reason: resolvedRejectedReason,
     rejected_at: isRejected ? order.rejected_at || undefined : undefined,
     rejected_by: isRejected ? order.rejected_by || '' : '',
   };
+}
+
+function normalizeLocalUser(user: SeedUser): SeedUser {
+  const rest = { ...user } as Record<string, any>;
+  for (const k of Object.keys(rest)) {
+    if (k.startsWith('default_tax_')) {
+      delete rest[k];
+    }
+  }
+  return rest as SeedUser;
 }
 
 async function ensureCustomPagesMigrated(): Promise<{ migrated: boolean; migratedSlugs: string[] }> {
@@ -924,6 +916,7 @@ export const localStore = {
   isMissingOrderColumnError,
   mapSupabaseOrderRow,
   normalizeLocalOrder,
+  normalizeLocalUser,
   extractRejectedReasonFromNote,
   stripRejectedTagFromNote,
   appendRejectedTagToNote,

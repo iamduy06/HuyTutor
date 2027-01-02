@@ -1247,7 +1247,6 @@ export const flashcardEntitlementService = {
           selected_format: 'Flashcard',
           flashcard_quantity: Number(payload.accountCount || 1),
           need_invoice: false,
-          invoice_tax_or_cccd: '',
           invoice_address: '',
           subtotal_amount: Number(payload.totalPaidAmount || 0),
           discount_percent: 0,

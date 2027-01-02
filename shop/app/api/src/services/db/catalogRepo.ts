@@ -393,7 +393,7 @@ export const catalogRepo = {
             sample_pdf_url: row.sample_pdf_url || '',
             watermark_enabled: row.watermark_enabled ?? true,
             watermark_text:
-              row.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+              row.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
             preview_images: Array.isArray(row.preview_images) ? row.preview_images : [],
             specs: Array.isArray(row.specs) ? row.specs : [],
             topics: Array.isArray(row.topics) ? row.topics : [],
@@ -498,12 +498,16 @@ export const catalogRepo = {
       categories[0] ||
       fallbackCat;
 
+    const allProducts = await catalogRepo.getProducts({ includeInactive: true });
+    const existing =
+      allProducts.find(
+        (p) =>
+          (payload.id && p.id === payload.id) || (payload.slug && p.slug === payload.slug)
+      ) || null;
     const existingIdx = db.products.findIndex(
       (p) =>
         (payload.id && p.id === payload.id) || (payload.slug && p.slug === payload.slug)
     );
-
-    const existing = existingIdx >= 0 ? db.products[existingIdx] : null;
     const nowId = payload.id || existing?.id || `prod-${Date.now()}`;
     const cleanSlug = (
       payload.slug ||
@@ -556,7 +560,7 @@ export const catalogRepo = {
       watermark_text:
         payload.watermark_text ||
         existing?.watermark_text ||
-        'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+        'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
       preview_images: Array.isArray(payload.preview_images)
         ? payload.preview_images
         : existing?.preview_images || [],
@@ -760,6 +764,8 @@ export const catalogRepo = {
   },
 
   async deleteProduct(slugOrId: string): Promise<boolean> {
+    const existing = await catalogRepo.getProductBySlugOrId(slugOrId);
+    const resolvedSlug = existing?.slug || slugOrId;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(slugOrId);
     if (isSupabaseConfigured && supabaseAdmin) {
       let query = supabaseAdmin.from('products').delete();
@@ -775,13 +781,21 @@ export const catalogRepo = {
       await supabaseAdmin
         .from('site_configs')
         .delete()
-        .eq('key', `product_detail_blocks:${slugOrId}`);
+        .eq('key', `product_detail_blocks:${resolvedSlug}`);
+      if (resolvedSlug !== slugOrId) {
+        await supabaseAdmin
+          .from('site_configs')
+          .delete()
+          .eq('key', `product_detail_blocks:${slugOrId}`);
+      }
     }
     const db = localStore.loadLocalDb();
     const beforeLen = db.products.length;
-    db.products = db.products.filter((p) => p.slug !== slugOrId && p.id !== slugOrId);
+    db.products = db.products.filter(
+      (p) => p.slug !== slugOrId && p.id !== slugOrId && p.slug !== resolvedSlug
+    );
     localStore.saveLocalDb(db);
-    return db.products.length < beforeLen;
+    return db.products.length < beforeLen || Boolean(existing);
   },
 
   async cascadeDeleteProduct(
@@ -884,12 +898,31 @@ export const catalogRepo = {
         const updatedComboBlocks = comboBlocks.map((block: any) => {
           if (block.type === 'combo_packages' && block.config && Array.isArray(block.config.packages)) {
             const updatedPackages = block.config.packages.map((pkg: any) => {
-              if (Array.isArray(pkg.product_ids) && (pkg.product_ids.includes(prodId) || pkg.product_ids.includes(prodSlug))) {
+              const hasInMain =
+                Array.isArray(pkg.product_ids) &&
+                (pkg.product_ids.includes(prodId) || pkg.product_ids.includes(prodSlug));
+              const hasInOpt =
+                Array.isArray(pkg.optional_product_ids) &&
+                (pkg.optional_product_ids.includes(prodId) || pkg.optional_product_ids.includes(prodSlug));
+              if (hasInMain || hasInOpt) {
                 comboMutated = true;
                 removedFromPackages++;
                 return {
                   ...pkg,
-                  product_ids: pkg.product_ids.filter((id: string) => id !== prodId && id !== prodSlug),
+                  ...(hasInMain
+                    ? {
+                        product_ids: pkg.product_ids.filter(
+                          (id: string) => id !== prodId && id !== prodSlug
+                        ),
+                      }
+                    : {}),
+                  ...(hasInOpt
+                    ? {
+                        optional_product_ids: pkg.optional_product_ids.filter(
+                          (id: string) => id !== prodId && id !== prodSlug
+                        ),
+                      }
+                    : {}),
                 };
               }
               return pkg;
@@ -933,6 +966,39 @@ export const catalogRepo = {
       if (Array.isArray(homeBlocks) && homeBlocks.length > 0) {
         let homeMutated = false;
         const updatedHomeBlocks = homeBlocks.map((block: any) => {
+          if (block.type === 'section_groups' && block.config && Array.isArray(block.config.sections)) {
+            let secMutated = false;
+            const updatedSections = block.config.sections.map((sec: any) => {
+              if (Array.isArray(sec.items) && sec.items.length > 0) {
+                const beforeLen = sec.items.length;
+                const filteredItems = sec.items.filter((it: any) => {
+                  const isMatchId =
+                    it?.product_id === prodId ||
+                    it?.product_id === prodSlug ||
+                    it?.id === prodId ||
+                    it?.id === prodSlug ||
+                    it?.id === `card_${prodId}` ||
+                    it?.id === `card_${prodSlug}`;
+                  const target = String(it?.target_url || '').toLowerCase();
+                  const isMatchTarget =
+                    (catSlug &&
+                      target.includes(`/${catSlug.toLowerCase()}/${prodSlug.toLowerCase()}`)) ||
+                    target.endsWith(`/${prodSlug.toLowerCase()}`) ||
+                    target === `/${prodSlug.toLowerCase()}`;
+                  return !(isMatchId || isMatchTarget);
+                });
+                if (filteredItems.length < beforeLen) {
+                  secMutated = true;
+                  homeMutated = true;
+                  return { ...sec, items: filteredItems };
+                }
+              }
+              return sec;
+            });
+            if (secMutated) {
+              return { ...block, config: { ...block.config, sections: updatedSections } };
+            }
+          }
           if (block.type === 'homepage_sections' && block.config && Array.isArray(block.config.sections)) {
             const updatedSections = block.config.sections.map((sec: any) => {
               if (Array.isArray(sec.product_ids) && (sec.product_ids.includes(prodId) || sec.product_ids.includes(prodSlug))) {
@@ -964,32 +1030,43 @@ export const catalogRepo = {
 
     try {
       if (isSupabaseConfigured && supabaseAdmin) {
-        const { data: matchedOrders } = await supabaseAdmin
-          .from('orders')
-          .select('id, items');
-        if (Array.isArray(matchedOrders)) {
-          ordersCount = matchedOrders.filter((ord: any) =>
-            Array.isArray(ord.items) &&
-            ord.items.some(
-              (it: any) => it.productId === prodId || it.productId === prodSlug || it.slug === prodSlug
-            )
-          ).length;
+        const { data: matchedItems } = await supabaseAdmin
+          .from('order_items')
+          .select('order_id, product_id, product_title');
+        if (Array.isArray(matchedItems)) {
+          const orderIdSet = new Set<string>();
+          for (const it of matchedItems) {
+            const matchesItem =
+              it.product_id === prodId ||
+              it.product_id === prodSlug ||
+              it.product_title === prod.title;
+            if (matchesItem && it.order_id) {
+              orderIdSet.add(String(it.order_id));
+            }
+          }
+          ordersCount = orderIdSet.size;
         }
 
         const { count: libCount } = await supabaseAdmin
           .from('user_library')
           .select('id', { count: 'exact', head: true })
-          .or(`product_slug.eq.${prodSlug},product_id.eq.${prodId}`);
+          .or(`product_slug.eq.${prodSlug},product_slug.eq.${prodId}`);
         libraryCount = libCount || 0;
       } else {
         const db = localStore.loadLocalDb();
         ordersCount = (db.orders || []).filter((ord) =>
           (ord.items || []).some(
-            (it: any) => it.productId === prodId || it.productId === prodSlug || it.slug === prodSlug
+            (it: any) =>
+              it.product_id === prodId ||
+              it.product_id === prodSlug ||
+              it.productId === prodId ||
+              it.productId === prodSlug ||
+              it.slug === prodSlug ||
+              it.product_title === prod.title
           )
         ).length;
         libraryCount = (db.user_library || []).filter(
-          (lib) => lib.product_slug === prodSlug || (lib as any).product_id === prodId
+          (lib) => lib.product_slug === prodSlug || lib.product_slug === prodId
         ).length;
       }
     } catch (statsErr) {
@@ -1031,16 +1108,28 @@ export const catalogRepo = {
 
   async upsertCategory(payload: Partial<SeedCategory>): Promise<SeedCategory> {
     const db = localStore.loadLocalDb();
-    const cleanSlug = (payload.slug || payload.name || 'danh-muc-moi')
+    const allCategories = await catalogRepo.getCategories({ includeInactive: true });
+    const rawSlugInput = payload.slug || payload.name || '';
+    const candidateSlug = rawSlugInput
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
 
+    const existing =
+      allCategories.find(
+        (c) =>
+          (payload.id && c.id === payload.id) ||
+          (payload.slug && c.slug === payload.slug) ||
+          (candidateSlug && c.slug === candidateSlug)
+      ) || null;
+
+    const cleanSlug =
+      candidateSlug || existing?.slug || 'danh-muc-moi';
+
     const existingIdx = db.categories.findIndex(
       (c) => (payload.id && c.id === payload.id) || (payload.slug && c.slug === payload.slug) || c.slug === cleanSlug
     );
-    const existing = existingIdx >= 0 ? db.categories[existingIdx] : null;
 
     const categoryRecord: SeedCategory = {
       id: payload.id || existing?.id || cleanSlug,
@@ -1051,7 +1140,7 @@ export const catalogRepo = {
         payload.description_format !== undefined
           ? payload.description_format
           : existing?.description_format,
-      sort_order: payload.sort_order !== undefined ? payload.sort_order : (existing?.sort_order ?? (db.categories.length + 1)),
+      sort_order: payload.sort_order !== undefined ? payload.sort_order : (existing?.sort_order ?? (allCategories.length + 1)),
       is_active: payload.is_active !== undefined ? payload.is_active : (existing?.is_active ?? true),
       blocks: Array.isArray(payload.blocks) ? payload.blocks : (existing?.blocks || []),
     };

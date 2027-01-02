@@ -46,16 +46,17 @@ export const authController = {
         activeSessionCount: sessions.length,
       });
     } catch (err: any) {
+      console.error('[authController.me] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải thông tin tài khoản.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
 
   /**
    * POST /api/auth/logout & GET /api/auth/logout
-   * Đăng xuất phiên hiện tại và xóa sạch cookie đa domain (.huytutor.edu.vn)
+   * Đăng xuất phiên hiện tại và xóa sạch cookie đa domain
    */
   async logout(req: Request, res: Response): Promise<void> {
     try {
@@ -63,11 +64,11 @@ export const authController = {
         await authService.logout(req.sessionToken);
       }
 
-      // Thông báo đồng bộ tới SSO API (nếu có cấu hình SSO_URL)
-      const ssoUrl = process.env.SSO_URL;
-      if (ssoUrl && req.sessionToken) {
+      // Thông báo đồng bộ tới SSO API (ưu tiên SSO_API_URL)
+      const ssoApiUrl = process.env.SSO_API_URL || process.env.SSO_URL;
+      if (ssoApiUrl && req.sessionToken) {
         try {
-          await fetch(`${ssoUrl.replace(/\/+$/, '')}/api/auth/logout`, {
+          await fetch(`${ssoApiUrl.replace(/\/+$/, '')}/api/auth/logout`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${req.sessionToken}`,
@@ -80,7 +81,7 @@ export const authController = {
         }
       }
 
-      // Hủy toàn bộ cookie phiên trên mọi cấp độ domain (.huytutor.edu.vn, huytutor.edu.vn, host-only)
+      // Hủy toàn bộ cookie phiên trên mọi cấp độ domain
       const isProd = process.env.NODE_ENV === 'production';
       const cookieDomain = process.env.COOKIE_DOMAIN;
 
@@ -116,9 +117,10 @@ export const authController = {
         message: 'Đã đăng xuất khỏi phiên hiện tại.',
       });
     } catch (err: any) {
+      console.error('[authController.logout] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi đăng xuất.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -134,10 +136,10 @@ export const authController = {
       }
       const result = await authService.logoutAll(req.user.id);
 
-      const ssoUrl = process.env.SSO_URL;
-      if (ssoUrl && req.sessionToken) {
+      const ssoApiUrl = process.env.SSO_API_URL || process.env.SSO_URL;
+      if (ssoApiUrl && req.sessionToken) {
         try {
-          await fetch(`${ssoUrl.replace(/\/+$/, '')}/api/auth/sessions`, {
+          await fetch(`${ssoApiUrl.replace(/\/+$/, '')}/api/auth/sessions`, {
             method: 'DELETE',
             headers: {
               Authorization: `Bearer ${req.sessionToken}`,
@@ -180,9 +182,10 @@ export const authController = {
         message: 'Đã đăng xuất khỏi toàn bộ thiết bị.',
       });
     } catch (err: any) {
+      console.error('[authController.logoutAll] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi thu hồi toàn bộ phiên đăng nhập.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -202,9 +205,10 @@ export const authController = {
         sessions,
       });
     } catch (err: any) {
+      console.error('[authController.listSessions] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi tải danh sách phiên đăng nhập.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },
@@ -226,9 +230,10 @@ export const authController = {
         message: 'Đã thu hồi phiên đăng nhập của thiết bị được chọn.',
       });
     } catch (err: any) {
+      console.error('[authController.revokeSession] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi thu hồi phiên đăng nhập.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

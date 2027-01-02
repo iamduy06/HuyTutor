@@ -283,7 +283,11 @@ export const adminCatalogController = {
    */
   async upsertCategory(req: Request, res: Response): Promise<void> {
     try {
-      const payload = req.body;
+      const slugParam = typeof req.params.slug === 'string' ? req.params.slug : undefined;
+      const payload = {
+        ...req.body,
+        slug: req.body?.slug || slugParam,
+      };
       if (!payload.name || !payload.name.trim()) {
         res.status(400).json({ ok: false, error: 'Tên danh mục không được để trống.' });
         return;

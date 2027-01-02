@@ -107,7 +107,6 @@ export interface OrderRecord {
   flashcard_quantity?: number | null;
   need_invoice: boolean;
   customer_address: string;
-  tax_id_or_cccd: string;
   original_subtotal: number;
   combo_discount: number;
   final_amount: number;

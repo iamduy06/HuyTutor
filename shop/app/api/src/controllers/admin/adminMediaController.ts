@@ -174,7 +174,7 @@ async function findMediaUsagesInSystem(
           .select('id, slug, name, blocks'),
         supabaseAdmin
           .from('menus')
-          .select('id, name, items'),
+          .select('id, title, slug, children'),
         supabaseAdmin
           .from('site_configs')
           .select('key, value'),
@@ -199,8 +199,8 @@ async function findMediaUsagesInSystem(
 
       if (Array.isArray(menuRes.data)) {
         for (const menu of menuRes.data) {
-          const loc = `Menu: "${menu.name || menu.id}"`;
-          deepScanValue(menu.items, targets, loc, 'Liên kết menu (items)', usages);
+          const loc = `Menu: "${menu.title || menu.slug || menu.id}"`;
+          deepScanValue(menu.children, targets, loc, 'Liên kết menu (children)', usages);
         }
       }
 
@@ -555,10 +555,11 @@ function createWithUsageResolver(resolver?: MediaUsageResolver) {
           rawSubfolder = '';
         }
 
-        const safeSubfolder = sanitizeR2Folder(rawSubfolder)
-          .replace(/^homepage$/, '')
-          .replace(/\.\./g, '')
-          .replace(/^\/+|\/+$/g, '');
+        const safeSubfolder = rawSubfolder
+          ? sanitizeR2Folder(rawSubfolder)
+              .replace(/\.\./g, '')
+              .replace(/^\/+|\/+$/g, '')
+          : '';
 
         const destFolder = safeSubfolder ? `media-library/${safeSubfolder}` : 'media-library';
 
@@ -755,7 +756,7 @@ function createWithUsageResolver(resolver?: MediaUsageResolver) {
         const inputBytes = Uint8Array.from(Buffer.from(rawBase64, 'base64'));
         const stampedBytes = await stampPdfBufferWithWatermark(
           inputBytes,
-          watermarkText || 'TAI LIEU DOC THU HUY TUTOR - HUYTUTOR.EDU.VN'
+          watermarkText || 'TAI LIEU DOC THU HUY TUTOR'
         );
 
         res.json({

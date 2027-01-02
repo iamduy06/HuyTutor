@@ -21,6 +21,14 @@ export const adminOrdersController = {
         return;
       }
 
+      if (order.payment_status !== 'paid') {
+        res.status(400).json({
+          ok: false,
+          error: `Chỉ có thể gửi lại tài liệu cho đơn hàng đã thanh toán (paid). Trạng thái hiện tại: "${order.payment_status}".`,
+        });
+        return;
+      }
+
       const isResend =
         typeof req.body?.isResend === 'boolean'
           ? req.body.isResend

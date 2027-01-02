@@ -5,6 +5,7 @@ import { catalogRepo } from './catalogRepo';
 import type {
   SeedCustomerGroup,
   SeedOrder,
+  SeedProduct,
   SeedUser,
   SeedUserSession,
   SeedUserLibraryItem,
@@ -27,7 +28,8 @@ export const userRepo = {
       }
     }
     const db = localStore.loadLocalDb();
-    return db.users.find((u) => u.email.toLowerCase() === cleanEmail) || null;
+    const found = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    return found ? localStore.normalizeLocalUser(found) : null;
   },
 
   async getUserById(id: string): Promise<SeedUser | null> {
@@ -39,11 +41,12 @@ export const userRepo = {
         .maybeSingle();
       if (error) localStore.handleSupabaseAuthError(error);
       if (!error && data) {
-        return data as SeedUser;
+        return localStore.normalizeLocalUser(data as SeedUser);
       }
     }
     const db = localStore.loadLocalDb();
-    return db.users.find((u) => u.id === id) || null;
+    const found = db.users.find((u) => u.id === id);
+    return found ? localStore.normalizeLocalUser(found) : null;
   },
 
   async getUserByResetToken(token: string): Promise<SeedUser | null> {
@@ -57,11 +60,12 @@ export const userRepo = {
         .maybeSingle();
       if (error) localStore.handleSupabaseAuthError(error);
       if (!error && data) {
-        return data as SeedUser;
+        return localStore.normalizeLocalUser(data as SeedUser);
       }
     }
     const db = localStore.loadLocalDb();
-    return db.users.find((u) => u.reset_password_token === cleanToken) || null;
+    const found = db.users.find((u) => u.reset_password_token === cleanToken);
+    return found ? localStore.normalizeLocalUser(found) : null;
   },
 
   async createUser(payload: {
@@ -98,7 +102,6 @@ export const userRepo = {
       role: (payload.role && String(payload.role).toUpperCase() === 'ADMIN') ? 'ADMIN' : 'USER',
       customer_group: group,
       school_or_org: (payload.school_or_org || '').trim(),
-      default_tax_cccd: '',
       default_invoice_address: '',
       reset_password_token: null,
       reset_password_expires_at: null,
@@ -120,7 +123,6 @@ export const userRepo = {
           role: newUser.role,
           customer_group: newUser.customer_group,
           school_or_org: newUser.school_or_org,
-          default_tax_cccd: newUser.default_tax_cccd,
           default_invoice_address: newUser.default_invoice_address,
           is_active: newUser.is_active,
           last_login_at: newUser.last_login_at,
@@ -190,11 +192,11 @@ export const userRepo = {
         .order('created_at', { ascending: false });
       if (error) localStore.handleSupabaseAuthError(error);
       if (!error && data) {
-        return data as SeedUser[];
+        return (data as SeedUser[]).map((u) => localStore.normalizeLocalUser(u));
       }
     }
     const db = localStore.loadLocalDb();
-    return db.users;
+    return db.users.map((u) => localStore.normalizeLocalUser(u));
   },
 
   async createSession(params: {
@@ -490,7 +492,10 @@ export const userRepo = {
       );
   },
 
-  async grantOrderToUserLibrary(order: SeedOrder): Promise<void> {
+  async grantOrderToUserLibrary(
+    order: SeedOrder,
+    preloadedProducts?: SeedProduct[]
+  ): Promise<void> {
     if (order.order_type === 'flashcard_package') return;
     let targetUser: SeedUser | null = null;
     if (order.user_id) {
@@ -501,9 +506,34 @@ export const userRepo = {
     }
     if (!targetUser) return;
 
-    const allProducts = await catalogRepo.getProducts({ includeInactive: true });
+    const allProducts =
+      preloadedProducts || (await catalogRepo.getProducts({ includeInactive: true }));
     const db = localStore.loadLocalDb();
     let localChanged = false;
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    let supabaseLibRows: Array<{
+      id?: string;
+      order_code?: string;
+      product_slug?: string;
+      product_title?: string;
+      format_code?: string;
+    }> | null = null;
+    let supabaseCheckOk = false;
+
+    if (localStore.shouldTrySupabaseAuth() && supabaseAdmin) {
+      const { data: existingRows, error } = await supabaseAdmin
+        .from('user_library')
+        .select('id, order_code, product_slug, product_title, format_code')
+        .eq('user_id', targetUser.id);
+      if (error) {
+        localStore.handleSupabaseAuthError(error);
+      } else {
+        supabaseLibRows = Array.isArray(existingRows) ? existingRows : [];
+        supabaseCheckOk = true;
+      }
+    }
 
     for (const item of order.items) {
       const matchedProduct = allProducts.find(
@@ -512,24 +542,51 @@ export const userRepo = {
           p.slug === item.product_id ||
           p.title === item.product_title
       );
-      const productSlug = matchedProduct?.slug || item.product_id || 'tai-lieu';
+
+      // Nếu sản phẩm đã bị xóa và order_code hoặc tiêu đề+định dạng đã có trong tủ sách -> không tạo dòng UUID trùng lặp
+      const rawProductId = String(item.product_id || '').trim();
+      if (!matchedProduct && (!rawProductId || uuidRegex.test(rawProductId))) {
+        const alreadyInSupabase =
+          supabaseCheckOk &&
+          supabaseLibRows !== null &&
+          supabaseLibRows.some(
+            (r) =>
+              (order.order_code &&
+                r.order_code === order.order_code &&
+                r.format_code === item.format_code) ||
+              (r.product_title === item.product_title && r.format_code === item.format_code)
+          );
+        const alreadyInLocal = db.user_library.some(
+          (lib) =>
+            lib.user_id === targetUser!.id &&
+            ((order.order_code &&
+              lib.order_code === order.order_code &&
+              lib.format_code === item.format_code) ||
+              (lib.product_title === item.product_title && lib.format_code === item.format_code))
+        );
+        if (alreadyInSupabase || alreadyInLocal) {
+          continue;
+        }
+      }
+
+      const productSlug = matchedProduct?.slug || rawProductId || 'tai-lieu';
       const watermarkedUrl = matchedProduct?.sample_pdf_url || '';
       const matchedFormat = matchedProduct?.formats?.find(
         (f) => f.format_code === item.format_code
       );
       const driveUrl = matchedFormat?.drive_url || '';
 
-      if (localStore.shouldTrySupabaseAuth() && supabaseAdmin) {
-        const { data: existingLib, error } = await supabaseAdmin
-          .from('user_library')
-          .select('id')
-          .eq('user_id', targetUser.id)
-          .eq('product_slug', productSlug)
-          .eq('format_code', item.format_code)
-          .maybeSingle();
-        if (error) localStore.handleSupabaseAuthError(error);
+      if (supabaseCheckOk && supabaseAdmin && supabaseLibRows !== null) {
+        const existsInSupabase = supabaseLibRows.some(
+          (r) =>
+            (r.product_slug === productSlug && r.format_code === item.format_code) ||
+            (order.order_code &&
+              r.order_code === order.order_code &&
+              r.format_code === item.format_code &&
+              r.product_title === item.product_title)
+        );
 
-        if (!error && !existingLib) {
+        if (!existsInSupabase) {
           const insertPayload: Record<string, any> = {
             user_id: targetUser.id,
             order_code: order.order_code,
@@ -540,8 +597,6 @@ export const userRepo = {
             watermarked_pdf_url: watermarkedUrl,
             is_active: true,
           };
-          const uuidRegex =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
           if (order.id && uuidRegex.test(order.id)) {
             insertPayload.order_id = order.id;
           }
@@ -550,6 +605,13 @@ export const userRepo = {
             .upsert(insertPayload, { onConflict: 'user_id,product_slug,format_code' });
           if (libErr) {
             console.error('[dbService] Error granting order to user_library in Supabase:', libErr);
+          } else {
+            supabaseLibRows.push({
+              order_code: order.order_code,
+              product_slug: productSlug,
+              product_title: item.product_title,
+              format_code: item.format_code,
+            });
           }
         }
       }
@@ -557,8 +619,11 @@ export const userRepo = {
       const existsInLocal = db.user_library.some(
         (lib) =>
           lib.user_id === targetUser!.id &&
-          lib.product_slug === productSlug &&
-          lib.format_code === item.format_code
+          ((lib.product_slug === productSlug && lib.format_code === item.format_code) ||
+            (order.order_code &&
+              lib.order_code === order.order_code &&
+              lib.format_code === item.format_code &&
+              lib.product_title === item.product_title))
       );
       if (!existsInLocal) {
         db.user_library.unshift({
@@ -593,8 +658,29 @@ export const userRepo = {
         .eq('payment_status', 'paid')
         .or(`user_id.eq.${user.id},customer_email.ilike.${cleanEmail}`);
       if (!error && Array.isArray(data)) {
-        for (const row of data) {
-          if (row.order_type === 'flashcard_package') continue;
+        const docOrderRows = data.filter((row: any) => row.order_type !== 'flashcard_package');
+        if (docOrderRows.length === 0) return;
+
+        let existingOrderCodes = new Set<string>();
+        if (localStore.shouldTrySupabaseAuth()) {
+          const { data: libRows, error: libErr } = await supabaseAdmin
+            .from('user_library')
+            .select('order_code')
+            .eq('user_id', user.id);
+          if (!libErr && Array.isArray(libRows)) {
+            existingOrderCodes = new Set(
+              libRows.map((r: any) => String(r.order_code || '').trim()).filter(Boolean)
+            );
+          }
+        }
+
+        const unsyncedRows = docOrderRows.filter(
+          (row: any) => !row.order_code || !existingOrderCodes.has(String(row.order_code).trim())
+        );
+        if (unsyncedRows.length === 0) return;
+
+        const allProducts = await catalogRepo.getProducts({ includeInactive: true });
+        for (const row of unsyncedRows) {
           const ord: SeedOrder = {
             id: row.id,
             user_id: user.id,
@@ -606,7 +692,6 @@ export const userRepo = {
             selected_format: row.selected_format,
             flashcard_quantity: row.flashcard_quantity,
             need_invoice: Boolean(row.need_invoice),
-            invoice_tax_or_cccd: row.invoice_tax_or_cccd || '',
             invoice_address: row.invoice_address || '',
             subtotal_amount: Number(row.subtotal_amount || 0),
             discount_percent: Number(row.discount_percent || 0),
@@ -635,20 +720,29 @@ export const userRepo = {
                 }))
               : [],
           };
-          await userRepo.grantOrderToUserLibrary(ord);
+          await userRepo.grantOrderToUserLibrary(ord, allProducts);
         }
         return;
       }
     }
     const db = localStore.loadLocalDb();
+    const existingLocalOrderCodes = new Set(
+      (db.user_library || [])
+        .filter((lib) => lib.user_id === user.id && lib.order_code)
+        .map((lib) => String(lib.order_code).trim())
+    );
     const userPaidOrders = db.orders.filter(
       (o) =>
         o.payment_status === 'paid' &&
+        o.order_type !== 'flashcard_package' &&
         (o.user_id === user.id ||
-          o.customer_email.toLowerCase() === user.email.toLowerCase())
+          o.customer_email.toLowerCase() === user.email.toLowerCase()) &&
+        (!o.order_code || !existingLocalOrderCodes.has(String(o.order_code).trim()))
     );
+    if (userPaidOrders.length === 0) return;
+    const allProducts = await catalogRepo.getProducts({ includeInactive: true });
     for (const ord of userPaidOrders) {
-      await userRepo.grantOrderToUserLibrary({ ...ord, user_id: user.id });
+      await userRepo.grantOrderToUserLibrary({ ...ord, user_id: user.id }, allProducts);
     }
   },
 

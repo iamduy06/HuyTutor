@@ -164,7 +164,6 @@ export interface SeedOrder {
   selected_format: UiFormatCode;
   flashcard_quantity: number | null;
   need_invoice: boolean;
-  invoice_tax_or_cccd: string;
   invoice_address: string;
   subtotal_amount: number;
   discount_percent: number;
@@ -205,7 +204,6 @@ export interface SeedUser {
   role: 'user' | 'admin' | 'USER' | 'ADMIN';
   customer_group: SeedCustomerGroup;
   school_or_org: string;
-  default_tax_cccd: string;
   default_invoice_address: string;
   reset_password_token: string | null;
   reset_password_expires_at: string | null;

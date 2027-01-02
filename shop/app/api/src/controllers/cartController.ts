@@ -94,14 +94,29 @@ export const cartController = {
       // Chuẩn hóa và làm sạch mảng items
       const canonicalItems = canonicalizeCartItems(items);
 
-      // Quy tắc 3: Giỏ hàng chỉ cho phép tối đa 1 sản phẩm phi Flashcard duy nhất
-      const nonFlashcardItems = canonicalItems.filter((i) => i.formatCode !== 'Flashcard');
-      if (nonFlashcardItems.length > 1) {
-        res.status(400).json({
-          ok: false,
-          error: 'Giỏ hàng chỉ cho phép tối đa 1 sản phẩm định dạng phi Flashcard (Word, PDF, Trang tính, Thiết kế).',
-        });
-        return;
+      // Quy tắc 3: Giỏ hàng chỉ cho phép tối đa 1 sản phẩm định dạng phi Flashcard (trừ trường hợp thuộc cùng 1 gói Combo THPT)
+      const selectedNonFlashcardItems = canonicalItems.filter(
+        (i) => i.formatCode !== 'Flashcard' && i.selected !== false
+      );
+      if (selectedNonFlashcardItems.length > 1) {
+        const firstComboId = selectedNonFlashcardItems[0]?.comboPackageId || '';
+        const allShareValidCombo =
+          Boolean(firstComboId) &&
+          selectedNonFlashcardItems.every(
+            (i) => i.comboPackageId === firstComboId && i.quantity === 1
+          );
+        const uniqueProductIds = new Set(
+          selectedNonFlashcardItems.map((i) => i.productId.toLowerCase().trim())
+        );
+
+        if (!allShareValidCombo || uniqueProductIds.size !== selectedNonFlashcardItems.length) {
+          res.status(400).json({
+            ok: false,
+            error:
+              'Giỏ hàng chỉ cho phép tối đa 1 sản phẩm định dạng phi Flashcard (Word, PDF, Trang tính, Thiết kế), trừ khi thuộc cùng một gói Combo THPT hợp lệ.',
+          });
+          return;
+        }
       }
 
       // Tính toán mã băm chuẩn hóa SHA-256 trên server

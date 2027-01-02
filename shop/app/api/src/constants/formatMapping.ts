@@ -30,8 +30,7 @@ export const FORM_ENTRIES = {
   paymentDate:        'entry.598112260',  // 2. Ngày mua hàng YYYY-MM-DD (Tự động)
   paymentTime:        'entry.1044261621', // 3. Thời gian thanh toán HH:mm (Tự động)
   customerAddress:    'entry.681163783',  // 4. Địa chỉ KH (Để trống "" nếu không tick Xuất hóa đơn)
-  taxOrCccd:          'entry.575498379',  // 5. MST / CCCD (Để trống "" nếu không tick Xuất hóa đơn)
-  productName:        'entry.2088729906', // 6. Tên sản phẩm chuẩn từ Database (google_form_product_name)
+  productName:        'entry.2088729906', // 5. Tên sản phẩm chuẩn từ Database (google_form_product_name)
   amount:             'entry.801296064',  // 7. Số tiền thực trả
   documentNote:       'entry.906534887',  // 8. Ghi chú (Word dài | PDF dài | Flashcard | Trang tính | Thiết kế)
   customerEmail:      'entry.1610762805', // 9. Email nhận tài liệu (Đã xác thực 2 lớp)

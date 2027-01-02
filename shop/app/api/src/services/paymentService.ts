@@ -21,7 +21,14 @@ export function buildPaymentInstruction(order: SeedOrder): PaymentInitInfo {
   const amountVnd = Math.round(order.total_amount);
   const transferContent = order.order_code;
 
-  const qrImageUrl = `https://qr.sepay.vn/img?bank=${encodeURIComponent(
+  const rawQrBase = (process.env.SEPAY_QR_BASE_URL || '').trim();
+  if (!rawQrBase || rawQrBase === 'your-value') {
+    throw new Error('Missing required environment variable: SEPAY_QR_BASE_URL');
+  }
+  const cleanQrBase = rawQrBase.replace(/\/+$/, '');
+  const sep = cleanQrBase.includes('?') ? '&' : '?';
+
+  const qrImageUrl = `${cleanQrBase}${sep}bank=${encodeURIComponent(
     bankName
   )}&acc=${encodeURIComponent(bankAccount)}&template=compact2&amount=${amountVnd}&des=${encodeURIComponent(
     transferContent

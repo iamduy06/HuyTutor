@@ -68,6 +68,20 @@ export const webhookController = {
         }
       }
 
+      if (
+        req.body?.transferType !== undefined &&
+        req.body?.transferType !== null &&
+        String(req.body.transferType).trim() !== '' &&
+        String(req.body.transferType).trim().toLowerCase() !== 'in'
+      ) {
+        res.status(200).json({
+          ok: true,
+          ignored: true,
+          reason: 'Bỏ qua giao dịch không phải tiền vào.',
+        });
+        return;
+      }
+
       const content = String(req.body.content || req.body.description || '');
       const transferAmount = Number(req.body.transferAmount || req.body.amount || 0);
       const referenceCode = String(req.body.referenceCode || req.body.id || `SEPAY-${Date.now()}`);
@@ -206,9 +220,13 @@ export const webhookController = {
         return;
       }
 
-      const formSyncResult = await submitOrderToGoogleForm(updatedOrder);
-      if (!formSyncResult.allSuccess) {
-        console.warn(`[SePay Webhook] Google Form sync cảnh báo cho đơn ${order.order_code}:`, formSyncResult);
+      try {
+        const formSyncResult = await submitOrderToGoogleForm(updatedOrder);
+        if (!formSyncResult.allSuccess) {
+          console.warn(`[SePay Webhook] Google Form sync cảnh báo cho đơn ${order.order_code}:`, formSyncResult);
+        }
+      } catch (syncErr: any) {
+        console.warn(`[SePay Webhook] Google Form sync thất bại cho đơn ${order.order_code}:`, syncErr?.message || syncErr);
       }
 
       // Bắn thông báo Telegram đơn hàng đã thanh toán thành công qua SePay (non-blocking)
@@ -230,9 +248,10 @@ export const webhookController = {
         message: 'Giao dịch đã được xác thực và xử lý thành công.',
       });
     } catch (err: any) {
+      console.error('[webhookController.handleSepayWebhook] Error:', err);
       res.status(500).json({
         ok: false,
-        error: err?.message || 'Lỗi xử lý SePay Webhook.',
+        error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
       });
     }
   },

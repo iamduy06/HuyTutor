@@ -8,19 +8,32 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { PDFDocument, rgb, degrees, StandardFonts } from 'pdf-lib';
 
-const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID!;
-const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID!;
-const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY!;
-const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME!;
+const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID || '';
+const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || '';
+const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY || '';
+const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME || '';
 const R2_PUBLIC_DOMAIN = process.env.R2_DOMAIN ? process.env.R2_DOMAIN.replace(/\/$/, '') : '';
+const R2_ENDPOINT = process.env.R2_ENDPOINT || '';
 
-const R2_ENDPOINT = process.env.R2_ENDPOINT!;
+function isConfiguredR2Value(val?: string): boolean {
+  if (!val || !val.trim()) return false;
+  const lower = val.trim().toLowerCase();
+  return (
+    !lower.includes('your-value') &&
+    !lower.includes('your_value') &&
+    !lower.includes('your_cloudflare') &&
+    !lower.includes('your-cloudflare') &&
+    !lower.includes('your-r2') &&
+    !lower.includes('your-bucket')
+  );
+}
 
 export const isR2Configured = Boolean(
-  R2_ACCOUNT_ID &&
-    R2_ACCESS_KEY_ID &&
-    R2_SECRET_ACCESS_KEY &&
-    !R2_ACCOUNT_ID.includes('your_cloudflare')
+  isConfiguredR2Value(R2_ACCOUNT_ID) &&
+    isConfiguredR2Value(R2_ACCESS_KEY_ID) &&
+    isConfiguredR2Value(R2_SECRET_ACCESS_KEY) &&
+    isConfiguredR2Value(R2_BUCKET_NAME) &&
+    isConfiguredR2Value(R2_ENDPOINT)
 );
 
 const s3Client = isR2Configured
@@ -33,6 +46,20 @@ const s3Client = isR2Configured
       },
     })
   : null;
+
+export interface R2S3Client {
+  send(command: any): Promise<any>;
+}
+
+let activeS3Client: R2S3Client | null = s3Client;
+let activeBucketName: string = isR2Configured ? R2_BUCKET_NAME : '';
+
+export function setR2Client(client: R2S3Client | null, bucketName?: string): void {
+  activeS3Client = client;
+  if (bucketName !== undefined) {
+    activeBucketName = bucketName;
+  }
+}
 
 export const BLOCKED_VIDEO_EXTENSIONS = new Set([
   '.mp4',
@@ -95,7 +122,6 @@ export interface PresignedUploadResult {
   uploadUrl: string;
   publicUrl: string;
   objectKey: string;
-  isSimulated: boolean;
 }
 
 export interface ParsedUploadDate {
@@ -148,43 +174,7 @@ export interface BatchDeleteResult {
   errors: Array<{ key: string; error: string }>;
 }
 
-export interface SimulatedR2StoreItem {
-  Key: string;
-  Size: number;
-  LastModified: Date;
-}
-
-let simulatedR2Store: SimulatedR2StoreItem[] = [];
-let isSimulatedStoreExplicitlySet = false;
-
-export function __setSimulatedR2ObjectsForTesting(
-  items: Array<{ key?: string; Key?: string; size?: number; Size?: number; lastModified?: Date; LastModified?: Date }>
-): void {
-  isSimulatedStoreExplicitlySet = true;
-  simulatedR2Store = items.map((it) => ({
-    Key: it.Key || it.key || '',
-    Size: it.Size ?? it.size ?? 1024,
-    LastModified: it.LastModified || it.lastModified || new Date(),
-  }));
-}
-
-export function __clearSimulatedR2ObjectsForTesting(): void {
-  isSimulatedStoreExplicitlySet = true;
-  simulatedR2Store = [];
-}
-
-export function __getSimulatedR2ObjectsForTesting(): SimulatedR2StoreItem[] {
-  return simulatedR2Store;
-}
-
 let lastIssuedEpochSecond = 0;
-
-/**
- * Reset service state for isolated unit testing
- */
-export function _resetLastIssuedEpochSecondForTesting(): void {
-  lastIssuedEpochSecond = 0;
-}
 
 /**
  * Hàm chuẩn hóa chuỗi tiếng Việt thành slug URL-safe không dấu
@@ -342,8 +332,8 @@ export function parseUploadDateFromR2Key(
   const min = parseInt(digits.slice(8, 10), 10);
   const ss = parseInt(digits.slice(10, 12), 10);
 
-  // Năm hợp lệ: 2020 - 2030 (20 - 30)
-  if (yy < 20 || yy > 30) {
+  // Năm hợp lệ: 2020 - 2099 (20 - 99)
+  if (yy < 20 || yy > 99) {
     return {
       uploadedAt: fallbackIso,
       uploadTimeSource: 'r2_fallback',
@@ -455,22 +445,21 @@ export async function deleteR2Object(
     return { deleted: false, reason: 'not_an_r2_url' };
   }
 
-  if (!isSimulatedStoreExplicitlySet && isR2Configured && s3Client) {
-    try {
-      await s3Client.send(
-        new DeleteObjectCommand({
-          Bucket: R2_BUCKET_NAME,
-          Key: objectKey,
-        })
-      );
-      return { deleted: true, key: objectKey };
-    } catch (err: any) {
-      return { deleted: false, key: objectKey, reason: err?.message || 's3_delete_error' };
-    }
+  if (!activeS3Client || !activeBucketName) {
+    throw new Error('Cloudflare R2 storage is not configured.');
   }
 
-  simulatedR2Store = simulatedR2Store.filter((item) => item.Key !== objectKey);
-  return { deleted: true, key: objectKey, reason: 'simulated_no_r2_config' };
+  try {
+    await activeS3Client.send(
+      new DeleteObjectCommand({
+        Bucket: activeBucketName,
+        Key: objectKey,
+      })
+    );
+    return { deleted: true, key: objectKey };
+  } catch (err: any) {
+    return { deleted: false, key: objectKey, reason: err?.message || 's3_delete_error' };
+  }
 }
 
 /**
@@ -481,68 +470,44 @@ export async function deleteR2Objects(keys: string[]): Promise<BatchDeleteResult
     return { ok: true, deletedKeys: [], errors: [] };
   }
 
+  if (!activeS3Client || !activeBucketName) {
+    throw new Error('Cloudflare R2 storage is not configured.');
+  }
+
   const deletedKeys: string[] = [];
   const errors: Array<{ key: string; error: string }> = [];
 
-  if (!isSimulatedStoreExplicitlySet && isR2Configured && s3Client) {
-    await Promise.all(
-      keys.map(async (rawKey) => {
-        if (typeof rawKey !== 'string') return;
-        const isUrl = rawKey.startsWith('http://') || rawKey.startsWith('https://');
-        let objectKey =
-          extractR2ObjectKey(rawKey) || (!isUrl ? rawKey.replace(/^\/+/, '') : null);
+  await Promise.all(
+    keys.map(async (rawKey) => {
+      if (typeof rawKey !== 'string') return;
+      const isUrl = rawKey.startsWith('http://') || rawKey.startsWith('https://');
+      let objectKey =
+        extractR2ObjectKey(rawKey) || (!isUrl ? rawKey.replace(/^\/+/, '') : null);
 
-        if (!objectKey) {
-          if (!isUrl) {
-            errors.push({ key: String(rawKey), error: 'Invalid or non-R2 object key' });
-          }
-          return;
+      if (!objectKey) {
+        if (!isUrl) {
+          errors.push({ key: String(rawKey), error: 'Invalid or non-R2 object key' });
         }
+        return;
+      }
 
-        if (objectKey.includes('..')) {
-          objectKey = objectKey.replace(/\.\./g, '').replace(/\/+/g, '/').replace(/^\/+/, '');
-        }
-
-        try {
-          await s3Client.send(
-            new DeleteObjectCommand({
-              Bucket: R2_BUCKET_NAME,
-              Key: objectKey,
-            })
-          );
-          deletedKeys.push(objectKey);
-        } catch (err: any) {
-          errors.push({ key: objectKey, error: err?.message || 'DeleteObjectCommand failed' });
-        }
-      })
-    );
-
-    return {
-      ok: errors.length === 0,
-      deletedKeys,
-      errors,
-    };
-  }
-
-  // Chế độ mô phỏng khi chưa gắn credentials thật
-  for (const rawKey of keys) {
-    if (typeof rawKey !== 'string') continue;
-    const isUrl = rawKey.startsWith('http://') || rawKey.startsWith('https://');
-    let objectKey = extractR2ObjectKey(rawKey) || (!isUrl ? rawKey.replace(/^\/+/, '') : null);
-
-    if (objectKey) {
       if (objectKey.includes('..')) {
         objectKey = objectKey.replace(/\.\./g, '').replace(/\/+/g, '/').replace(/^\/+/, '');
       }
 
-      if (objectKey.includes('fail_me')) {
-        errors.push({ key: objectKey, error: 'S3 DeleteObjectCommand simulated failure' });
-        continue;
+      try {
+        await activeS3Client!.send(
+          new DeleteObjectCommand({
+            Bucket: activeBucketName,
+            Key: objectKey,
+          })
+        );
+        deletedKeys.push(objectKey);
+      } catch (err: any) {
+        errors.push({ key: objectKey, error: err?.message || 'DeleteObjectCommand failed' });
       }
-      deletedKeys.push(objectKey);
-      simulatedR2Store = simulatedR2Store.filter((item) => item.Key !== objectKey);
-    }
-  }
+    })
+  );
 
   return {
     ok: errors.length === 0,
@@ -556,52 +521,35 @@ export async function deleteR2Objects(keys: string[]): Promise<BatchDeleteResult
  * phân loại folder, hỗ trợ lọc, tìm kiếm, sắp xếp và phân trang.
  */
 export async function listR2Objects(params: ListMediaParams = {}): Promise<ListMediaResult> {
+  if (!activeS3Client || !activeBucketName) {
+    throw new Error('Cloudflare R2 storage is not configured.');
+  }
+
   const rawObjects: Array<{ Key: string; Size: number; LastModified?: Date }> = [];
+  let isTruncated = true;
+  let continuationToken: string | undefined = undefined;
 
-  if (isSimulatedStoreExplicitlySet) {
-    for (const item of simulatedR2Store) {
-      rawObjects.push({
-        Key: item.Key,
-        Size: item.Size,
-        LastModified: item.LastModified,
-      });
-    }
-  } else if (isR2Configured && s3Client) {
-    let isTruncated = true;
-    let continuationToken: string | undefined = undefined;
+  while (isTruncated) {
+    const listCmd = new ListObjectsV2Command({
+      Bucket: activeBucketName,
+      ContinuationToken: continuationToken,
+    });
+    const response: ListObjectsV2CommandOutput = await activeS3Client.send(listCmd);
 
-    while (isTruncated) {
-      const listCmd = new ListObjectsV2Command({
-        Bucket: R2_BUCKET_NAME,
-        ContinuationToken: continuationToken,
-      });
-      const response: ListObjectsV2CommandOutput = await s3Client.send(listCmd);
-
-      if (response.Contents) {
-        for (const obj of response.Contents) {
-          if (obj.Key && !obj.Key.endsWith('/')) {
-            rawObjects.push({
-              Key: obj.Key,
-              Size: obj.Size ?? 0,
-              LastModified: obj.LastModified,
-            });
-          }
+    if (response.Contents) {
+      for (const obj of response.Contents) {
+        if (obj.Key && !obj.Key.endsWith('/')) {
+          rawObjects.push({
+            Key: obj.Key,
+            Size: obj.Size ?? 0,
+            LastModified: obj.LastModified,
+          });
         }
       }
-
-      isTruncated = Boolean(response.IsTruncated);
-      continuationToken = response.NextContinuationToken;
     }
-  } else {
-    // Dữ liệu mô phỏng fallback khi môi trường dev/test không có Cloudflare credentials
-    const now = new Date();
-    rawObjects.push(
-      { Key: 'media-library/261112013015.png', Size: 245000, LastModified: now },
-      { Key: 'media-library/banners/261112021530.webp', Size: 412000, LastModified: now },
-      { Key: 'homepage/261110150000.png', Size: 189000, LastModified: now },
-      { Key: 'samples/pages/261109120000.pdf', Size: 1048576, LastModified: now },
-      { Key: 'samplespages/592819401824.png', Size: 154000, LastModified: new Date('2024-05-01T12:00:00Z') }
-    );
+
+    isTruncated = Boolean(response.IsTruncated);
+    continuationToken = response.NextContinuationToken;
   }
 
   // Chuyển đổi raw objects sang MediaItems chuẩn hóa
@@ -703,7 +651,7 @@ export async function listR2Objects(params: ListMediaParams = {}): Promise<ListM
 
 /**
  * Tạo Presigned URL để Admin upload trực tiếp ảnh bìa Thumbnail, ảnh đọc thử,
- * hoặc file PDF đọc thử lên Cloudflare R2 (`media.huytutor.edu.vn`).
+ * hoặc file PDF đọc thử lên Cloudflare R2.
  */
 export async function createR2PresignedUploadUrl(params: {
   folder: string;
@@ -713,6 +661,10 @@ export async function createR2PresignedUploadUrl(params: {
   pageLevel2?: string;
 }): Promise<PresignedUploadResult> {
   assertNotVideoUpload(params.fileName, params.contentType);
+
+  if (!activeS3Client || !activeBucketName) {
+    throw new Error('Cloudflare R2 storage is not configured.');
+  }
 
   const randomFileName = generateR2FileName({
     pageLevel1: params.pageLevel1,
@@ -724,26 +676,20 @@ export async function createR2PresignedUploadUrl(params: {
   const objectKey = `${safeFolder}/${randomFileName}`;
   const publicUrl = R2_PUBLIC_DOMAIN ? `${R2_PUBLIC_DOMAIN}/${objectKey}` : objectKey;
 
-  if (isR2Configured && s3Client) {
-    const command = new PutObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: objectKey,
-      ContentType: params.contentType,
-    });
-    const uploadUrl = await getSignedUrl(s3Client, command, { expiresIn: 900 });
-    return {
-      uploadUrl,
-      publicUrl,
-      objectKey,
-      isSimulated: false,
-    };
-  }
+  const command = new PutObjectCommand({
+    Bucket: activeBucketName,
+    Key: objectKey,
+    ContentType: params.contentType,
+  });
+  const uploadUrl =
+    activeS3Client instanceof S3Client
+      ? await getSignedUrl(activeS3Client, command, { expiresIn: 900 })
+      : '';
 
   return {
-    uploadUrl: '',
+    uploadUrl,
     publicUrl,
     objectKey,
-    isSimulated: true,
   };
 }
 
@@ -760,6 +706,10 @@ export async function uploadBufferToR2(params: {
 }): Promise<{ publicUrl: string; objectKey: string }> {
   assertNotVideoUpload(params.fileName, params.contentType);
 
+  if (!activeS3Client || !activeBucketName) {
+    throw new Error('Cloudflare R2 storage is not configured.');
+  }
+
   const randomFileName = generateR2FileName({
     pageLevel1: params.pageLevel1,
     pageLevel2: params.pageLevel2,
@@ -770,40 +720,25 @@ export async function uploadBufferToR2(params: {
   const objectKey = `${safeFolder}/${randomFileName}`;
   const publicUrl = R2_PUBLIC_DOMAIN ? `${R2_PUBLIC_DOMAIN}/${objectKey}` : objectKey;
 
-  if (isSimulatedStoreExplicitlySet) {
-    simulatedR2Store.push({
+  await activeS3Client.send(
+    new PutObjectCommand({
+      Bucket: activeBucketName,
       Key: objectKey,
-      Size: params.buffer ? params.buffer.length : 1024,
-      LastModified: new Date(),
-    });
-  } else if (isR2Configured && s3Client) {
-    await s3Client.send(
-      new PutObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: objectKey,
-        Body: params.buffer,
-        ContentType: params.contentType,
-      })
-    );
-  } else {
-    simulatedR2Store.push({
-      Key: objectKey,
-      Size: params.buffer ? params.buffer.length : 1024,
-      LastModified: new Date(),
-    });
-  }
+      Body: params.buffer,
+      ContentType: params.contentType,
+    })
+  );
 
   return { publicUrl, objectKey };
 }
 
 /**
  * Lớp bảo vệ Watermark số 2 (Server-side PDF Watermark Stamping bằng `pdf-lib`):
- * Đóng dấu chéo "TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN" trực tiếp vào từng trang PDF
- * trước khi lưu lên Cloudflare R2.
+ * Đóng dấu chéo trực tiếp vào từng trang PDF trước khi lưu lên Cloudflare R2.
  */
 export async function stampPdfBufferWithWatermark(
   pdfBytes: Uint8Array,
-  watermarkText = 'TAI LIEU DOC THU HUY TUTOR - HUYTUTOR.EDU.VN'
+  watermarkText = 'TAI LIEU DOC THU HUY TUTOR'
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(pdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

@@ -62,9 +62,10 @@ export async function requireAuth(
     req.sessionToken = token;
     next();
   } catch (err: any) {
+    console.error('[authMiddleware.requireAuth] Error:', err);
     res.status(401).json({
       ok: false,
-      error: err?.message || 'Lỗi xác thực phiên đăng nhập.',
+      error: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
     });
   }
 }
@@ -92,4 +93,3 @@ export async function optionalAuth(
   }
   next();
 }
-

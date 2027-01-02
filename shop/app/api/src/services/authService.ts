@@ -3,7 +3,9 @@ import { dbService, SeedCustomerGroup, SeedUser, SeedUserSession } from './dbSer
 import { hashSha3_256, verifySha3_256, generateSecureToken } from '../utils/hash';
 import { verifySsoJwt } from '../utils/jwt';
 
-const SESSION_TTL_DAYS = Number(process.env.SESSION_TTL_DAYS);
+const rawSessionTtlDays = Number(process.env.SESSION_TTL_DAYS);
+const SESSION_TTL_DAYS =
+  Number.isFinite(rawSessionTtlDays) && rawSessionTtlDays > 0 ? rawSessionTtlDays : 3;
 
 export interface PublicUserProfile {
   id: string;
@@ -13,7 +15,6 @@ export interface PublicUserProfile {
   role: 'user' | 'admin';
   customerGroup: SeedCustomerGroup;
   schoolOrOrg: string;
-  defaultTaxCccd: string;
   defaultInvoiceAddress: string;
   isActive: boolean;
   lastLoginAt: string | null;
@@ -32,7 +33,6 @@ export function toPublicUserProfile(user: SeedUser): PublicUserProfile {
         : 'user',
     customerGroup: user.customer_group || 'Giáo viên công lập',
     schoolOrOrg: user.school_or_org || '',
-    defaultTaxCccd: user.default_tax_cccd || '',
     defaultInvoiceAddress: user.default_invoice_address || '',
     isActive: Boolean(user.is_active),
     lastLoginAt: user.last_login_at,
@@ -187,12 +187,19 @@ export const authService = {
 
     // 1. Kiểm tra nếu token là SSO JWT Token (HS256)
     const jwtSecret = process.env.JWT_SECRET;
-    if (cleanToken.includes('.') && jwtSecret) {
+    if (cleanToken.includes('.')) {
+      if (!jwtSecret) {
+        return null;
+      }
       const payload = verifySsoJwt(cleanToken, jwtSecret);
       if (payload && payload.sub) {
-        // Kiểm tra xem phiên này đã bị thu hồi trong public.user_sessions chưa
+        // Kiểm tra fail-closed trong public.user_sessions
         const dbSession = await dbService.getSessionByToken(cleanToken);
-        if (dbSession && (dbSession.is_revoked || new Date(dbSession.expires_at).getTime() <= Date.now())) {
+        if (
+          !dbSession ||
+          dbSession.is_revoked ||
+          new Date(dbSession.expires_at).getTime() <= Date.now()
+        ) {
           return null;
         }
 
@@ -202,15 +209,15 @@ export const authService = {
         }
         if (user && user.is_active !== false) {
           const syntheticSession: SeedUserSession = {
-            id: dbSession?.id || `sso_${payload.sub}`,
+            id: dbSession.id,
             user_id: user.id,
             session_token: cleanToken,
-            user_agent: dbSession?.user_agent || 'SSO Federated Client',
-            ip_address: dbSession?.ip_address || '',
+            user_agent: dbSession.user_agent || 'SSO Federated Client',
+            ip_address: dbSession.ip_address || '',
             is_revoked: false,
             created_at: payload.iat ? new Date(payload.iat * 1000).toISOString() : new Date().toISOString(),
             last_active_at: new Date().toISOString(),
-            expires_at: payload.exp ? new Date(payload.exp * 1000).toISOString() : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+            expires_at: payload.exp ? new Date(payload.exp * 1000).toISOString() : new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString(),
           };
           return {
             user: toPublicUserProfile(user),
@@ -219,6 +226,7 @@ export const authService = {
           };
         }
       }
+      return null;
     }
 
     const session = await dbService.getSessionByToken(cleanToken);
@@ -294,21 +302,21 @@ export const authService = {
     currentPassword: string;
     newPassword: string;
   }) {
-    throw new Error('Tính năng đổi mật khẩu đã chuyển sang cổng SSO tập trung (sso.huytutor.edu.vn).');
+    throw new Error('Tính năng đổi mật khẩu đã chuyển sang cổng SSO tập trung.');
   },
 
   /**
    * Quên mật khẩu: Đã chuyển hướng 100% sang SSO tập trung.
    */
   async forgotPassword(_email: string, _frontendOrigin?: string) {
-    throw new Error('Tính năng khôi phục mật khẩu đã chuyển sang cổng SSO tập trung (sso.huytutor.edu.vn).');
+    throw new Error('Tính năng khôi phục mật khẩu đã chuyển sang cổng SSO tập trung.');
   },
 
   /**
    * Đặt lại mật khẩu: Đã chuyển hướng 100% sang SSO tập trung.
    */
   async resetPassword(_token: string, _newPassword: string) {
-    throw new Error('Tính năng đặt lại mật khẩu đã chuyển sang cổng SSO tập trung (sso.huytutor.edu.vn).');
+    throw new Error('Tính năng đặt lại mật khẩu đã chuyển sang cổng SSO tập trung.');
   },
 };
 

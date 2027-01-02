@@ -39,29 +39,3 @@ export function verifySsoJwt(token: string, secret: string): SsoJwtPayload | nul
     return null;
   }
 }
-
-/**
- * Generates an SSO JWT token for test simulation and cross-module compatibility.
- */
-export function signSsoJwt(
-  payload: Omit<SsoJwtPayload, 'iat' | 'exp'>,
-  secret: string,
-  expiresInSeconds: number = 259200
-): string {
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const now = Math.floor(Date.now() / 1000);
-  const fullPayload: SsoJwtPayload = {
-    ...payload,
-    iat: now,
-    exp: now + expiresInSeconds,
-  };
-
-  const headerB64 = Buffer.from(JSON.stringify(header)).toString('base64url');
-  const payloadB64 = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
-  const signature = crypto
-    .createHmac('sha256', secret)
-    .update(`${headerB64}.${payloadB64}`)
-    .digest('base64url');
-
-  return `${headerB64}.${payloadB64}.${signature}`;
-}
