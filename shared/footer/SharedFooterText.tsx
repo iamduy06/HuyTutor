@@ -68,13 +68,53 @@ function buildBareResetCss(inline: boolean, inheritColor: boolean): string {
 `;
 }
 
+const SAFE_DATA_IMAGE_REGEX = /^data:image\/(?:png|jpeg|gif|webp)(?:;[a-z0-9=+.-]+)*,/i;
+
+function stripTagBlockFallback(html: string, tagName: string): string {
+  const pairRegex = new RegExp(`<${tagName}\\b[^>]*>[\\s\\S]*?<\\/${tagName}>`, 'gi');
+  let prev = html;
+  let next = html.replace(pairRegex, '');
+  while (next !== prev) {
+    prev = next;
+    next = next.replace(pairRegex, '');
+  }
+  return next.replace(new RegExp(`<\\/?${tagName}\\b[^>]*>`, 'gi'), '');
+}
+
 function sanitizeHtmlContent(rawHtml: string, disableLinks = false): string {
   if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
-    let fallbackHtml = rawHtml
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-      .replace(/<iframe\b[^>]*\bsrcdoc\b[^>]*>.*?<\/iframe>/gi, '')
+    let fallbackHtml = rawHtml;
+    for (const tag of [
+      'script',
+      'template',
+      'style',
+      'form',
+      'svg',
+      'math',
+      'object',
+      'embed',
+      'applet',
+      'base',
+      'meta',
+    ]) {
+      fallbackHtml = stripTagBlockFallback(fallbackHtml, tag);
+    }
+    fallbackHtml = fallbackHtml
+      .replace(/<iframe\b[^>]*\bsrcdoc\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
       .replace(/\bsrcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+      .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(
+        /\b(?:href|src|xlink:href|action|formaction|poster|data)\s*=\s*(?:"\s*(?:javascript|vbscript):[^"]*"|'\s*(?:javascript|vbscript):[^']*'|(?:javascript|vbscript):[^\s>]*)/gi,
+        ''
+      )
+      .replace(
+        /\b(?:href|xlink:href|action|formaction|poster|data)\s*=\s*(?:"\s*data:[^"]*"|'\s*data:[^']*'|data:[^\s>]*)/gi,
+        ''
+      )
+      .replace(
+        /\bsrc\s*=\s*(?:"\s*data:(?!image\/(?:png|jpeg|gif|webp)(?:;|,))[^"]*"|'\s*data:(?!image\/(?:png|jpeg|gif|webp)(?:;|,))[^']*'|data:(?!image\/(?:png|jpeg|gif|webp)(?:;|,))[^\s>]*)/gi,
+        ''
+      );
 
     if (disableLinks) {
       fallbackHtml = fallbackHtml
@@ -90,7 +130,19 @@ function sanitizeHtmlContent(rawHtml: string, disableLinks = false): string {
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
 
-  const dangerousTags = ['script', 'object', 'embed', 'applet', 'base', 'meta'];
+  const dangerousTags = [
+    'script',
+    'template',
+    'style',
+    'form',
+    'svg',
+    'math',
+    'object',
+    'embed',
+    'applet',
+    'base',
+    'meta',
+  ];
   for (const tag of dangerousTags) {
     doc.querySelectorAll(tag).forEach((el) => el.remove());
   }
@@ -137,10 +189,20 @@ function sanitizeHtmlContent(rawHtml: string, disableLinks = false): string {
         const cleanVal = val.replace(/[\x00-\x20\s]+/g, '').toLowerCase();
         if (
           cleanVal.startsWith('javascript:') ||
-          cleanVal.startsWith('data:text/html') ||
           cleanVal.startsWith('vbscript:')
         ) {
           el.removeAttribute(attr);
+          continue;
+        }
+
+        if (cleanVal.startsWith('data:')) {
+          const isSafeRasterImgSrc =
+            lowerAttr === 'src' &&
+            el.tagName.toLowerCase() === 'img' &&
+            SAFE_DATA_IMAGE_REGEX.test(cleanVal);
+          if (!isSafeRasterImgSrc) {
+            el.removeAttribute(attr);
+          }
         }
       }
     }
@@ -244,7 +306,7 @@ interface InlineMarkdownOptions {
 }
 
 const INLINE_TOKEN_REGEX =
-  /(\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|`([^`]+)`|\*([^*\n]+)\*|_([^_\n]+)_)/g;
+  /(\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|`([^`]+)`|\*([^*\n]+)\*|_([^_\n]+)_)/;
 
 function renderInlineMarkdown(
   text: string,
@@ -255,8 +317,8 @@ function renderInlineMarkdown(
   let lastIndex = 0;
   let tokenIdx = 0;
 
-  INLINE_TOKEN_REGEX.lastIndex = 0;
-  let match = INLINE_TOKEN_REGEX.exec(text);
+  const tokenRegex = new RegExp(INLINE_TOKEN_REGEX.source, 'g');
+  let match = tokenRegex.exec(text);
 
   while (match !== null) {
     if (match.index > lastIndex) {
@@ -350,7 +412,7 @@ function renderInlineMarkdown(
     }
 
     lastIndex = match.index + match[0].length;
-    match = INLINE_TOKEN_REGEX.exec(text);
+    match = tokenRegex.exec(text);
   }
 
   if (lastIndex < text.length) {

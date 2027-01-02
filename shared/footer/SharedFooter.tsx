@@ -9,6 +9,7 @@ import {
   DEFAULT_COPYRIGHT_TEXT,
   resolveFooterAssetUrl,
   resolveFooterHref,
+  safeUrlTransform,
 } from './utils';
 import { SharedFooterText } from './SharedFooterText';
 
@@ -42,7 +43,7 @@ function FooterLink({
   renderLink,
   children,
 }: InternalLinkProps) {
-  const safeRawUrl = rawUrl || '';
+  const safeRawUrl = safeUrlTransform(rawUrl || '');
   const { href, external } = resolveFooterHref(safeRawUrl, baseUrl);
 
   if (renderLink) {
