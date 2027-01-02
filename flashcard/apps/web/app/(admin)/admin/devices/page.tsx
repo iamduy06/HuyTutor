@@ -135,10 +135,10 @@ export default function AdminDevicesPage() {
   });
 
   const deleteDevice = useMutation({
-    mutationFn: async (deviceId: string) => {
+    mutationFn: async ({ userId, deviceId }: { userId: string; deviceId: string }) => {
       const res = await fetch("/api/admin/devices", {
         method: "DELETE", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_id: deviceId }),
+        body: JSON.stringify({ user_id: userId, device_id: deviceId }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -149,7 +149,7 @@ export default function AdminDevicesPage() {
       refetchDevices();
       toast({ title: "✅ Đã xóa thiết bị" });
     },
-    onError: (e: any) => toast({ title: getClientErrorMessage(e, "Xoá thiết bị thất bại"), variant: "destructive" }),
+    onError: (e: any) => toast({ title: getClientErrorMessage(e, true), variant: "destructive" }),
   });
 
   const deleteAllDevices = useMutation({
@@ -380,7 +380,11 @@ export default function AdminDevicesPage() {
                     </div>
                   </div>
                   <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500 flex-shrink-0"
-                    onClick={() => { if (confirm("Xóa thiết bị này?")) deleteDevice.mutate(d.id); }}>
+                    onClick={() => {
+                      if (selectedUser && confirm("Xóa thiết bị này?")) {
+                        deleteDevice.mutate({ userId: selectedUser.id, deviceId: d.device_id });
+                      }
+                    }}>
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </div>

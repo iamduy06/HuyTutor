@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getServerToken } from "@/lib/serverAuth";
+import { getServerToken, getServerDeviceId } from "@/lib/serverAuth";
 import { hasFullAccess, formatDate } from "@/lib/utils";
 import { getApiUrl } from "@/lib/apiUrl";
 import { getShopUrl } from "@/lib/sso";
@@ -19,17 +19,20 @@ export const dynamic = "force-dynamic";
 
 
 export default async function DashboardPage() {
-  const token = await getServerToken();
+  const [token, deviceId] = await Promise.all([getServerToken(), getServerDeviceId()]);
   if (!token) redirect("/login");
 
   const apiUrl = getApiUrl();
   let dashboardData: any = null;
 
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (deviceId) headers["X-Device-Id"] = deviceId;
+
     const res = await fetch(`${apiUrl}/me/dashboard`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       cache: "no-store",
       signal: AbortSignal.timeout(15000),
     });
@@ -38,6 +41,11 @@ export default async function DashboardPage() {
       dashboardData = await res.json();
     } else if (res.status === 401) {
       redirect("/login");
+    } else if (res.status === 403) {
+      const errJson = await res.json().catch(() => ({}));
+      if (errJson?.error?.code === "DEVICE_LIMIT_EXCEEDED" && errJson?.error?.ssoUrl) {
+        redirect(errJson.error.ssoUrl);
+      }
     }
   } catch (err: any) {
     if (err?.digest?.startsWith("NEXT_REDIRECT")) throw err;

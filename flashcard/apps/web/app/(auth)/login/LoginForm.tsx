@@ -2,8 +2,9 @@
 
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ShieldAlert, ExternalLink, Loader2, ArrowRight } from "lucide-react";
+import { ShieldAlert, ExternalLink, Loader2, ArrowRight, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { getSsoUrl } from "@/lib/sso";
 
 interface LoginFormProps {
   supportUrl?: string;
@@ -12,6 +13,9 @@ interface LoginFormProps {
 export function LoginForm({ supportUrl }: LoginFormProps = {}) {
   const searchParams = useSearchParams();
   const error = searchParams.get("error");
+  const ssoBase = getSsoUrl();
+  const ssoLoginUrl = ssoBase ? `${ssoBase}/login?app=flashcard` : "";
+  const ssoDevicesUrl = ssoBase ? `${ssoBase}/devices` : "";
 
   if (error === "device_limit_exceeded") {
     return (
@@ -25,12 +29,20 @@ export function LoginForm({ supportUrl }: LoginFormProps = {}) {
         </p>
 
         <div className="space-y-3">
-          <Button variant="brand" className="w-full justify-center gap-2" asChild>
-            <Link href="/devices">
-              <span>Quản lý thiết bị đã liên kết</span>
-              <ExternalLink className="w-4 h-4" />
-            </Link>
-          </Button>
+          {ssoDevicesUrl ? (
+            <Button variant="brand" className="w-full justify-center gap-2" asChild>
+              <a href={ssoDevicesUrl}>
+                <span>Quản lý thiết bị đã liên kết</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </Button>
+          ) : (
+            <Button variant="brand" className="w-full justify-center gap-2" asChild>
+              <Link href="/">
+                <span>Quay về trang chủ</span>
+              </Link>
+            </Button>
+          )}
 
           {supportUrl ? (
             <Button variant="ghost" className="w-full text-xs text-gray-500" asChild>
@@ -38,14 +50,23 @@ export function LoginForm({ supportUrl }: LoginFormProps = {}) {
                 Liên hệ Admin hỗ trợ
               </a>
             </Button>
-          ) : (
-            <Button variant="ghost" className="w-full text-xs text-gray-500" asChild>
-              <Link href="/register" prefetch={false}>
-                Liên hệ Admin hỗ trợ
-              </Link>
-            </Button>
-          )}
+          ) : null}
         </div>
+      </div>
+    );
+  }
+
+  if (!ssoLoginUrl) {
+    return (
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border-2 border-[#f0e0e7] p-8 text-center py-12">
+        <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-4" />
+        <h2 className="text-lg font-bold text-gray-800 mb-2">Hệ thống đăng nhập chưa khả dụng</h2>
+        <p className="text-xs text-muted-foreground mb-6">
+          Vui lòng thử lại sau hoặc quay về trang chủ.
+        </p>
+        <Button variant="brand-outline" size="sm" asChild>
+          <Link href="/">Quay về trang chủ</Link>
+        </Button>
       </div>
     );
   }
@@ -57,10 +78,10 @@ export function LoginForm({ supportUrl }: LoginFormProps = {}) {
       <p className="text-xs text-muted-foreground mb-6">Đăng nhập một tài khoản chung cho toàn bộ hệ thống.</p>
 
       <Button variant="brand-outline" size="sm" asChild>
-        <Link href="/login" prefetch={false} className="gap-2">
+        <a href={ssoLoginUrl} className="gap-2">
           <span>Tiếp tục đăng nhập</span>
           <ArrowRight className="w-4 h-4" />
-        </Link>
+        </a>
       </Button>
     </div>
   );

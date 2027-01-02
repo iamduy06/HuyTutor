@@ -36,7 +36,6 @@ export function SiteHeader() {
       await logoutApi();
     } catch (e) {
       console.error("[LOGOUT_ERROR]", e);
-    } finally {
       window.location.href = "/api/auth/logout";
     }
   }

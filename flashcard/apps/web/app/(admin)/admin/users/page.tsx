@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
+import { getClientErrorMessage, parseApiErrorMessage, parseHttpErrorResponse } from "@/lib/errorHandler";
 import { generatePassword } from "@/lib/utils";
 import { PaginationControls } from "@/components/common/PaginationControls";
 import type { PaginationMeta } from "@huytutor/shared";
@@ -166,14 +166,16 @@ export default function AdminUsersPage() {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ global_max_devices: val }),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) {
+        throw new Error(await parseHttpErrorResponse(res, "Cập nhật cấu hình hệ thống thất bại"));
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-global-settings"] });
       toast({ title: "Đã cập nhật cấu hình hệ thống" });
       setShowSettings(false);
     },
-    onError: () => toast({ title: "Thất bại", variant: "destructive" }),
+    onError: (e: any) => toast({ title: getClientErrorMessage(e, true), variant: "destructive" }),
   });
 
   const createGroup = useMutation({

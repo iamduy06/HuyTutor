@@ -15,7 +15,8 @@ import {
   DialogFooter,
 } from "@/components/ui/overlays/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
+import { getClientErrorMessage } from "@/lib/errorHandler";
+import { apiRequest } from "@/lib/apiClient";
 import { getShopUrl } from "@/lib/sso";
 import { hasFullAccess } from "@/lib/utils";
 import { FACEBOOK_URL } from "@/lib/constants";
@@ -117,7 +118,7 @@ function DeckCard({
           </div>
         ) : (
           <>
-            {showExpiry && expiredAt && !isLifetime && (
+            {showExpiry && expiredAt && !isLifetime && new Date(expiredAt).getUTCFullYear() < 9999 && (
               <div
                 className={`text-xs font-medium ${
                   active ? "text-green-600" : "text-red-500"
@@ -126,7 +127,7 @@ function DeckCard({
                 Hạn: {new Date(expiredAt).toLocaleDateString("vi-VN")}
               </div>
             )}
-            {showExpiry && isLifetime && (
+            {showExpiry && (isLifetime || (expiredAt && new Date(expiredAt).getUTCFullYear() >= 9999)) && (
               <div className="text-xs text-green-600 font-medium">
                 Không giới hạn thời gian
               </div>
@@ -212,19 +213,16 @@ export function DashboardDeckList({
   const handleConfirmPending = async (id: string) => {
     setIsConfirming(true);
     try {
-      const res = await fetch(`/api/me/pending-activations/${encodeURIComponent(id)}/confirm`, {
-        method: "POST",
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(parseApiErrorMessage(json, "Không thể kích hoạt gói."));
-      }
+      const json = await apiRequest<{ message?: string }>(
+        `/api/me/pending-activations/${encodeURIComponent(id)}/confirm`,
+        { method: "POST" }
+      );
       toast({ title: json.message || "Đã xác nhận rời nhóm cũ và kích hoạt gói mới thành công!" });
       setConfirmTarget(null);
       router.refresh();
     } catch (err: any) {
       toast({
-        title: getClientErrorMessage(err, "Đã có lỗi xảy ra, vui lòng thử lại sau."),
+        title: getClientErrorMessage(err, false),
         variant: "destructive",
       });
     } finally {

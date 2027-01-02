@@ -1,8 +1,21 @@
 import { getApiUrl } from './apiUrl';
 import { getDeviceId } from './device';
 import { getClientToken, logoutApi } from './auth';
+import { getSsoUrl } from './sso';
 
 const BASE_URL = getApiUrl();
+
+export class ApiHttpError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export interface ApiResponse<T> {
   success?: boolean;
@@ -10,6 +23,7 @@ export interface ApiResponse<T> {
   error?: {
     code?: string;
     message?: string;
+    ssoUrl?: string;
   } | string;
 }
 
@@ -41,8 +55,22 @@ export async function apiRequest<T>(
   }
 
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const base = BASE_URL || (typeof window !== 'undefined' ? '/api' : '');
-  const url = endpoint.startsWith('http') ? endpoint : `${base}${normalizedEndpoint}`;
+  let url = endpoint;
+  if (!endpoint.startsWith('http')) {
+    if (BASE_URL) {
+      if (normalizedEndpoint.startsWith('/api/v1/')) {
+        url = `${BASE_URL}${normalizedEndpoint.slice(7)}`;
+      } else if (normalizedEndpoint.startsWith('/api/')) {
+        url = `${BASE_URL}${normalizedEndpoint.slice(4)}`;
+      } else {
+        url = `${BASE_URL}${normalizedEndpoint}`;
+      }
+    } else if (normalizedEndpoint.startsWith('/api/')) {
+      url = normalizedEndpoint;
+    } else {
+      url = `${typeof window !== 'undefined' ? '/api' : ''}${normalizedEndpoint}`;
+    }
+  }
 
   const response = await fetch(url, {
     ...options,
@@ -53,27 +81,30 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const errJson = await response.json().catch(() => ({}));
-    const code = errJson?.error?.code;
+    const code = typeof errJson?.error === 'object' ? errJson?.error?.code : undefined;
     const message =
       typeof errJson?.error === 'string'
         ? errJson.error
-        : errJson?.error?.message || `HTTP ${response.status}: Yêu cầu thất bại`;
+        : errJson?.error?.message || errJson?.message || `HTTP ${response.status}: Yêu cầu thất bại`;
 
-    // SEC-007: If device was revoked or quota exceeded, terminate local state and redirect to SSO
-    if (
-      (response.status === 401 && code === 'DEVICE_REVOKED') ||
-      (response.status === 403 && code === 'DEVICE_LIMIT_EXCEEDED')
-    ) {
-      if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
+      const ssoBase = getSsoUrl();
+      if (response.status === 401 && (code === 'DEVICE_REVOKED' || code === 'SESSION_REVOKED')) {
         logoutApi();
-        document.cookie = 'ht_sso_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-        document.cookie = 'hut_access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-        const targetSsoUrl = typeof errJson?.error === 'object' && errJson?.error?.ssoUrl ? errJson.error.ssoUrl : '';
-        window.location.href = targetSsoUrl ? targetSsoUrl : '/login?error=device_limit_exceeded';
+        const targetSsoUrl =
+          (typeof errJson?.error === 'object' && errJson?.error?.ssoUrl) ||
+          (ssoBase ? `${ssoBase}/login` : '/login');
+        window.location.href = targetSsoUrl;
+      } else if (response.status === 403 && code === 'DEVICE_LIMIT_EXCEEDED') {
+        // Preserve SSO session/cookie so /devices remains authenticated
+        const targetSsoUrl =
+          (typeof errJson?.error === 'object' && errJson?.error?.ssoUrl) ||
+          (ssoBase ? `${ssoBase}/devices` : '/devices');
+        window.location.href = targetSsoUrl;
       }
     }
 
-    throw new Error(message);
+    throw new ApiHttpError(message, response.status, code);
   }
 
   const contentType = response.headers.get('content-type');

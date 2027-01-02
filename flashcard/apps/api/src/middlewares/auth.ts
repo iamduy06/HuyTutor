@@ -59,11 +59,15 @@ export async function getUserDeviceQuota(admin: any, userId: string, profileMaxD
       .eq('user_id', userId);
 
     if (userGroups && userGroups.length > 0) {
+      let maxGroupQuota: number | null = null;
       for (const ug of userGroups as any[]) {
         const quota = ug.groups?.max_device_per_user;
-        if (typeof quota === 'number') {
-          return quota;
+        if (typeof quota === 'number' && quota > 0) {
+          maxGroupQuota = maxGroupQuota === null ? quota : Math.max(maxGroupQuota, quota);
         }
+      }
+      if (maxGroupQuota !== null) {
+        return maxGroupQuota;
       }
     }
   } catch {}
@@ -84,10 +88,7 @@ export async function getUserDeviceQuota(admin: any, userId: string, profileMaxD
   return 3;
 }
 
-/**
- * Middleware requiring valid Bearer JWT or Master SSO Cookie.
- */
-export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+function extractAuthToken(req: Request): string {
   const cookieHeader = req.headers.cookie;
   const cookieToken =
     cookieHeader?.match(/(?:^|;\s*)ht_sso_token=([^;]*)/)?.[1]
@@ -97,9 +98,121 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       : '';
 
   const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ')
+  return authHeader?.startsWith('Bearer ')
     ? authHeader.split(' ')[1]
     : cookieToken;
+}
+
+type VerifiedSessionResult =
+  | { ok: true; user: AuthenticatedUser }
+  | { ok: false; code: 'INVALID_TOKEN' | 'SESSION_REVOKED' | 'ACCOUNT_INACTIVE'; message: string };
+
+/**
+ * Fail-closed token + user_sessions + user active status verification.
+ * Used by both requireAuth and optionalAuth so revoked sessions can never read cached/protected data.
+ */
+async function resolveVerifiedSession(token: string): Promise<VerifiedSessionResult> {
+  const admin = getAdminClient();
+  const cacheKey = `user_token_${token}`;
+
+  // Always check user_sessions fail-closed against DB (never trust RAM cache alone for revocation)
+  try {
+    const { data: sessionRecord, error: sessionErr } = await admin
+      .from('user_sessions')
+      .select('is_revoked, expires_at')
+      .eq('session_token', token)
+      .maybeSingle();
+
+    if (
+      sessionErr ||
+      !sessionRecord ||
+      sessionRecord.is_revoked !== false ||
+      !sessionRecord.expires_at ||
+      new Date(sessionRecord.expires_at).getTime() <= Date.now()
+    ) {
+      memoryCache.delete(cacheKey);
+      return {
+        ok: false,
+        code: 'SESSION_REVOKED',
+        message: 'Phiên làm việc đã bị thu hồi hoặc đã hết hạn.',
+      };
+    }
+  } catch {
+    memoryCache.delete(cacheKey);
+    return {
+      ok: false,
+      code: 'SESSION_REVOKED',
+      message: 'Phiên làm việc không hợp lệ hoặc đã hết hạn.',
+    };
+  }
+
+  const cachedUser = memoryCache.get<AuthenticatedUser>(cacheKey);
+  if (cachedUser) {
+    return { ok: true, user: cachedUser };
+  }
+
+  let userId: string | null = null;
+  let userEmail = '';
+  let ssoDeviceId: string | undefined = undefined;
+
+  // Validate token via SSO JWT (HS256)
+  const ssoSecret = process.env.JWT_SECRET;
+  const ssoPayload = ssoSecret ? verifySsoJwt(token, ssoSecret) : null;
+  if (ssoPayload?.sub) {
+    userId = ssoPayload.sub;
+    userEmail = ssoPayload.email ? ssoPayload.email : '';
+    ssoDeviceId = ssoPayload.device_id;
+  } else {
+    // Fallback: Supabase GoTrue Auth
+    try {
+      const supabase = getSupabaseClient();
+      const { data: { user }, error } = await supabase.auth.getUser(token);
+      if (!error && user) {
+        userId = user.id;
+        userEmail = user.email ?? '';
+      }
+    } catch {}
+  }
+
+  if (!userId) {
+    return {
+      ok: false,
+      code: 'INVALID_TOKEN',
+      message: 'Phiên làm việc hết hạn hoặc không hợp lệ',
+    };
+  }
+
+  const { data: profile, error: profileErr } = await admin
+    .from('users')
+    .select('role, max_devices, is_active')
+    .eq('id', userId)
+    .single();
+
+  if (profileErr || !profile || profile.is_active === false) {
+    return {
+      ok: false,
+      code: 'ACCOUNT_INACTIVE',
+      message: 'Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.',
+    };
+  }
+
+  const authUser: AuthenticatedUser = {
+    id: userId,
+    email: userEmail,
+    role: (profile.role as UserRole) ?? 'USER',
+    max_devices: profile.max_devices ?? null,
+    device_id: ssoDeviceId,
+  };
+
+  memoryCache.set(cacheKey, authUser, 20);
+  return { ok: true, user: authUser };
+}
+
+/**
+ * Middleware requiring valid Bearer JWT or Master SSO Cookie.
+ */
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const token = extractAuthToken(req);
 
   if (!token) {
     return res.status(401).json({
@@ -110,80 +223,15 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   req.token = token;
 
-  // 1. Check in-memory RAM cache
-  const cacheKey = `user_token_${token}`;
-  let authUser = memoryCache.get<AuthenticatedUser>(cacheKey);
-
-  if (!authUser) {
-    let userId: string | null = null;
-    let userEmail: string = '';
-    let ssoDeviceId: string | undefined = undefined;
-
-    // 2. Validate token via SSO JWT (HS256)
-    const ssoSecret = process.env.JWT_SECRET;
-    const ssoPayload = ssoSecret ? verifySsoJwt(token, ssoSecret) : null;
-    if (ssoPayload?.sub) {
-      userId = ssoPayload.sub;
-      userEmail = ssoPayload.email ? ssoPayload.email : '';
-      ssoDeviceId = ssoPayload.device_id;
-    } else {
-      // Fallback: Supabase GoTrue Auth
-      try {
-        const supabase = getSupabaseClient();
-        const { data: { user }, error } = await supabase.auth.getUser(token);
-        if (!error && user) {
-          userId = user.id;
-          userEmail = user.email ?? '';
-        }
-      } catch {}
-    }
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: { code: 'INVALID_TOKEN', message: 'Phiên làm việc hết hạn hoặc không hợp lệ' },
-      });
-    }
-
-    // 3. Retrieve user role & metadata from public.users and verify session status
-    const admin = getAdminClient();
-
-    try {
-      const { data: sessionRecord } = await admin
-        .from('user_sessions')
-        .select('is_revoked, expires_at')
-        .eq('session_token', token)
-        .maybeSingle();
-
-      if (
-        sessionRecord &&
-        (sessionRecord.is_revoked === true ||
-          (sessionRecord.expires_at && new Date(sessionRecord.expires_at).getTime() < Date.now()))
-      ) {
-        return res.status(401).json({
-          success: false,
-          error: { code: 'SESSION_REVOKED', message: 'Phiên làm việc đã bị thu hồi hoặc đã hết hạn.' },
-        });
-      }
-    } catch {}
-
-    const { data: profile } = await admin
-      .from('users')
-      .select('role, max_devices')
-      .eq('id', userId)
-      .single();
-
-    authUser = {
-      id: userId,
-      email: userEmail,
-      role: (profile?.role as UserRole) ?? 'USER',
-      max_devices: profile?.max_devices ?? null,
-      device_id: ssoDeviceId,
-    };
-
-    // Cache in RAM for 5 minutes
-    memoryCache.set(cacheKey, authUser, 20);
+  const sessionResult = await resolveVerifiedSession(token);
+  if (!sessionResult.ok) {
+    return res.status(401).json({
+      success: false,
+      error: { code: sessionResult.code, message: sessionResult.message },
+    });
   }
+
+  const authUser = sessionResult.user;
 
   // 4. SEC-007: Device Binding & Flashcard Quota Verification
   // Admins bypass all device restrictions
@@ -312,71 +360,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
  * Middleware optionally verifying Bearer JWT or Master SSO Cookie if present.
  */
 export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
-  const cookieHeader = req.headers.cookie;
-  const cookieToken =
-    cookieHeader?.match(/(?:^|;\s*)ht_sso_token=([^;]*)/)?.[1]
-      ? decodeURIComponent(cookieHeader.match(/(?:^|;\s*)ht_sso_token=([^;]*)/)![1])
-      : cookieHeader?.match(/(?:^|;\s*)hut_access_token=([^;]*)/)?.[1]
-      ? decodeURIComponent(cookieHeader.match(/(?:^|;\s*)hut_access_token=([^;]*)/)![1])
-      : '';
-
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ')
-    ? authHeader.split(' ')[1]
-    : cookieToken;
+  const token = extractAuthToken(req);
 
   if (!token) {
     return next();
   }
 
-  req.token = token;
-
-  const cacheKey = `user_token_${token}`;
-  const cachedUser = memoryCache.get<AuthenticatedUser>(cacheKey);
-  if (cachedUser) {
-    req.user = cachedUser;
-    return next();
-  }
-
-  let userId: string | null = null;
-  let userEmail: string = '';
-  let ssoDeviceId: string | undefined = undefined;
-
-  const ssoSecret = process.env.JWT_SECRET;
-  const ssoPayload = ssoSecret ? verifySsoJwt(token, ssoSecret) : null;
-  if (ssoPayload?.sub) {
-    userId = ssoPayload.sub;
-    userEmail = ssoPayload.email ? ssoPayload.email : '';
-    ssoDeviceId = ssoPayload.device_id;
-  } else {
-    try {
-      const supabase = getSupabaseClient();
-      const { data: { user } } = await supabase.auth.getUser(token);
-      if (user) {
-        userId = user.id;
-        userEmail = user.email ?? '';
-      }
-    } catch {}
-  }
-
-  if (userId) {
-    const admin = getAdminClient();
-    const { data: profile } = await admin
-      .from('users')
-      .select('role, max_devices')
-      .eq('id', userId)
-      .single();
-
-    const authUser: AuthenticatedUser = {
-      id: userId,
-      email: userEmail,
-      role: (profile?.role as UserRole) ?? 'USER',
-      max_devices: profile?.max_devices ?? null,
-      device_id: ssoDeviceId,
-    };
-
-    memoryCache.set(cacheKey, authUser, 20);
-    req.user = authUser;
+  const sessionResult = await resolveVerifiedSession(token);
+  if (sessionResult.ok) {
+    req.token = token;
+    req.user = sessionResult.user;
   }
 
   return next();

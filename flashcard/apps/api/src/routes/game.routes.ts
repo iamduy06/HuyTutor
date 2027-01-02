@@ -26,12 +26,16 @@ router.get(
 
   const admin = getAdminClient();
 
-  // 1. Fetch user_decks & system access
-  const [{ data: userDecks, error: udErr }, systemAccess] = await Promise.all([
+  // 1. Fetch user_decks, public/auth decks & system access
+  const [{ data: userDecks, error: udErr }, { data: freeDecks }, systemAccess] = await Promise.all([
     admin
       .from('user_decks')
       .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
       .eq('user_id', user.id),
+    admin
+      .from('decks')
+      .select('id, title, access_level')
+      .or('access_level->>public.eq.true,access_level->>auth.eq.true'),
     accessService.getUserSystemAccess(admin, user.id),
   ]);
 
@@ -45,7 +49,7 @@ router.get(
     });
   }
 
-  // 2. Filter accessible decks (including A.I / A.II system access & ADMIN)
+  // 2. Filter accessible decks (including public/auth, A.I / A.II system access & ADMIN)
   const accessibleMap = new Map<string, { deck_id: string; title: string }>();
   for (const ud of userDecks ?? []) {
     const levels = (ud as any).deck?.access_level ?? {};
@@ -59,6 +63,12 @@ router.get(
         deck_id: ud.deck_id as string,
         title: (ud as any).deck?.title ?? ud.deck_id,
       });
+    }
+  }
+
+  for (const d of freeDecks ?? []) {
+    if (!accessibleMap.has(d.id)) {
+      accessibleMap.set(d.id, { deck_id: d.id, title: d.title });
     }
   }
 
@@ -115,7 +125,7 @@ router.get(
   const allVocab: VocabItem[] = (flashcards ?? []).flatMap((row: any) => {
     let tabs = extractTabs((row as unknown as FlashcardRow).content);
     if (selectedTabIds.length > 0) {
-      tabs = tabs.filter((t: any) => t.id && selectedTabIds.includes(t.id));
+      tabs = tabs.filter((t: any) => selectedTabIds.includes(t.id || 'default'));
     }
     return tabs.flatMap((t: any) => t.vocabulary ?? []);
   });
@@ -134,11 +144,15 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
   const user = req.user!;
   const admin = getAdminClient();
 
-  const [{ data: userDecks, error: udErr }, systemAccess] = await Promise.all([
+  const [{ data: userDecks, error: udErr }, { data: freeDecks }, systemAccess] = await Promise.all([
     admin
       .from('user_decks')
       .select('deck_id, expired_at, is_lifetime, deck:decks(id, title, access_level)')
       .eq('user_id', user.id),
+    admin
+      .from('decks')
+      .select('id, title, access_level')
+      .or('access_level->>public.eq.true,access_level->>auth.eq.true'),
     accessService.getUserSystemAccess(admin, user.id),
   ]);
 
@@ -165,6 +179,12 @@ router.get('/game/decks', requireAuth, async (req: Request, res: Response) => {
         deck_id: ud.deck_id as string,
         title: (ud as any).deck?.title ?? ud.deck_id,
       });
+    }
+  }
+
+  for (const d of freeDecks ?? []) {
+    if (!accessibleMap.has(d.id)) {
+      accessibleMap.set(d.id, { deck_id: d.id, title: d.title });
     }
   }
 

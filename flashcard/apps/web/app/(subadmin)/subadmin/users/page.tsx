@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
 } from "@/components/ui/overlays/dialog";
-import { getClientErrorMessage, parseApiErrorMessage } from "@/lib/errorHandler";
+import { getClientErrorMessage } from "@/lib/errorHandler";
+import { apiRequest } from "@/lib/apiClient";
 import { getShopUrl } from "@/lib/sso";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
@@ -28,6 +29,7 @@ interface UserDevice { id: string; device_id: string; device_name: string | null
 interface ManagedGroup { group_id: string; groups: { id: string; name: string; max_users: number; student_capacity?: number; max_device_per_user: number; } }
 interface DeckItem {
   id: string;
+  group_id?: string;
   title: string;
   level?: string;
   word_count?: number;
@@ -95,14 +97,11 @@ async function fetchData(page: number, limit: number, search: string) {
   if (search.trim()) {
     params.set("search", search.trim());
   }
-  const [usersRes, decksRes, joinReqRes] = await Promise.all([
-    fetch(`/api/subadmin/users?${params.toString()}`),
-    fetch("/api/subadmin/decks"),
-    fetch("/api/subadmin/join-requests"),
+  const [usersJson, decksJson, joinReqJson] = await Promise.all([
+    apiRequest<any>(`/api/subadmin/users?${params.toString()}`),
+    apiRequest<any>("/api/subadmin/decks"),
+    apiRequest<any>("/api/subadmin/join-requests").catch(() => ({ requests: [] })),
   ]);
-  const usersJson = await usersRes.json();
-  const decksJson = await decksRes.json();
-  const joinReqJson = await joinReqRes.json().catch(() => ({ requests: [] }));
   return {
     users: (usersJson.users ?? []) as UserData[],
     managedGroups: (usersJson.managed_groups ?? []) as ManagedGroup[],
@@ -187,8 +186,8 @@ export default function SubAdminUsersPage() {
     mutationFn: async ({ email, password, groupId, assignAllDecks, expiredAt }: {
       email: string; password?: string; groupId?: string; assignAllDecks?: boolean; expiredAt?: string;
     }) => {
-      const res = await fetch("/api/subadmin/users", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+      return apiRequest<any>("/api/subadmin/users", {
+        method: "POST",
         body: JSON.stringify({
           email,
           role: "USER",
@@ -198,9 +197,6 @@ export default function SubAdminUsersPage() {
           expired_at: expiredAt ? expiredAt + "T23:59:59Z" : ""
         }),
       });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(parseApiErrorMessage(d, "Không thể thêm học viên. Vui lòng thử lại."));
-      return d;
     },
     onSuccess: d => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
@@ -219,17 +215,14 @@ export default function SubAdminUsersPage() {
     },
     onError: (e: any) =>
       toast({
-        title: getClientErrorMessage(e, "Không thể thêm học viên. Vui lòng kiểm tra lại thông tin."),
+        title: getClientErrorMessage(e, false),
         variant: "destructive",
       }),
   });
 
   const cancelJoinRequest = useMutation({
     mutationFn: async (requestId: string) => {
-      const res = await fetch(`/api/subadmin/join-requests/${requestId}`, { method: "DELETE" });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(parseApiErrorMessage(d, "Không thể hủy yêu cầu."));
-      return d;
+      return apiRequest<any>(`/api/subadmin/join-requests/${requestId}`, { method: "DELETE" });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
@@ -237,25 +230,21 @@ export default function SubAdminUsersPage() {
     },
     onError: (e: any) =>
       toast({
-        title: getClientErrorMessage(e, "Không thể hủy yêu cầu."),
+        title: getClientErrorMessage(e, false),
         variant: "destructive",
       }),
   });
 
   const toggleSystemAccess = useMutation({
     mutationFn: async ({ userId, enable, groupId }: { userId: string; enable: boolean; groupId?: string | null }) => {
-      const res = await fetch(`/api/subadmin/users/${userId}`, {
+      return apiRequest<any>(`/api/subadmin/users/${userId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "toggle_system_access",
           has_system_access: enable,
           group_id: groupId || undefined,
         }),
       });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(parseApiErrorMessage(d, "Không thể cập nhật quyền Toàn hệ thống."));
-      return d;
     },
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
@@ -267,19 +256,14 @@ export default function SubAdminUsersPage() {
     },
     onError: (e: any) =>
       toast({
-        title: getClientErrorMessage(e, "Không thể cập nhật quyền Toàn hệ thống."),
+        title: getClientErrorMessage(e, false),
         variant: "destructive",
       }),
   });
 
   const removeFromGroup = useMutation({
     mutationFn: async (userId: string) => {
-      const res = await fetch(`/api/subadmin/users/${userId}`, { method: "DELETE" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(parseApiErrorMessage(data, "Không thể gỡ học viên khỏi nhóm."));
-      }
-      return data;
+      return apiRequest<any>(`/api/subadmin/users/${userId}`, { method: "DELETE" });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
@@ -288,7 +272,7 @@ export default function SubAdminUsersPage() {
     },
     onError: (err: any) => {
       toast({
-        title: getClientErrorMessage(err, "Không thể gỡ học viên khỏi nhóm. Vui lòng thử lại sau."),
+        title: getClientErrorMessage(err, false),
         variant: "destructive",
       });
     },
@@ -296,24 +280,29 @@ export default function SubAdminUsersPage() {
 
   const assignDeck = useMutation({
     mutationFn: async ({ userId, deckIds, expiredAt }: { userId: string; deckIds: string[]; expiredAt: string }) => {
+      const targetUser = users.find(u => u.id === userId);
+      const targetDecks = targetUser?.group_id
+        ? decks.filter(d => !d.group_id || d.group_id === targetUser.group_id)
+        : decks;
       for (const deckId of deckIds) {
-        const deckInfo = decks.find(d => d.id === deckId);
+        const deckInfo = targetDecks.find(d => d.id === deckId);
         if (deckInfo?.group_expired_at && expiredAt) {
           const groupExp = new Date(deckInfo.group_expired_at);
           const userExp = new Date(expiredAt);
           if (userExp > groupExp) {
-            throw new Error(`Flashcard "${deckInfo.title}" hết hạn vào ${groupExp.toLocaleString()}. Bạn không thể gán quá hạn này.`);
+            throw new Error(`Không thể gán hạn vượt quá hạn của nhóm (${groupExp.toLocaleString()}).`);
           }
         }
 
-        const res = await fetch(`/api/subadmin/users/${userId}`, {
-          method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "assign_deck", deck_id: deckId, expired_at: expiredAt || null }),
+        await apiRequest<any>(`/api/subadmin/users/${userId}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            action: "assign_deck",
+            deck_id: deckId,
+            expired_at: expiredAt || null,
+            group_id: targetUser?.group_id || undefined,
+          }),
         });
-        if (!res.ok) {
-          const d = await res.json().catch(() => ({}));
-          throw new Error(parseApiErrorMessage(d, "Giao Flashcard thất bại."));
-        }
       }
     },
     onSuccess: (_, vars) => {
@@ -321,37 +310,40 @@ export default function SubAdminUsersPage() {
       setShowAssign(null); setAssignDeckIds(new Set()); setAssignExpiry("");
       toast({ title: `Giao ${vars.deckIds.length} Flashcard thành công!` });
     },
-    onError: (e: any) => toast({ title: getClientErrorMessage(e, "Giao Flashcard thất bại."), variant: "destructive" }),
+    onError: (e: any) => toast({ title: getClientErrorMessage(e, false), variant: "destructive" }),
   });
 
   const revokeDeck = useMutation({
     mutationFn: async ({ userId, deckId }: { userId: string; deckId: string }) => {
-      const res = await fetch(`/api/subadmin/users/${userId}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "revoke_deck", deck_id: deckId }),
+      const targetUser = users.find(u => u.id === userId);
+      await apiRequest<any>(`/api/subadmin/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "revoke_deck",
+          deck_id: deckId,
+          group_id: targetUser?.group_id || undefined,
+        }),
       });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(parseApiErrorMessage(d, "Thu hồi Flashcard thất bại."));
-      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
       toast({ title: "Đã thu hồi Flashcard nhóm (tiến độ học của học viên được bảo toàn)" });
     },
-    onError: (e: any) => toast({ title: getClientErrorMessage(e, "Thu hồi Flashcard thất bại."), variant: "destructive" }),
+    onError: (e: any) => toast({ title: getClientErrorMessage(e, false), variant: "destructive" }),
   });
 
   const updateDeviceInfo = useMutation({
     mutationFn: async ({ userId, action, deviceId, maxDevices }: { userId: string, action: string, deviceId?: string, maxDevices?: number | null }) => {
-      const res = await fetch(`/api/subadmin/users/${userId}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, device_id: deviceId, max_devices: maxDevices })
+      const targetUser = users.find(u => u.id === userId);
+      await apiRequest<any>(`/api/subadmin/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action,
+          device_id: deviceId,
+          max_devices: maxDevices,
+          group_id: targetUser?.group_id || undefined,
+        }),
       });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(parseApiErrorMessage(d, "Thao tác thiết bị thất bại."));
-      }
     },
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ["subadmin-data"] });
@@ -361,7 +353,7 @@ export default function SubAdminUsersPage() {
         toast({ title: "Thao tác thành công" });
       }
     },
-    onError: (e: any) => toast({ title: getClientErrorMessage(e, "Thao tác thiết bị thất bại."), variant: "destructive" }),
+    onError: (e: any) => toast({ title: getClientErrorMessage(e, false), variant: "destructive" }),
   });
 
   // ── Derived ───────────────────────────────────────────────────────────────
@@ -1075,7 +1067,11 @@ function SubAssignDeckList({
   setAssignDeckIds,
   onRevokeDeck,
 }: SubAssignDeckListProps) {
-  const assignable = decks.filter(d => {
+  const scopedDecks = assignedUser?.group_id
+    ? decks.filter(d => !d.group_id || d.group_id === assignedUser.group_id)
+    : decks;
+
+  const assignable = scopedDecks.filter(d => {
     const ud = assignedUser?.user_decks?.find(x => x.deck_id === d.id);
     const alreadyHasGroupDeck = Boolean(ud && ud.group_expired_at);
     const max = d.max_users ?? 20;
@@ -1113,11 +1109,11 @@ function SubAssignDeckList({
           </button>
         )}
       </div>
-      {decks.length === 0 ? (
+      {scopedDecks.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nhóm chưa có bộ Flashcard nào.</p>
       ) : (
         <div className="max-h-56 overflow-y-auto border-2 border-[#f0e0e7] rounded-xl divide-y divide-[#f0e0e7]">
-          {decks.map(d => {
+          {scopedDecks.map(d => {
             const ud = assignedUser?.user_decks?.find(x => x.deck_id === d.id);
             const alreadyHas = Boolean(ud && ud.group_expired_at);
             const max = d.max_users ?? 20;
@@ -1129,7 +1125,7 @@ function SubAssignDeckList({
 
             return (
               <div
-                key={d.id}
+                key={`${d.group_id || "g"}-${d.id}`}
                 className={[
                   "flex items-center justify-between px-3 py-2.5 transition-colors gap-2",
                   alreadyHas ? "bg-gray-50/70 opacity-60" : isFull ? "bg-red-50/40 opacity-70" : "hover:bg-brand-light/30",

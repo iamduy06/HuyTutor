@@ -9,6 +9,7 @@ import { TabSelector } from "@/components/game/TabSelector";
 import { ProgressBar } from "@/components/game/ProgressBar";
 import { useGameStore } from "@/features/game/store";
 import { useGameVocab } from "@/features/game/useGameVocab";
+import { getClientErrorMessage } from "@/lib/errorHandler";
 import { shuffle } from "@/features/game/gameUtils";
 
 interface DeckOption {
@@ -132,7 +133,7 @@ export function GameShell({
       ) : error ? (
         <div className="flex flex-col items-center justify-center py-16 gap-4">
           <AlertCircle className="w-10 h-10 text-destructive" />
-          <p className="font-medium text-muted-foreground">{error?.message || String(error)}</p>
+          <p className="font-medium text-muted-foreground">{getClientErrorMessage(error, false)}</p>
           <Button variant="brand" onClick={() => refetch()}>Thử lại</Button>
         </div>
       ) : !hasEnoughWords ? (

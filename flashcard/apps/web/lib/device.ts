@@ -1,20 +1,52 @@
+function readDeviceIdCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|;\s*)hut_device_id=([^;]*)/);
+  if (!match || !match[1]) return null;
+  try {
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || null;
+  } catch {
+    return match[1].trim() || null;
+  }
+}
+
+function writeDeviceIdCookie(id: string): void {
+  if (typeof document === "undefined") return;
+  const cookieDomain =
+    typeof process !== "undefined" && process.env?.COOKIE_DOMAIN
+      ? process.env.COOKIE_DOMAIN.trim()
+      : "";
+  const isHttps =
+    typeof window !== "undefined" && window.location.protocol === "https:";
+  const domainPart = cookieDomain ? `; domain=${cookieDomain}` : "";
+  const securePart = isHttps ? "; Secure" : "";
+  document.cookie = `hut_device_id=${encodeURIComponent(id)}; path=/; max-age=31536000; SameSite=Lax${domainPart}${securePart}`;
+}
+
 /**
- * Tạo device fingerprint từ browser properties.
- * Không cần thư viện — dùng các thuộc tính ổn định.
+ * Tạo hoặc đồng bộ device fingerprint từ cookie dùng chung (SSO -> Flashcard) và localStorage.
  */
 export function getDeviceId(): string {
   if (typeof window === "undefined") return "server";
 
-  // Lấy từ localStorage nếu đã có
+  // 1. Ưu tiên đọc cookie hut_device_id trước để tái sử dụng ID do SSO cấp trên COOKIE_DOMAIN
+  const cookieId = readDeviceIdCookie();
   const stored = localStorage.getItem("hut_device_id");
-  if (stored) {
-    if (typeof document !== "undefined" && !document.cookie.includes("hut_device_id=")) {
-      document.cookie = `hut_device_id=${stored}; path=/; max-age=31536000; SameSite=Lax`;
+
+  if (cookieId) {
+    if (stored !== cookieId) {
+      localStorage.setItem("hut_device_id", cookieId);
     }
+    return cookieId;
+  }
+
+  // 2. Fallback sang localStorage nếu chưa có cookie, đồng thời ghi lại cookie chia sẻ
+  if (stored) {
+    writeDeviceIdCookie(stored);
     return stored;
   }
 
-  // Tạo mới từ browser fingerprint
+  // 3. Tạo mới từ browser fingerprint
   const parts = [
     navigator.userAgent,
     navigator.language,
@@ -24,7 +56,6 @@ export function getDeviceId(): string {
     navigator.hardwareConcurrency ?? 0,
   ].join("|");
 
-  // Simple hash
   let hash = 0;
   for (let i = 0; i < parts.length; i++) {
     hash = ((hash << 5) - hash) + parts.charCodeAt(i);
@@ -32,9 +63,7 @@ export function getDeviceId(): string {
   }
   const id = Math.abs(hash).toString(36) + "-" + Date.now().toString(36);
   localStorage.setItem("hut_device_id", id);
-  if (typeof document !== "undefined") {
-    document.cookie = `hut_device_id=${id}; path=/; max-age=31536000; SameSite=Lax`;
-  }
+  writeDeviceIdCookie(id);
   return id;
 }
 

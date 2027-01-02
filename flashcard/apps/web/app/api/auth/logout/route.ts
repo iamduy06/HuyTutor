@@ -64,7 +64,6 @@ async function performLogout(req: Request) {
     "ht_sso_token",
     "hut_access_token",
     "hut_refresh_token",
-    "hut_device_id",
     "sb-access-token",
     "sb-refresh-token",
   ];

@@ -75,7 +75,7 @@ function MatchingInner({ vocab }: { vocab: VocabItem[] }) {
   function handleStart() {
     setScore(0); setTotal(0);
     startGame([]); // just to toggle isStarted
-    startRound(pickPairs(vocab, pairCount));
+    startRound(pickPairs(vocab, Math.min(pairCount, maxPairs)));
   }
 
   useEffect(() => {
@@ -116,7 +116,11 @@ function MatchingInner({ vocab }: { vocab: VocabItem[] }) {
     const res = new Map<string, boolean>();
     let correct = 0;
     pairs.forEach(v => {
-      const ok = rightItems.find(r => r.id === connections.get(v.word))?.wordKey === v.word;
+      const chosen = rightItems.find(r => r.id === connections.get(v.word));
+      const ok = Boolean(
+        chosen &&
+        chosen.meaning.trim().toLowerCase() === v.meaning.trim().toLowerCase()
+      );
       res.set(v.word, ok); if (ok) correct++;
     });
     setResults(res); setSubmitted(true);
@@ -127,7 +131,8 @@ function MatchingInner({ vocab }: { vocab: VocabItem[] }) {
     const rem = vocab.filter(v => !pairs.some(p => p.word === v.word));
     if (rem.length < 2) { finishGame(); return; }
     setRound(r => r + 1);
-    startRound(pickPairs(rem.length >= pairCount ? rem : vocab, pairCount));
+    const effectiveCount = Math.min(pairCount, maxPairs);
+    startRound(pickPairs(rem.length >= effectiveCount ? rem : vocab, effectiveCount));
   }
 
   if (isFinished) {
@@ -162,7 +167,7 @@ function MatchingInner({ vocab }: { vocab: VocabItem[] }) {
             unstyled
             min={2}
             max={maxPairs}
-            value={pairCount}
+            value={Math.min(pairCount, maxPairs)}
             fallbackValue={Math.min(6, maxPairs)}
             onValueChange={setPairCount}
             className="w-20 text-center border-2 border-[#f0e0e7] rounded-xl px-3 py-2 font-bold text-brand focus:border-brand outline-none"

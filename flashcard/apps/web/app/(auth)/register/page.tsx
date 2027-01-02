@@ -1,10 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { getSsoUrl } from "@/lib/sso";
 
 export default function RegisterPage() {
+  const ssoBase = getSsoUrl();
+  const ssoRegisterUrl = ssoBase ? `${ssoBase}/register?app=flashcard` : "";
+
+  if (!ssoRegisterUrl) {
+    return (
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border-2 border-[#f0e0e7] p-8 text-center py-12">
+        <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-4" />
+        <h2 className="text-lg font-bold text-gray-800 mb-2">Hệ thống đăng ký chưa khả dụng</h2>
+        <p className="text-xs text-muted-foreground mb-6">
+          Vui lòng thử lại sau hoặc quay về trang chủ.
+        </p>
+        <Button variant="brand-outline" size="sm" asChild>
+          <Link href="/">Quay về trang chủ</Link>
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border-2 border-[#f0e0e7] p-8 text-center py-16">
       <Loader2 className="w-8 h-8 animate-spin text-brand mx-auto mb-4" />
@@ -12,7 +31,7 @@ export default function RegisterPage() {
       <p className="text-xs text-muted-foreground mb-6">Đăng ký tài khoản chung cho toàn bộ hệ thống Huy Tutor.</p>
 
       <Button variant="brand-outline" size="sm" asChild>
-        <Link href="/register" prefetch={false}>Bấm vào đây nếu trình duyệt không tự chuyển</Link>
+        <a href={ssoRegisterUrl}>Bấm vào đây nếu trình duyệt không tự chuyển</a>
       </Button>
     </div>
   );

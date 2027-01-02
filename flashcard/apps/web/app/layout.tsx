@@ -4,7 +4,7 @@ import "./globals.css";
 import { Providers } from "@/components/common/Providers";
 import { Toaster } from "@/components/ui/overlays/toaster";
 import { TopProgressBar } from "@/components/common/TopProgressBar";
-import { getServerToken } from "@/lib/serverAuth";
+import { getServerToken, getServerDeviceId } from "@/lib/serverAuth";
 import { getApiUrl } from "@/lib/apiUrl";
 
 const bricolage = Bricolage_Grotesque({
@@ -27,16 +27,18 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const token = await getServerToken();
+  const [token, deviceId] = await Promise.all([getServerToken(), getServerDeviceId()]);
 
   let initialUser = null;
   if (token) {
     const apiUrl = getApiUrl();
     try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+      };
+      if (deviceId) headers["X-Device-Id"] = deviceId;
       const res = await fetch(`${apiUrl}/me/profile`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
         cache: "no-store",
       });
       if (res.ok) {

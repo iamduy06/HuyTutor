@@ -19,7 +19,7 @@ export async function middleware(request: NextRequest) {
       expires: new Date(0),
     };
 
-    const cookieNames = ["ht_sso_token", "hut_access_token", "hut_refresh_token", "hut_device_id"];
+    const cookieNames = ["ht_sso_token", "hut_access_token", "hut_refresh_token"];
 
     // Clean redirect to Flashcard home page without query parameters
     const homeUrl = new URL("/", request.url);

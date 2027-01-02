@@ -83,8 +83,9 @@ function ListeningInner({ vocab, allVocab }: { vocab: VocabItem[]; allVocab: Voc
   }, [currentIndex, currentVocab, questions, speakWord]);
 
   // ── Handlers ──
+  const maxQuestions = Math.min(30, vocab.length);
   function handleStart() {
-    const q = shuffle(vocab).slice(0, questionCount);
+    const q = shuffle(vocab).slice(0, Math.min(questionCount, maxQuestions));
     startGame(q);
   }
 
@@ -131,13 +132,13 @@ function ListeningInner({ vocab, allVocab }: { vocab: VocabItem[]; allVocab: Voc
           <NumericInput
             unstyled
             min={Math.min(2, vocab.length)}
-            max={Math.min(30, vocab.length)}
-            value={questionCount}
+            max={maxQuestions}
+            value={Math.min(questionCount, maxQuestions)}
             fallbackValue={Math.min(10, vocab.length)}
             onValueChange={setQuestionCount}
             className="w-20 text-center border-2 border-[#f0e0e7] rounded-xl px-3 py-2 font-bold text-brand focus:border-brand outline-none"
           />
-          <span className="text-xs text-muted-foreground">(tối đa {Math.min(30, vocab.length)})</span>
+          <span className="text-xs text-muted-foreground">(tối đa {maxQuestions})</span>
         </div>
         <Button variant="brand" size="lg" onClick={handleStart} className="gap-2 mt-2">
           🎮 Bắt đầu
@@ -237,7 +238,7 @@ export function ListeningGame({ userDecks }: ListeningGameProps) {
   const handleReplay = () => {
     if (!data?.vocab) return;
     resetGame();
-    const q = shuffle(data.vocab).slice(0, questionCount);
+    const q = shuffle(data.vocab).slice(0, Math.min(questionCount, Math.min(30, data.vocab.length)));
     startGame(q);
   };
 

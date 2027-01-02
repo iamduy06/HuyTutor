@@ -8,6 +8,7 @@ import { getAdminClient } from '../config/supabase.js';
 import { validate } from '../middlewares/validate.js';
 import { memoryCache } from '../services/cacheService.js';
 import { accessService } from '../services/accessService.js';
+import { deckService } from '../services/deckService.js';
 import { 
   generatePassword, 
   subadminCreateUserSchema, 
@@ -58,6 +59,62 @@ export async function canManage(me: any, targetId: string) {
     .maybeSingle();
 
   return !!targetInGroup;
+}
+
+async function resolveTargetMemberGroup(
+  admin: ReturnType<typeof getAdminClient>,
+  me: { id: string; role: string },
+  targetUserId: string,
+  requestedGroupId?: string
+): Promise<{ group_id: string } | null> {
+  if (me.role === 'ADMIN') {
+    let query = admin
+      .from('group_users')
+      .select('group_id, group:groups!inner(is_system)')
+      .eq('user_id', targetUserId)
+      .eq('is_subadmin', false)
+      .eq('group.is_system', false);
+    if (requestedGroupId) {
+      query = query.eq('group_id', requestedGroupId);
+    }
+    const { data } = await query.limit(1).maybeSingle();
+    if (data) return { group_id: data.group_id };
+    if (requestedGroupId) {
+      const { data: fallback } = await admin
+        .from('group_users')
+        .select('group_id')
+        .eq('user_id', targetUserId)
+        .eq('group_id', requestedGroupId)
+        .maybeSingle();
+      return fallback ? { group_id: fallback.group_id } : null;
+    }
+    return null;
+  }
+
+  const { data: myGroups } = await admin
+    .from('group_users')
+    .select('group_id, group:groups!inner(is_system)')
+    .eq('user_id', me.id)
+    .eq('is_subadmin', true)
+    .eq('group.is_system', false);
+
+  const managedIds = (myGroups ?? []).map((g: any) => g.group_id).filter(Boolean);
+  if (managedIds.length === 0) return null;
+
+  if (requestedGroupId && !managedIds.includes(requestedGroupId)) {
+    return null;
+  }
+
+  const targetIds = requestedGroupId ? [requestedGroupId] : managedIds;
+  const { data: memberRow } = await admin
+    .from('group_users')
+    .select('group_id')
+    .eq('user_id', targetUserId)
+    .in('group_id', targetIds)
+    .limit(1)
+    .maybeSingle();
+
+  return memberRow ? { group_id: memberRow.group_id } : null;
 }
 
 export interface SubadminDeleteAuthResult {
@@ -1008,11 +1065,12 @@ router.post('/subadmin/users', validate({ body: subadminCreateUserSchema }), asy
             }
           }
 
+          const effectiveGroupExpiry = finalExpiry || accessService.GROUP_UNLIMITED_EXPIRED_ISO;
           userDeckRows.push({
             user_id: userId,
             deck_id: gd.deck_id,
-            group_expired_at: finalExpiry,
-            expired_at: accessService.computeEffectiveDeckExpiredAt(null, finalExpiry, false),
+            group_expired_at: effectiveGroupExpiry,
+            expired_at: accessService.computeEffectiveDeckExpiredAt(null, effectiveGroupExpiry, false),
             is_lifetime: false,
           });
 
@@ -1128,17 +1186,12 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
   }
 
   if (body.action === 'assign_deck') {
-    const { deck_id, expired_at } = body;
+    const { deck_id, expired_at, group_id: requestedGroupId } = body;
 
-    const { data: userGroup } = await admin
-      .from('group_users')
-      .select('group_id')
-      .eq('user_id', id)
-      .limit(1)
-      .maybeSingle();
+    const userGroup = await resolveTargetMemberGroup(admin, me, id, requestedGroupId);
 
     if (!userGroup) {
-      return res.status(400).json({ error: 'User không thuộc nhóm nào' });
+      return res.status(400).json({ error: 'User không thuộc nhóm quản lý hợp lệ nào' });
     }
 
     const { data: groupDeck } = await admin
@@ -1175,13 +1228,14 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       }
     }
 
-    let finalExpiredAt = expired_at;
+    let finalExpiredAt: string | null =
+      expired_at && String(expired_at).trim() ? String(expired_at).trim() : null;
     if (groupDeck.expired_at) {
       const gExp = new Date(groupDeck.expired_at);
-      if (!expired_at) {
+      if (!finalExpiredAt) {
         finalExpiredAt = groupDeck.expired_at;
       } else {
-        const uExp = new Date(expired_at);
+        const uExp = new Date(finalExpiredAt);
         if (uExp > gExp) {
           return res.status(400).json({
             error: `Hạn dùng không được vượt quá hạn của nhóm (${gExp.toLocaleString()})`,
@@ -1233,9 +1287,10 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       .eq('deck_id', deck_id)
       .maybeSingle();
 
+    const groupExp = finalExpiredAt || accessService.GROUP_UNLIMITED_EXPIRED_ISO;
     const effectiveExp = accessService.computeEffectiveDeckExpiredAt(
       existingUD?.personal_expired_at,
-      finalExpiredAt || null,
+      groupExp,
       Boolean(existingUD?.is_lifetime)
     );
 
@@ -1243,7 +1298,7 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
       {
         user_id: id,
         deck_id,
-        group_expired_at: finalExpiredAt || null,
+        group_expired_at: groupExp,
         expired_at: effectiveExp,
         progress_percent: existingUD?.progress_percent ?? 0,
         learned_count: existingUD?.learned_count ?? 0,
@@ -1260,14 +1315,9 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
   }
 
   if (body.action === 'revoke_deck' || body.action === 'unassign_deck') {
-    const { deck_id } = body;
+    const { deck_id, group_id: requestedGroupId } = body;
 
-    const { data: userGroup } = await admin
-      .from('group_users')
-      .select('group_id')
-      .eq('user_id', id)
-      .limit(1)
-      .maybeSingle();
+    const userGroup = await resolveTargetMemberGroup(admin, me, id, requestedGroupId);
 
     if (userGroup) {
       await admin
@@ -1276,12 +1326,14 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
         .eq('group_id', userGroup.group_id)
         .eq('user_id', id)
         .eq('deck_id', deck_id);
-    } else {
+    } else if (me.role === 'ADMIN') {
       await admin
         .from('group_user_decks')
         .delete()
         .eq('user_id', id)
         .eq('deck_id', deck_id);
+    } else {
+      return res.status(403).json({ error: 'Forbidden: Học viên không thuộc nhóm quản lý của bạn' });
     }
 
     // Bảo toàn user_decks (tiến độ học, streak, personal_expired_at): chỉ ngắt group_expired_at
@@ -1383,13 +1435,8 @@ const subadminUpdateUserHandler = async (req: Request, res: Response) => {
   }
 
   if (body.action === 'change_max_devices') {
-    const { max_devices } = body;
-    const { data: gu } = await admin
-      .from('group_users')
-      .select('group_id')
-      .eq('user_id', id)
-      .limit(1)
-      .single();
+    const { max_devices, group_id: requestedGroupId } = body;
+    const gu = await resolveTargetMemberGroup(admin, me, id, requestedGroupId);
 
     if (gu) {
       const { data: g } = await admin
@@ -1441,14 +1488,51 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
     }
 
     const admin = getAdminClient();
+    const requestedGroupId =
+      (typeof req.query.group_id === 'string' && req.query.group_id.trim()) ||
+      (typeof req.body?.group_id === 'string' && req.body.group_id.trim()) ||
+      undefined;
 
-    // 1. Gỡ các slot bộ thẻ nhóm trong group_user_decks
-    await admin.from('group_user_decks').delete().eq('user_id', id);
+    let targetGroupIds: string[] = [];
+    if (me.role === 'ADMIN') {
+      const { data: targetMemberships } = await admin
+        .from('group_users')
+        .select('group_id, group:groups!inner(is_system)')
+        .eq('user_id', id)
+        .eq('group.is_system', false);
+      const nonSysIds = (targetMemberships ?? []).map((m: any) => m.group_id).filter(Boolean);
+      targetGroupIds = requestedGroupId ? nonSysIds.filter((gid: string) => gid === requestedGroupId) : nonSysIds;
+    } else {
+      const { data: myGroups } = await admin
+        .from('group_users')
+        .select('group_id, group:groups!inner(is_system)')
+        .eq('user_id', me.id)
+        .eq('is_subadmin', true)
+        .eq('group.is_system', false);
+      const myManagedIds = (myGroups ?? []).map((g: any) => g.group_id).filter(Boolean);
+
+      const { data: targetMemberships } = await admin
+        .from('group_users')
+        .select('group_id')
+        .eq('user_id', id)
+        .in('group_id', myManagedIds);
+      const matchingIds = (targetMemberships ?? []).map((m: any) => m.group_id).filter(Boolean);
+      targetGroupIds = requestedGroupId ? matchingIds.filter((gid: string) => gid === requestedGroupId) : matchingIds;
+    }
+
+    // 1. Gỡ các slot bộ thẻ nhóm trong group_user_decks thuộc phạm vi nhóm bị gỡ
+    if (targetGroupIds.length > 0) {
+      await admin
+        .from('group_user_decks')
+        .delete()
+        .eq('user_id', id)
+        .in('group_id', targetGroupIds);
+    }
 
     // 2. Chỉ ngắt group_expired_at trên user_decks, BẢO TOÀN 100% personal_expired_at, learned_count, progress_percent, streak
     const { data: existingUserDecks, error: udFetchErr } = await admin
       .from('user_decks')
-      .select('id, personal_expired_at, group_expired_at, is_lifetime')
+      .select('id, deck_id, personal_expired_at, group_expired_at, is_lifetime')
       .eq('user_id', id);
 
     if (udFetchErr) {
@@ -1458,8 +1542,18 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
       });
     }
 
+    let removedGroupDeckIds: Set<string> | null = null;
+    if (targetGroupIds.length > 0) {
+      const { data: gDecks } = await admin
+        .from('group_decks')
+        .select('deck_id')
+        .in('group_id', targetGroupIds);
+      removedGroupDeckIds = new Set((gDecks ?? []).map((gd: any) => gd.deck_id).filter(Boolean));
+    }
+
     for (const ud of existingUserDecks ?? []) {
-      if (ud.group_expired_at !== null) {
+      const matchesGroup = !removedGroupDeckIds || removedGroupDeckIds.has(ud.deck_id);
+      if (ud.group_expired_at !== null && matchesGroup) {
         const eff = accessService.computeEffectiveDeckExpiredAt(
           ud.personal_expired_at,
           null,
@@ -1472,17 +1566,32 @@ router.delete('/subadmin/users/:id', validate({ params: idParamSchema }), async 
       }
     }
 
-    // 3. Xóa liên kết nhóm thường trong group_users
-    const { error: guErr } = await admin.from('group_users').delete().eq('user_id', id);
-    if (guErr) {
-      return res.status(500).json({
-        success: false,
-        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra trong quá trình xử lý' },
-      });
+    // 3. Xóa liên kết nhóm thường trong group_users (chỉ các nhóm thuộc phạm vi)
+    if (targetGroupIds.length > 0) {
+      const { error: guErr } = await admin
+        .from('group_users')
+        .delete()
+        .eq('user_id', id)
+        .in('group_id', targetGroupIds);
+      if (guErr) {
+        return res.status(500).json({
+          success: false,
+          error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra trong quá trình xử lý' },
+        });
+      }
     }
 
-    // 4. Đưa tài khoản về nhóm hệ thống SYSTEM_REGISTERED (tuyệt đối không xóa public.users và user_devices)
-    await accessService.moveUserToRegisteredSystemGroup(admin, id);
+    // 4. Đưa tài khoản về nhóm hệ thống SYSTEM_REGISTERED nếu không còn nhóm thường nào
+    const { data: remainingRegularGroups } = await admin
+      .from('group_users')
+      .select('group_id, group:groups!inner(is_system)')
+      .eq('user_id', id)
+      .eq('group.is_system', false)
+      .limit(1);
+
+    if (!remainingRegularGroups || remainingRegularGroups.length === 0) {
+      await accessService.moveUserToRegisteredSystemGroup(admin, id);
+    }
 
     // 5. Thu hồi cache phiên để cập nhật quyền ngay lập tức
     memoryCache.invalidateUserTokens(id);
@@ -1508,15 +1617,17 @@ router.get('/subadmin/decks', async (req: Request, res: Response) => {
   const admin = getAdminClient();
 
   if (me.role === 'ADMIN') {
-    const { data } = await admin
-      .from('decks')
-      .select('id, title, description, level, access_level, flashcards(count)')
-      .order('created_at', { ascending: true });
+    const [{ data }, wordMap] = await Promise.all([
+      admin
+        .from('decks')
+        .select('id, title, description, level, access_level')
+        .order('created_at', { ascending: true }),
+      deckService.getWordCountMap(),
+    ]);
 
     const formatted = (data ?? []).map((d: any) => ({
       ...d,
-      word_count: d.flashcards?.[0]?.count ?? 0,
-      flashcards: undefined,
+      word_count: wordMap[d.id] ?? 0,
       max_users: 999999,
       used_slots: 0,
     }));
@@ -1543,26 +1654,19 @@ router.get('/subadmin/decks', async (req: Request, res: Response) => {
 
   if (deckIds.length === 0) return res.status(200).json({ decks: [] });
 
-  // Count active assigned slots used_slots from group_user_decks
-  const { data: assignedRows } = await admin
-    .from('group_user_decks')
-    .select('group_id, deck_id')
-    .in('group_id', groupIds);
+  // Count active assigned slots used_slots from group_user_decks & fetch real word counts
+  const [{ data: assignedRows }, wordMap] = await Promise.all([
+    admin
+      .from('group_user_decks')
+      .select('group_id, deck_id')
+      .in('group_id', groupIds),
+    deckService.getWordCountMap(),
+  ]);
 
   const usedSlotsMap: Record<string, number> = {};
   (assignedRows ?? []).forEach((row: any) => {
     const key = `${row.group_id}_${row.deck_id}`;
     usedSlotsMap[key] = (usedSlotsMap[key] ?? 0) + 1;
-  });
-
-  const { data: cards } = await admin
-    .from('flashcards')
-    .select('deck_id, content')
-    .in('deck_id', deckIds);
-
-  const wordMap: Record<string, number> = {};
-  (cards ?? []).forEach((c: any) => {
-    wordMap[c.deck_id] = (wordMap[c.deck_id] ?? 0) + 1;
   });
 
   const decks = (groupDecks ?? []).map((gd: any) => {

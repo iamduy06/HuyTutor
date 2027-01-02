@@ -8,6 +8,8 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FlashcardPlayer } from "@/components/flashcard/FlashcardPlayer";
 import { useLearningStore } from "@/features/learning/store";
+import { apiRequest, ApiHttpError } from "@/lib/apiClient";
+import { getClientErrorMessage } from "@/lib/errorHandler";
 import type { Tab } from "@/types";
 
 interface DeckData {
@@ -23,17 +25,14 @@ class ForbiddenError extends Error {
 }
 
 async function fetchDeck(deckId: string): Promise<DeckData> {
-  const res = await fetch(`/api/decks/${deckId}/content`);
-  if (res.status === 403) throw new ForbiddenError();
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const message =
-      typeof err?.error === "string"
-        ? err.error
-        : err?.error?.message || err?.message || `HTTP ${res.status}`;
-    throw new Error(message);
+  try {
+    return await apiRequest<DeckData>(`/api/decks/${deckId}/content`);
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 403) {
+      throw new ForbiddenError();
+    }
+    throw err;
   }
-  return res.json();
 }
 
 
@@ -83,7 +82,11 @@ export function Workspace({ deckId }: WorkspaceProps) {
     return (
       <div className="flex flex-col items-center justify-center flex-1 py-20 gap-4 text-muted-foreground">
         <AlertCircle className="w-10 h-10 text-destructive" />
-        <p className="font-medium">{error?.message ?? "Không tìm thấy Flashcard hoặc bạn không có quyền truy cập."}</p>
+        <p className="font-medium">
+          {error
+            ? getClientErrorMessage(error, false)
+            : "Không tìm thấy Flashcard hoặc bạn không có quyền truy cập."}
+        </p>
         <Button variant="brand-outline" asChild>
           <Link href="/dashboard">← Quay lại Dashboard</Link>
         </Button>

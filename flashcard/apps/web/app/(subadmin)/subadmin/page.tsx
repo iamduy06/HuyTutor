@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getServerToken } from "@/lib/serverAuth";
+import { getServerToken, getServerDeviceId } from "@/lib/serverAuth";
 import { getApiUrl } from "@/lib/apiUrl";
 import { getShopUrl } from "@/lib/sso";
 import { Users, BookOpen, UserPlus, Sparkles, ExternalLink } from "lucide-react";
@@ -9,14 +9,17 @@ import { Button } from "@/components/ui/button";
 export const dynamic = "force-dynamic";
 
 export default async function SubAdminPage() {
-  const token = await getServerToken();
+  const [token, deviceId] = await Promise.all([getServerToken(), getServerDeviceId()]);
   if (!token) redirect("/login");
 
   const apiUrl = getApiUrl();
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (deviceId) headers["X-Device-Id"] = deviceId;
+
   const res = await fetch(`${apiUrl}/subadmin/overview`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    headers,
     cache: "no-store",
   });
 

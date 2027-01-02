@@ -18,6 +18,7 @@ import type { UserRole } from '@huytutor/shared';
 import { getAdminClient, getSupabaseClient } from '../config/supabase.js';
 import { authLimiter } from '../middlewares/rateLimiter.js';
 import { memoryCache } from '../services/cacheService.js';
+import { accessService } from '../services/accessService.js';
 
 const router = Router();
 
@@ -228,11 +229,13 @@ router.post(
 
     // 2. Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
+    const userId = crypto.randomUUID();
 
     // 3. Create user in public.users
     const { data: newUser, error: createErr } = await admin
       .from('users')
       .insert({
+        id: userId,
         email: cleanEmail,
         password_hash: hashedPassword,
         full_name: full_name?.trim() ?? '',
@@ -243,11 +246,17 @@ router.post(
       .single();
 
     if (createErr || !newUser) {
+      console.error('[auth] register insert error:', createErr);
       return res.status(500).json({
         success: false,
-        error: { code: 'REGISTRATION_FAILED', message: createErr?.message ?? 'Không thể khởi tạo tài khoản mới.' },
+        error: {
+          code: 'REGISTRATION_FAILED',
+          message: 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.',
+        },
       });
     }
+
+    await accessService.moveUserToRegisteredSystemGroup(admin, userId);
 
     return res.status(200).json({
       success: true,
@@ -317,7 +326,7 @@ router.post('/auth/refresh', async (req: Request, res: Response) => {
   if (error || !data.session) {
     return res.status(401).json({
       success: false,
-      error: { code: 'INVALID_REFRESH_TOKEN', message: error?.message || 'Phiên làm việc hết hạn' },
+      error: { code: 'INVALID_REFRESH_TOKEN', message: 'Phiên làm việc đã hết hạn hoặc không hợp lệ.' },
     });
   }
   return res.status(200).json({
@@ -353,7 +362,7 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
 
   const { data: profile } = await admin
     .from('users')
-    .select('id, email, role, created_at')
+    .select('id, email, role, full_name, created_at')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -363,7 +372,7 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       id: user.id,
       email: user.email,
       role: user.role,
-      full_name: (user as any).user_metadata?.full_name ?? '',
+      full_name: profile?.full_name ?? '',
     },
   });
 });

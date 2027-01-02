@@ -416,9 +416,300 @@ async function confirmPendingActivationInFlashcard(
   }
 }
 
+export const GROUP_UNLIMITED_EXPIRED_ISO = '9999-12-31T23:59:59.000Z';
+
+function normalizeNullableIso(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+export async function assignPersonalDeck(
+  admin: SupabaseClient,
+  userId: string,
+  deckId: string,
+  expiredAt: string | null
+): Promise<{ error: any }> {
+  const { data: existing } = await admin
+    .from('user_decks')
+    .select('personal_expired_at, group_expired_at, is_lifetime, progress_percent, learned_count, streak')
+    .eq('user_id', userId)
+    .eq('deck_id', deckId)
+    .maybeSingle();
+
+  const personalExp = normalizeNullableIso(expiredAt);
+  const isLifetime = personalExp === null;
+  const effectiveExp = computeEffectiveDeckExpiredAt(
+    personalExp,
+    existing?.group_expired_at,
+    isLifetime
+  );
+
+  const { error } = await admin.from('user_decks').upsert(
+    {
+      user_id: userId,
+      deck_id: deckId,
+      personal_expired_at: personalExp,
+      is_lifetime: isLifetime,
+      expired_at: effectiveExp,
+      progress_percent: existing?.progress_percent ?? 0,
+      learned_count: existing?.learned_count ?? 0,
+      streak: existing?.streak ?? 0,
+    },
+    { onConflict: 'user_id,deck_id' }
+  );
+
+  return { error };
+}
+
+export async function updatePersonalDeckProgress(
+  admin: SupabaseClient,
+  userId: string,
+  deckId: string,
+  fields: {
+    progress_percent?: number;
+    learned_count?: number;
+    expired_at?: string | null;
+  }
+): Promise<{ error: any }> {
+  const updateFields: Record<string, any> = {};
+  if (fields.progress_percent !== undefined) {
+    updateFields.progress_percent = fields.progress_percent;
+  }
+  if (fields.learned_count !== undefined) {
+    updateFields.learned_count = fields.learned_count;
+  }
+  if (fields.expired_at !== undefined) {
+    const { data: existing } = await admin
+      .from('user_decks')
+      .select('group_expired_at, is_lifetime')
+      .eq('user_id', userId)
+      .eq('deck_id', deckId)
+      .maybeSingle();
+
+    const personalExp = normalizeNullableIso(fields.expired_at);
+    const isLifetime = personalExp === null;
+    updateFields.personal_expired_at = personalExp;
+    updateFields.is_lifetime = isLifetime;
+    updateFields.expired_at = computeEffectiveDeckExpiredAt(
+      personalExp,
+      existing?.group_expired_at,
+      isLifetime
+    );
+  }
+
+  const { error } = await admin
+    .from('user_decks')
+    .update(updateFields)
+    .eq('user_id', userId)
+    .eq('deck_id', deckId);
+
+  return { error };
+}
+
+export async function bulkUpdatePersonalExpiry(
+  admin: SupabaseClient,
+  userId: string,
+  expiredAt: string | null
+): Promise<{ error: any }> {
+  const { data: rows, error: fetchErr } = await admin
+    .from('user_decks')
+    .select('id, group_expired_at, is_lifetime')
+    .eq('user_id', userId);
+
+  if (fetchErr) return { error: fetchErr };
+
+  const personalExp = normalizeNullableIso(expiredAt);
+  const isLifetime = personalExp === null;
+  for (const ud of rows ?? []) {
+    const effectiveExp = computeEffectiveDeckExpiredAt(
+      personalExp,
+      ud.group_expired_at,
+      isLifetime
+    );
+    const { error: updErr } = await admin
+      .from('user_decks')
+      .update({
+        personal_expired_at: personalExp,
+        is_lifetime: isLifetime,
+        expired_at: effectiveExp,
+      })
+      .eq('id', ud.id);
+    if (updErr) return { error: updErr };
+  }
+
+  return { error: null };
+}
+
+export async function assignGroupDecksToUser(
+  admin: SupabaseClient,
+  params: {
+    groupId: string;
+    userId: string;
+    assignedBy?: string | null;
+    items: Array<{ deck_id: string; expired_at: string | null }>;
+  }
+): Promise<void> {
+  const { groupId, userId, assignedBy, items } = params;
+  if (!items || items.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  const gudRows = items.map((item) => ({
+    group_id: groupId,
+    user_id: userId,
+    deck_id: item.deck_id,
+    assigned_by: assignedBy || null,
+    assigned_at: nowIso,
+  }));
+
+  await admin
+    .from('group_user_decks')
+    .upsert(gudRows, { onConflict: 'group_id,user_id,deck_id' });
+
+  const deckIds = items.map((i) => i.deck_id);
+  const { data: existingRows } = await admin
+    .from('user_decks')
+    .select('deck_id, personal_expired_at, is_lifetime, progress_percent, learned_count, streak')
+    .eq('user_id', userId)
+    .in('deck_id', deckIds);
+
+  const existingMap = new Map<string, any>();
+  for (const row of existingRows ?? []) {
+    existingMap.set(row.deck_id, row);
+  }
+
+  const userDeckRows = items.map((item) => {
+    const ex = existingMap.get(item.deck_id);
+    // When group_decks.expired_at is null (unlimited group access), use GROUP_UNLIMITED_EXPIRED_ISO
+    // rather than is_lifetime=true so access is active while in the group and cleanly revoked on leave.
+    const groupExp = normalizeNullableIso(item.expired_at) ?? GROUP_UNLIMITED_EXPIRED_ISO;
+    const effectiveExp = computeEffectiveDeckExpiredAt(
+      ex?.personal_expired_at,
+      groupExp,
+      Boolean(ex?.is_lifetime)
+    );
+    return {
+      user_id: userId,
+      deck_id: item.deck_id,
+      group_expired_at: groupExp,
+      expired_at: effectiveExp,
+      progress_percent: ex?.progress_percent ?? 0,
+      learned_count: ex?.learned_count ?? 0,
+      streak: ex?.streak ?? 0,
+    };
+  });
+
+  await admin.from('user_decks').upsert(userDeckRows, { onConflict: 'user_id,deck_id' });
+}
+
+export async function clearGroupDeckExpirationForUser(
+  admin: SupabaseClient,
+  userId: string,
+  deckIds?: string[]
+): Promise<void> {
+  let query = admin
+    .from('user_decks')
+    .select('id, deck_id, personal_expired_at, group_expired_at, is_lifetime')
+    .eq('user_id', userId);
+
+  if (deckIds && deckIds.length > 0) {
+    query = query.in('deck_id', deckIds);
+  }
+
+  const { data: userDecks } = await query;
+  for (const ud of userDecks ?? []) {
+    if (ud.group_expired_at !== null) {
+      const eff = computeEffectiveDeckExpiredAt(
+        ud.personal_expired_at,
+        null,
+        Boolean(ud.is_lifetime)
+      );
+      await admin
+        .from('user_decks')
+        .update({ group_expired_at: null, expired_at: eff })
+        .eq('id', ud.id);
+    }
+  }
+}
+
+export async function revokeGroupDeckFromGroup(
+  admin: SupabaseClient,
+  groupId: string,
+  deckId: string
+): Promise<{ error: any }> {
+  const { data: members } = await admin
+    .from('group_users')
+    .select('user_id')
+    .eq('group_id', groupId);
+  const memberIds = Array.from(new Set((members ?? []).map((m: any) => m.user_id).filter(Boolean)));
+
+  const { error: gdDeleteError } = await admin
+    .from('group_decks')
+    .delete()
+    .eq('group_id', groupId)
+    .eq('deck_id', deckId);
+
+  if (gdDeleteError) return { error: gdDeleteError };
+
+  const { error: gudError } = await admin
+    .from('group_user_decks')
+    .delete()
+    .eq('group_id', groupId)
+    .eq('deck_id', deckId);
+
+  if (gudError) {
+    console.warn(`[revokeGroupDeckFromGroup] Failed to clear group_user_decks:`, gudError.message);
+  }
+
+  for (const uid of memberIds) {
+    await clearGroupDeckExpirationForUser(admin, uid, [deckId]);
+    memoryCache.invalidateUserTokens(uid);
+  }
+
+  return { error: null };
+}
+
+export async function removeUserFromGroupCleanly(
+  admin: SupabaseClient,
+  userId: string,
+  options?: { groupId?: string; moveToRegistered?: boolean }
+): Promise<void> {
+  if (options?.groupId) {
+    await admin
+      .from('group_user_decks')
+      .delete()
+      .eq('user_id', userId)
+      .eq('group_id', options.groupId);
+    await admin
+      .from('group_users')
+      .delete()
+      .eq('user_id', userId)
+      .eq('group_id', options.groupId);
+  } else {
+    await admin.from('group_user_decks').delete().eq('user_id', userId);
+    await admin.from('group_users').delete().eq('user_id', userId);
+  }
+
+  await clearGroupDeckExpirationForUser(admin, userId);
+
+  if (options?.moveToRegistered) {
+    await moveUserToRegisteredSystemGroup(admin, userId);
+  }
+
+  memoryCache.invalidateUserTokens(userId);
+}
+
 export const accessService = {
+  GROUP_UNLIMITED_EXPIRED_ISO,
   computeEffectiveDeckExpiredAt,
   getUserSystemAccess,
   moveUserToRegisteredSystemGroup,
   confirmPendingActivationInFlashcard,
+  assignPersonalDeck,
+  updatePersonalDeckProgress,
+  bulkUpdatePersonalExpiry,
+  assignGroupDecksToUser,
+  clearGroupDeckExpirationForUser,
+  revokeGroupDeckFromGroup,
+  removeUserFromGroupCleanly,
 };

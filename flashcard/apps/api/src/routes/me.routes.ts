@@ -118,6 +118,7 @@ router.get('/me/dashboard', requireAuth, async (req: Request, res: Response) => 
     })
     .map((ud: any) => ({
       ...ud,
+      is_lifetime: Boolean(ud.is_lifetime) || user.role === 'ADMIN',
       unlocked_by_system:
         systemAccess.hasAccess && ud.deck?.access_level?.paid === true,
       system_expired_at: systemAccess.hasAccess ? systemAccess.expiredAt : null,

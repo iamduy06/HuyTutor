@@ -120,12 +120,14 @@ function SynAntInner({ vocab }: { vocab: VocabItem[] }) {
 
   function handleSubmit() {
     const res = new Map<string, boolean>();
-    let correctCount = 0, totalCount = 0;
+    let correctCount = 0;
 
     rightItems.forEach(item => {
       const connectedByAny = Array.from(connections.values()).some(s => s.has(item.id));
-      if (!connectedByAny) return;
-      totalCount++;
+      if (!connectedByAny) {
+        res.set(item.id, false);
+        return;
+      }
 
       let ok = false;
       Array.from(connections.entries()).forEach(([leftWord, rightSet]) => {
@@ -142,7 +144,7 @@ function SynAntInner({ vocab }: { vocab: VocabItem[] }) {
     });
 
     setResults(res); setSubmitted(true);
-    setScore(s => s + correctCount); setTotal(t => t + totalCount);
+    setScore(s => s + correctCount); setTotal(t => t + rightItems.length);
   }
 
   if (eligible.length < 2) {
@@ -189,7 +191,7 @@ function SynAntInner({ vocab }: { vocab: VocabItem[] }) {
             unstyled
             min={2}
             max={maxPairs}
-            value={pairCount}
+            value={Math.min(pairCount, maxPairs)}
             fallbackValue={Math.min(6, maxPairs)}
             onValueChange={setPairCount}
             className="w-20 text-center border-2 border-[#f0e0e7] rounded-xl px-3 py-2 font-bold text-brand focus:border-brand outline-none"

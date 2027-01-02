@@ -6,6 +6,7 @@ import { Download, FileJson, FileSpreadsheet, Loader2, Mail, Copy, Check, Search
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { getClientErrorMessage, parseHttpErrorResponse } from "@/lib/errorHandler";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface UserEmailItem {
@@ -31,7 +32,9 @@ interface EmailExportData {
 
 async function fetchEmailData(): Promise<EmailExportData> {
   const res = await fetch("/api/admin/export?type=emails&format=json_full");
-  if (!res.ok) throw new Error("Failed to load email data");
+  if (!res.ok) {
+    throw new Error(await parseHttpErrorResponse(res, "Không thể tải dữ liệu email"));
+  }
   return res.json();
 }
 
@@ -63,7 +66,9 @@ export default function ExportPage() {
     try {
       const url = `/api/admin/export?type=${type}&format=${format}${subtype ? `&subtype=${subtype}` : ""}`;
       const res = await fetch(url);
-      if (!res.ok) throw new Error("Export failed");
+      if (!res.ok) {
+        throw new Error(await parseHttpErrorResponse(res, "Xuất dữ liệu thất bại"));
+      }
 
       if (isPreview) {
         const text = await res.text();
@@ -84,7 +89,7 @@ export default function ExportPage() {
       URL.revokeObjectURL(blobUrl);
       toast({ title: `Đã xuất ${filename}` });
     } catch (error) {
-      toast({ title: "Thao tác thất bại", variant: "destructive" });
+      toast({ title: getClientErrorMessage(error, true), variant: "destructive" });
     } finally {
       setLoading(null);
     }

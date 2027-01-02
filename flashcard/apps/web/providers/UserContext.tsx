@@ -11,7 +11,9 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import type { UserProfile } from "@/types";
-import { getClientToken, clearClientToken } from "@/lib/auth";
+import { clearClientToken } from "@/lib/auth";
+import { getDeviceId } from "@/lib/device";
+import { apiRequest, ApiHttpError } from "@/lib/apiClient";
 
 interface UserContextValue {
   user: UserProfile | null;
@@ -52,24 +54,22 @@ export function UserProvider({ children, initialUser }: UserProviderProps) {
     }, 5000);
   };
 
+  // Khởi tạo & đồng bộ hut_device_id cookie ngay khi mount trên client
+  useEffect(() => {
+    try {
+      getDeviceId();
+    } catch {}
+  }, []);
+
   const fetchProfile = useCallback(async (): Promise<UserProfile | null> => {
     try {
-      const headers: Record<string, string> = {};
-      const token = getClientToken();
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-      const res = await fetch("/api/me/profile", { headers, credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        return data.user as UserProfile;
-      }
-      if (res.status === 401) {
+      const data = await apiRequest<{ user: UserProfile }>("/api/me/profile");
+      return data.user ?? null;
+    } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 401) {
         clearClientToken();
         return null;
       }
-      return null;
-    } catch (err) {
       console.error("[USER_CONTEXT] Error fetching profile from backend:", err);
       return null;
     }

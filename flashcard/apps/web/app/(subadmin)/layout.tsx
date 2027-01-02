@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getServerToken } from "@/lib/serverAuth";
+import { getServerToken, getServerDeviceId } from "@/lib/serverAuth";
 import { getApiUrl } from "@/lib/apiUrl";
 import { LayoutDashboard, Users, Shield, Paintbrush2 } from "lucide-react";
 import { SiteHeader } from "@/components/common/SiteHeader";
@@ -11,17 +11,20 @@ const baseNavItems = [
 ];
 
 export default async function SubAdminLayout({ children }: { children: React.ReactNode }) {
-  const token = await getServerToken();
+  const [token, deviceId] = await Promise.all([getServerToken(), getServerDeviceId()]);
   if (!token) redirect("/login");
 
   const apiUrl = getApiUrl();
   let hasBrandingAccess = false;
   let isOk = false;
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (deviceId) headers["X-Device-Id"] = deviceId;
+
     const res = await fetch(`${apiUrl}/subadmin/overview`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     });

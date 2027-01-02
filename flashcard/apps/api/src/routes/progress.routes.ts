@@ -63,8 +63,11 @@ router.post(
     const isFreeAccess = levels.public === true || levels.auth === true;
     const isPaidOnly = levels.paid === true && !isFreeAccess;
 
-    if (isPaidOnly && user.role !== 'ADMIN' && !systemAccess.hasAccess) {
-      if (!existing || !hasFullAccess(existing.expired_at, Boolean(existing.is_lifetime))) {
+    if (!isFreeAccess && user.role !== 'ADMIN') {
+      if (!levels.paid) {
+        return res.status(403).json({ error: 'Forbidden: Gói học chưa được kích hoạt hoặc chỉ ở chế độ xem thử' });
+      }
+      if (!systemAccess.hasAccess && (!existing || !hasFullAccess(existing.expired_at, Boolean(existing.is_lifetime)))) {
         return res.status(403).json({ error: 'Forbidden: Gói học chưa được kích hoạt hoặc đã hết hạn' });
       }
     }

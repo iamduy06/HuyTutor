@@ -4,6 +4,8 @@ import { requireAuth } from '../../middlewares/auth.js';
 import { requireRole } from '../../middlewares/roleGuard.js';
 import { getAdminClient } from '../../config/supabase.js';
 import { validate } from '../../middlewares/validate.js';
+import { memoryCache } from '../../services/cacheService.js';
+import { accessService } from '../../services/accessService.js';
 import {
   adminCreateSubadminGroupSchema,
   adminUpdateSubadminGroupSchema,
@@ -223,6 +225,9 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
   // Toggle subadmin in group
   if (action === 'toggle_subadmin') {
     const { user_id, is_subadmin } = body;
+    if (!user_id) {
+      return res.status(400).json({ error: 'user_id là bắt buộc' });
+    }
 
     const { error: guError } = await supabase
       .from('group_users')
@@ -232,19 +237,28 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
 
     if (guError) return res.status(500).json({ error: guError.message });
 
-    const { data: otherGroups } = await supabase
-      .from('group_users')
-      .select('id')
-      .eq('user_id', user_id)
-      .eq('is_subadmin', true)
-      .limit(1);
+    const { data: targetUser } = await supabase
+      .from('users')
+      .select('role')
+      .eq('id', user_id)
+      .maybeSingle();
 
-    const hasAnySubadminPrivilege = otherGroups && otherGroups.length > 0;
-    const newRole = hasAnySubadminPrivilege ? 'SUBADMIN' : 'USER';
+    let syncedRole = targetUser?.role ?? 'USER';
+    if (syncedRole !== 'ADMIN') {
+      const { data: otherGroups } = await supabase
+        .from('group_users')
+        .select('id')
+        .eq('user_id', user_id)
+        .eq('is_subadmin', true)
+        .limit(1);
 
-    await supabase.from('users').update({ role: newRole }).eq('id', user_id);
+      const hasAnySubadminPrivilege = Boolean(otherGroups && otherGroups.length > 0);
+      syncedRole = hasAnySubadminPrivilege ? 'SUBADMIN' : 'USER';
+      await supabase.from('users').update({ role: syncedRole }).eq('id', user_id);
+    }
 
-    return res.status(200).json({ success: true, syncedRole: newRole });
+    memoryCache.invalidateUserTokens(user_id);
+    return res.status(200).json({ success: true, syncedRole });
   }
 
   // Assign multiple Decks to Group
@@ -293,17 +307,19 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
         .eq('group_id', id);
 
       if (members && members.length > 0) {
-        const userDeckRows: any[] = [];
-        members.forEach((m: any) => {
-          itemsToAssign.forEach(item => {
-            userDeckRows.push({
-              user_id: m.user_id,
-              deck_id: item.deck_id,
-              expired_at: item.expired_at,
-            });
+        const assignItems = itemsToAssign.map(item => ({
+          deck_id: item.deck_id,
+          expired_at: item.expired_at,
+        }));
+        for (const m of members as any[]) {
+          await accessService.assignGroupDecksToUser(supabase, {
+            groupId: id,
+            userId: m.user_id,
+            assignedBy: req.user?.id ?? null,
+            items: assignItems,
           });
-        });
-        await supabase.from('user_decks').upsert(userDeckRows, { onConflict: 'user_id,deck_id' });
+          memoryCache.invalidateUserTokens(m.user_id);
+        }
       }
     }
 
@@ -345,24 +361,8 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
       return res.status(400).json({ error: 'deck_id là bắt buộc' });
     }
 
-    const { error: gdDeleteError } = await supabase
-      .from('group_decks')
-      .delete()
-      .eq('group_id', id)
-      .eq('deck_id', deck_id);
-
-    if (gdDeleteError) return res.status(500).json({ error: gdDeleteError.message });
-
-    // Clean up student deck slot assignments in group_user_decks
-    const { error: gudError } = await supabase
-      .from('group_user_decks')
-      .delete()
-      .eq('group_id', id)
-      .eq('deck_id', deck_id);
-
-    if (gudError) {
-      console.warn(`[revoke_group_deck] Failed to clear group_user_decks for group ${id}, deck ${deck_id}:`, gudError.message);
-    }
+    const { error: revokeErr } = await accessService.revokeGroupDeckFromGroup(supabase, id, deck_id);
+    if (revokeErr) return res.status(500).json({ error: revokeErr.message });
 
     const totalMaxUsers = await getGroupMaxUsers(supabase, id);
 
@@ -372,6 +372,29 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
   // Move member to another group
   if (action === 'move_member') {
     const { user_id, target_group_id, clear_decks } = body;
+    if (!user_id || !target_group_id) {
+      return res.status(400).json({ error: 'user_id và target_group_id là bắt buộc' });
+    }
+
+    const [{ count: targetCount }, { data: targetGroup }] = await Promise.all([
+      supabase
+        .from('group_users')
+        .select('*', { count: 'exact', head: true })
+        .eq('group_id', target_group_id),
+      supabase
+        .from('groups')
+        .select('id, max_users')
+        .eq('id', target_group_id)
+        .maybeSingle(),
+    ]);
+
+    if (!targetGroup) {
+      return res.status(404).json({ error: 'Nhóm đích không tồn tại' });
+    }
+
+    if (targetCount !== null && targetCount >= Number(targetGroup.max_users ?? 20)) {
+      return res.status(400).json({ error: 'Nhóm đích đã đạt giới hạn thành viên (max_users)' });
+    }
 
     const { error: moveError } = await supabase
       .from('group_users')
@@ -381,10 +404,25 @@ router.post('/admin/subadmins/groups/:id/actions', validate({ body: adminSubadmi
 
     if (moveError) return res.status(500).json({ error: moveError.message });
 
+    // Always clean group_user_decks slots in old group
+    await supabase
+      .from('group_user_decks')
+      .delete()
+      .eq('user_id', user_id)
+      .eq('group_id', id);
+
     if (clear_decks) {
-      await supabase.from('user_decks').delete().eq('user_id', user_id);
+      const { data: oldDecks } = await supabase
+        .from('group_decks')
+        .select('deck_id')
+        .eq('group_id', id);
+      const oldDeckIds = (oldDecks ?? []).map((d: any) => d.deck_id).filter(Boolean);
+      if (oldDeckIds.length > 0) {
+        await accessService.clearGroupDeckExpirationForUser(supabase, user_id, oldDeckIds);
+      }
     }
 
+    memoryCache.invalidateUserTokens(user_id);
     return res.status(200).json({ success: true });
   }
 

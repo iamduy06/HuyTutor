@@ -9,6 +9,7 @@ import { useUIStore } from "@/features/auth/store";
 import { FACEBOOK_URL } from "@/lib/constants";
 import Link from "next/link";
 import { smartPlayWord, preloadAudioBatch } from "@/lib/audio";
+import { apiRequest } from "@/lib/apiClient";
 
 interface Props {
   deckId?: string;   // undefined = demo mode, không save progress
@@ -46,33 +47,38 @@ export function FlashcardPlayer({ tabs, deckTitle, deckDesc, isDemo, previewLimi
     seenCards.current.add(key);
   }, []);
 
-  // Save progress to DB (debounced, every 3 card navigations or on unmount)
-  const saveProgress = useCallback(async () => {
+  // Save progress to DB (debounced, every 5 card navigations or on unmount)
+  const saveProgress = useCallback(async (keepalive = false) => {
     if (!deckId || isDemo) return;
     const totalCards = tabs.reduce((s, t) => s + (t.vocabulary?.length ?? 0), 0);
     if (totalCards === 0) return;
 
-    const learnedCount   = seenCards.current.size;
+    const learnedCount = seenCards.current.size;
     const progressPercent = Math.round((learnedCount / totalCards) * 100);
 
     try {
-      await fetch("/api/progress", {
+      await apiRequest("/api/progress", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        keepalive,
         body: JSON.stringify({
-          deck_id:          deckId,
-          learned_count:    learnedCount,
+          deck_id: deckId,
+          learned_count: learnedCount,
           progress_percent: progressPercent,
         }),
       });
     } catch { /* silent — non-critical */ }
   }, [deckId, isDemo, tabs]);
 
-  // Save on unmount and cleanup timers
+  // Save on unmount / pagehide and cleanup timers
   useEffect(() => {
+    const handlePageHide = () => {
+      saveProgress(true);
+    };
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
+      window.removeEventListener("pagehide", handlePageHide);
       if (navTimerRef.current) clearTimeout(navTimerRef.current);
-      saveProgress();
+      saveProgress(true);
     };
   }, [saveProgress]);
 
@@ -561,7 +567,11 @@ export function FlashcardPlayer({ tabs, deckTitle, deckDesc, isDemo, previewLimi
           <div className="overflow-y-auto flex-1 p-3">
             {vocabulary.map((v, i) => (
               <div key={i}
-                onClick={() => { setIsFlipped(false); setTimeout(() => setCurrentIndex(i), 50); }}
+                onClick={() => {
+                  markSeen(currentTab, i);
+                  setIsFlipped(false);
+                  setTimeout(() => setCurrentIndex(i), 50);
+                }}
                 className={cn(
                   "p-2.5 rounded-xl cursor-pointer transition-all border-2 flex items-center gap-2.5 mb-2",
                   isKid ? "kid-word-item" : "",
@@ -609,7 +619,11 @@ export function FlashcardPlayer({ tabs, deckTitle, deckDesc, isDemo, previewLimi
         <div className="border-t border-[#f0e0e7] max-h-52 overflow-y-auto divide-y divide-[#f0e0e7]">
           {vocabulary.map((v, i) => (
             <button key={i}
-              onClick={() => { setIsFlipped(false); setTimeout(() => setCurrentIndex(i), 50); }}
+              onClick={() => {
+                markSeen(currentTab, i);
+                setIsFlipped(false);
+                setTimeout(() => setCurrentIndex(i), 50);
+              }}
               className={cn(
                 "flex items-center gap-3 w-full px-4 py-2.5 text-left text-sm font-semibold transition-colors",
                 i === currentIndex

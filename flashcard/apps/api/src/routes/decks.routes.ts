@@ -124,7 +124,7 @@ router.get('/decks/demo', validate({ query: getDeckDemoQuerySchema }), async (re
 
   const demoLimit = typeof levels.preview_word_limit === 'number' && levels.preview_word_limit >= 0
     ? levels.preview_word_limit
-    : 5;
+    : DEMO_LIMIT;
 
   let seen = 0;
   const demoTabs = allTabs
@@ -190,7 +190,7 @@ router.get('/decks/:id/content', validate({ params: deckIdParamSchema }), option
   let isDemo = false;
 
   if (!access.canLearnFull && access.isPreview) {
-    const limit = typeof access.previewLimit === 'number' && access.previewLimit >= 0 ? access.previewLimit : 10;
+    const limit = typeof access.previewLimit === 'number' && access.previewLimit >= 0 ? access.previewLimit : DEMO_LIMIT;
     let seen = 0;
     finalTabs = allTabs
       .map(tab => {
@@ -239,7 +239,7 @@ router.get('/decks/:id/preview', validate({ params: deckIdParamSchema }), async 
 
   const limit = typeof levels.preview_word_limit === 'number' && levels.preview_word_limit >= 0
     ? levels.preview_word_limit
-    : 10;
+    : DEMO_LIMIT;
 
   const rows = await deckService.fetchAllFlashcardRowsForDeck(id);
 
@@ -267,7 +267,7 @@ router.get('/decks/:id/preview', validate({ params: deckIdParamSchema }), async 
 });
 
 // GET /decks/:id - Single deck detail
-router.get('/decks/:id', validate({ params: deckIdParamSchema }), async (req: Request, res: Response) => {
+router.get('/decks/:id', validate({ params: deckIdParamSchema }), optionalAuth, async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const admin = getAdminClient();
 
@@ -279,6 +279,29 @@ router.get('/decks/:id', validate({ params: deckIdParamSchema }), async (req: Re
 
   if (error || !deck) {
     return res.status(404).json({ error: 'Deck not found' });
+  }
+
+  const user = req.user;
+  let userDeck: { expired_at: string | null; is_lifetime?: boolean } | null = null;
+  let hasSystemAccess = false;
+
+  if (user) {
+    const [{ data: ud }, sysAccess] = await Promise.all([
+      admin
+        .from('user_decks')
+        .select('expired_at, is_lifetime')
+        .eq('user_id', user.id)
+        .eq('deck_id', id)
+        .maybeSingle(),
+      accessService.getUserSystemAccess(admin, user.id),
+    ]);
+    userDeck = ud;
+    hasSystemAccess = sysAccess.hasAccess;
+  }
+
+  const access = getDeckAccess(user ?? null, deck as any, userDeck, { hasSystemAccess });
+  if (!access.canView) {
+    return res.status(403).json({ error: 'Forbidden: Access required' });
   }
 
   const wordCountMap = await deckService.getWordCountMap();

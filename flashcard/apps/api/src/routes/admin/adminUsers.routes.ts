@@ -7,6 +7,7 @@ import { requireRole } from '../../middlewares/roleGuard.js';
 import { getAdminClient } from '../../config/supabase.js';
 import { validate } from '../../middlewares/validate.js';
 import { memoryCache } from '../../services/cacheService.js';
+import { accessService } from '../../services/accessService.js';
 import { generatePassword, adminCreateUserSchema, adminUpdateUserSchema, idParamSchema } from '@huytutor/shared';
 
 const router = Router();
@@ -132,12 +133,15 @@ router.post('/admin/users', validate({ body: adminCreateUserSchema }), async (re
 
       if (groupDecks && groupDecks.length > 0) {
         const finalExpiry = auto_assign_group_decks_expiry || null;
-        const userDeckRows = groupDecks.map((gd: any) => ({
-          user_id: userId,
-          deck_id: gd.deck_id,
-          expired_at: finalExpiry || gd.expired_at || null,
-        }));
-        await supabase.from('user_decks').upsert(userDeckRows, { onConflict: 'user_id,deck_id' });
+        await accessService.assignGroupDecksToUser(supabase, {
+          groupId: group_id,
+          userId,
+          assignedBy: req.user?.id ?? null,
+          items: groupDecks.map((gd: any) => ({
+            deck_id: gd.deck_id,
+            expired_at: finalExpiry || gd.expired_at || null,
+          })),
+        });
       }
     }
   }
@@ -195,15 +199,11 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
   if (body.action === 'assign_group') {
     const { group_id, revoke_old_decks, assign_new_decks, assign_new_decks_expiry } = body;
 
-    let oldGroupId = null;
-    if (revoke_old_decks) {
-      const { data: oldGroup } = await supabase
-        .from('group_users')
-        .select('group_id')
-        .eq('user_id', id)
-        .single();
-      if (oldGroup) oldGroupId = oldGroup.group_id;
-    }
+    const { data: oldGroups } = await supabase
+      .from('group_users')
+      .select('group_id')
+      .eq('user_id', id);
+    const oldGroupIds: string[] = (oldGroups ?? []).map((g: any) => g.group_id).filter(Boolean);
 
     await supabase.from('group_users').delete().eq('user_id', id);
 
@@ -214,17 +214,32 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
         user_id: id,
         is_subadmin: targetUser?.role === 'SUBADMIN',
       });
+    } else {
+      await accessService.moveUserToRegisteredSystemGroup(supabase, id);
     }
 
-    if (revoke_old_decks && oldGroupId) {
+    // Always clean orphaned group_user_decks slots for removed groups (preventing slot inflation)
+    const groupsToCleanSlots = revoke_old_decks
+      ? oldGroupIds
+      : oldGroupIds.filter((gid: string) => gid !== group_id);
+
+    if (groupsToCleanSlots.length > 0) {
+      await supabase
+        .from('group_user_decks')
+        .delete()
+        .eq('user_id', id)
+        .in('group_id', groupsToCleanSlots);
+    }
+
+    if (revoke_old_decks && oldGroupIds.length > 0) {
       const { data: oldDecks } = await supabase
         .from('group_decks')
         .select('deck_id')
-        .eq('group_id', oldGroupId);
+        .in('group_id', oldGroupIds);
 
       if (oldDecks && oldDecks.length > 0) {
-        const oldDeckIds = oldDecks.map((d: any) => d.deck_id);
-        await supabase.from('user_decks').delete().eq('user_id', id).in('deck_id', oldDeckIds);
+        const oldDeckIds = Array.from(new Set(oldDecks.map((d: any) => d.deck_id)));
+        await accessService.clearGroupDeckExpirationForUser(supabase, id, oldDeckIds);
       }
     }
 
@@ -236,38 +251,32 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
 
       if (newDecks && newDecks.length > 0) {
         const finalExpiry = assign_new_decks_expiry || null;
-        const userDeckRows = newDecks.map((gd: any) => ({
-          user_id: id,
-          deck_id: gd.deck_id,
-          expired_at: finalExpiry || gd.expired_at || null,
-        }));
-        await supabase.from('user_decks').upsert(userDeckRows, { onConflict: 'user_id,deck_id' });
+        await accessService.assignGroupDecksToUser(supabase, {
+          groupId: group_id,
+          userId: id,
+          assignedBy: admin.id,
+          items: newDecks.map((gd: any) => ({
+            deck_id: gd.deck_id,
+            expired_at: finalExpiry || gd.expired_at || null,
+          })),
+        });
       }
     }
 
+    memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
   }
 
   // Remove from group
   if (body.action === 'remove_from_group') {
-    await supabase.from('group_users').delete().eq('user_id', id);
+    await accessService.removeUserFromGroupCleanly(supabase, id, { moveToRegistered: true });
     return res.status(200).json({ success: true });
   }
 
   // Assign Deck
   if (body.action === 'assign_deck') {
     const { deck_id, expired_at } = body;
-    const { error } = await supabase.from('user_decks').upsert(
-      {
-        user_id: id,
-        deck_id,
-        expired_at: expired_at || null,
-        progress_percent: 0,
-        learned_count: 0,
-        streak: 0,
-      },
-      { onConflict: 'user_id,deck_id' }
-    );
+    const { error } = await accessService.assignPersonalDeck(supabase, id, deck_id, expired_at ?? null);
     if (error) return res.status(400).json({ error: error.message });
     return res.status(200).json({ success: true });
   }
@@ -287,18 +296,25 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
   // Update Deck Progress
   if (body.action === 'update_deck_progress') {
     const { deck_id, progress_percent, learned_count, expired_at } = body;
-    const updateFields: any = {};
-    if (progress_percent !== undefined) updateFields.progress_percent = progress_percent;
-    if (learned_count !== undefined) updateFields.learned_count = learned_count;
-    if (expired_at !== undefined) updateFields.expired_at = expired_at;
-
-    const { error } = await supabase
-      .from('user_decks')
-      .update(updateFields)
-      .eq('user_id', id)
-      .eq('deck_id', deck_id);
+    const { error } = await accessService.updatePersonalDeckProgress(supabase, id, deck_id, {
+      progress_percent,
+      learned_count,
+      expired_at,
+    });
 
     if (error) return res.status(400).json({ error: error.message });
+    return res.status(200).json({ success: true });
+  }
+
+  // Bulk Update Expiry
+  if (body.action === 'bulk_update_expiry') {
+    const { error } = await accessService.bulkUpdatePersonalExpiry(
+      supabase,
+      id,
+      body.expired_at ?? null
+    );
+    if (error) return res.status(400).json({ error: error.message });
+    memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
   }
 
@@ -310,6 +326,11 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
       .eq('user_id', id)
       .eq('device_id', body.device_id);
     if (error) return res.status(400).json({ error: error.message });
+    await supabase
+      .from('user_sessions')
+      .update({ is_revoked: true })
+      .eq('user_id', id)
+      .eq('device_id', body.device_id);
     memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
   }
@@ -318,6 +339,7 @@ const adminUpdateUserHandler = async (req: Request, res: Response) => {
   if (body.action === 'reset_devices') {
     const { error } = await supabase.from('user_devices').delete().eq('user_id', id);
     if (error) return res.status(400).json({ error: error.message });
+    await supabase.from('user_sessions').update({ is_revoked: true }).eq('user_id', id);
     memoryCache.invalidateUserTokens(id);
     return res.status(200).json({ success: true });
   }

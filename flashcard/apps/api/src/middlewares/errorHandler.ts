@@ -1,5 +1,4 @@
 import type { Request, Response, NextFunction } from 'express';
-import { env } from '../config/env.js';
 
 const SENSITIVE_DB_PATTERNS = [
   /relation.*does not exist/i,
@@ -17,21 +16,25 @@ const SENSITIVE_DB_PATTERNS = [
 
 export function errorHandler(
   err: any,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ) {
   console.error('[UNHANDLED_ERROR]', err);
 
   const status = typeof err?.status === 'number' ? err.status : 500;
-  let message = err?.message || 'Đã có lỗi hệ thống xảy ra';
+  let message = err?.message || 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.';
   let code = err?.code || 'INTERNAL_SERVER_ERROR';
 
-  // SEC-012: In production, mask internal PostgreSQL errors & 500 server stack details
-  if (env.NODE_ENV === 'production') {
+  const path = req.originalUrl || req.path || '';
+  const isAdminApiRoute = /^\/(?:api\/v1\/|api\/)?admin(?:\/|$|\?)/.test(path);
+  const isAuthenticatedAdmin = req.user?.role === 'ADMIN';
+
+  // Non-admin routes always mask internal/DB details; authenticated ADMIN /admin/* routes see full details
+  if (!(isAdminApiRoute && isAuthenticatedAdmin)) {
     const isDbLeak = typeof message === 'string' && SENSITIVE_DB_PATTERNS.some(p => p.test(message));
     if (status >= 500 || isDbLeak) {
-      message = 'Đã có lỗi hệ thống xảy ra. Vui lòng thử lại sau.';
+      message = 'Đã có lỗi xảy ra trong quá trình xử lý, vui lòng thử lại sau hoặc liên hệ hỗ trợ.';
       code = 'INTERNAL_SERVER_ERROR';
     }
   }

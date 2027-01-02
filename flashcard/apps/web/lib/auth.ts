@@ -153,7 +153,7 @@ export async function logoutApi(): Promise<void> {
         `.${window.location.hostname}`,
         "",
       ])).filter((d, i, arr) => d !== undefined);
-      const cookieNames = ["ht_sso_token", "hut_access_token", "hut_refresh_token", "hut_device_id", "sb-access-token", "sb-refresh-token"];
+      const cookieNames = ["ht_sso_token", "hut_access_token", "hut_refresh_token", "sb-access-token", "sb-refresh-token"];
 
       for (const name of cookieNames) {
         for (const dom of domains) {

@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/apiClient";
+import { getClientErrorMessage } from "@/lib/errorHandler";
 import type { VocabItem } from "@/types";
 
 export interface GameVocabResponse {
@@ -15,16 +17,11 @@ async function fetchGameVocab(deckId: string | null, limit?: number, tabIds?: st
   if (limit) params.set("limit", String(limit));
   if (tabIds && tabIds.length > 0) params.set("tabIds", tabIds.join(","));
 
-  const res = await fetch(`/api/game/vocab?${params.toString()}`);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const message =
-      typeof err?.error === "string"
-        ? err.error
-        : err?.error?.message || err?.message || `HTTP ${res.status}`;
-    throw new Error(message);
+  try {
+    return await apiRequest<GameVocabResponse>(`/api/game/vocab?${params.toString()}`);
+  } catch (err) {
+    throw new Error(getClientErrorMessage(err, false));
   }
-  return res.json();
 }
 
 /**

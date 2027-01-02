@@ -48,11 +48,21 @@ export function buildChoices(correct: VocabItem, pool: VocabItem[], count = 4): 
 
 // ─── Listening ────────────────────────────────────────────────────────────────
 
-/** So sánh câu trả lời listening — ignore case, trim, bỏ dấu câu đơn giản */
+/** So sánh câu trả lời listening — hỗ trợ các biến thể phân tách bằng "/" và bỏ phần trong "(...)" */
 export function checkListeningAnswer(input: string, correct: string): boolean {
   const normalize = (s: string) =>
-    s.trim().toLowerCase().replace(/[^a-z0-9\s'-]/g, "");
-  return normalize(input) === normalize(correct);
+    s.trim().toLowerCase().replace(/[^a-z0-9\s'-]/g, "").replace(/\s+/g, " ").trim();
+  const normalizedInput = normalize(input);
+  if (!normalizedInput) return false;
+
+  const candidates = new Set<string>();
+  candidates.add(normalize(correct));
+  candidates.add(normalize(correct.replace(/\(.*?\)/g, "")));
+  for (const part of correct.split("/")) {
+    candidates.add(normalize(part));
+    candidates.add(normalize(part.replace(/\(.*?\)/g, "")));
+  }
+  return candidates.has(normalizedInput);
 }
 
 // ─── Matching / SynAnt ────────────────────────────────────────────────────────

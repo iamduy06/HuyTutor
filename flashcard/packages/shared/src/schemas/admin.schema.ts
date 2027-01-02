@@ -21,6 +21,7 @@ export const adminUpdateUserSchema = z.object({
     "remove_device",
     "reset_devices",
     "update_deck_progress",
+    "bulk_update_expiry",
   ]),
   role: z.enum(["USER", "SUBADMIN", "ADMIN"]).optional(),
   max_devices: z.union([z.number(), z.string(), z.null()]).optional(),
@@ -140,8 +141,9 @@ export const adminAppSettingsSchema = z.object({
 });
 
 export const adminExportQuerySchema = z.object({
-  type: z.enum(["users", "decks", "groups"]),
-  format: z.enum(["json", "json_full", "csv", "xlsx"]).optional(),
+  type: z.enum(["users", "decks", "groups", "emails"]),
+  format: z.enum(["json", "json_full", "json_mini", "csv", "xlsx"]).optional(),
+  subtype: z.enum(["all", "by_group"]).optional(),
 });
 
 export const idParamSchema = z.object({
