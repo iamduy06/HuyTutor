@@ -152,10 +152,25 @@ export const ssoResetPasswordSchema = z.object({
     .max(100, 'Mật khẩu tối đa 100 ký tự'),
 });
 
-export const ssoChangePasswordSchema = z.object({
-  current_password: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
-  new_password: z
-    .string()
-    .min(6, 'Mật khẩu mới phải từ 6 ký tự trở lên')
-    .max(100, 'Mật khẩu tối đa 100 ký tự'),
+export const ssoChangePasswordSchema = z
+  .object({
+    current_password: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+    new_password: z
+      .string()
+      .min(6, 'Mật khẩu mới phải từ 6 ký tự trở lên')
+      .max(100, 'Mật khẩu tối đa 100 ký tự')
+      .optional(),
+    password: z
+      .string()
+      .min(6, 'Mật khẩu mới phải từ 6 ký tự trở lên')
+      .max(100, 'Mật khẩu tối đa 100 ký tự')
+      .optional(),
+  })
+  .refine((data) => Boolean((data.new_password || data.password || '').trim()), {
+    message: 'Vui lòng nhập mật khẩu mới',
+    path: ['new_password'],
+  });
+
+export const ssoSessionIdParamsSchema = z.object({
+  id: z.string().uuid('Mã định danh phiên không hợp lệ'),
 });

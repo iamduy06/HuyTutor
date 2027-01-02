@@ -1,37 +1,73 @@
 import crypto from 'crypto';
 import { supabaseRest } from '../config/db.js';
 
+export type VerificationTokenType = 'reset_password' | 'confirm_signup';
+
 interface VerificationTokenRecord {
   token: string;
   userId: string;
   email: string;
-  type: 'reset_password' | 'confirm_signup';
+  type: VerificationTokenType;
   views: number;
   maxViews: number;
   expiresAt: number;
 }
 
-// In-memory store for high-performance atomic lookups and view tracking
+// In-memory store for fast lookups and view tracking
 const memoryTokenStore = new Map<string, VerificationTokenRecord>();
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const MAX_ALLOWED_VIEWS = 2; // 1 for automated bot/Google scanner, 1 for actual human verification
+const MAX_ALLOWED_VIEWS = 10; // Allows email link scanners + StrictMode/browser refreshes without locking out
+
+function pruneExpiredTokens(now: number = Date.now()): void {
+  for (const [key, entry] of memoryTokenStore.entries()) {
+    if (now > entry.expiresAt) {
+      memoryTokenStore.delete(key);
+    }
+  }
+}
+
+function parseDbTokenRecord(u: any, expectedToken: string): VerificationTokenRecord | null {
+  if (!u || typeof u.reset_password_token !== 'string') return null;
+  const parts = u.reset_password_token.split(':');
+  if (parts.length !== 3) return null;
+
+  const [rawType, dbToken, rawViews] = parts;
+  if (rawType !== 'reset_password' && rawType !== 'confirm_signup') return null;
+  if (dbToken !== expectedToken) return null;
+
+  const dbViews = Number.parseInt(rawViews ?? '0', 10);
+  const views = Number.isFinite(dbViews) && dbViews >= 0 ? dbViews : 0;
+  const expiresAt = u.reset_password_expires_at ? new Date(u.reset_password_expires_at).getTime() : 0;
+
+  return {
+    token: expectedToken,
+    userId: u.id,
+    email: u.email,
+    type: rawType,
+    views,
+    maxViews: MAX_ALLOWED_VIEWS,
+    expiresAt,
+  };
+}
 
 /**
- * Generate a unique verification token with a strict 2-view limit.
- * Stores in memory and persists to database (public.users.reset_password_token).
+ * Generate a unique verification token bound to a specific purpose (`reset_password` or `confirm_signup`).
+ * Stores in memory and persists to database (public.users.reset_password_token) as `${type}:${token}:${views}`.
  */
 async function createVerificationToken(params: {
   userId: string;
   email: string;
-  type?: 'reset_password' | 'confirm_signup';
+  type?: VerificationTokenType;
   ttlMs?: number;
 }): Promise<string> {
+  pruneExpiredTokens();
+
   const token = crypto.randomBytes(24).toString('hex');
   const ttlMs = params.ttlMs ?? DEFAULT_TTL_MS;
   const expiresAt = Date.now() + ttlMs;
   const expiresAtIso = new Date(expiresAt).toISOString();
-  const type = params.type ?? 'reset_password';
+  const type: VerificationTokenType = params.type ?? 'reset_password';
 
   const record: VerificationTokenRecord = {
     token,
@@ -43,31 +79,34 @@ async function createVerificationToken(params: {
     expiresAt,
   };
 
-  memoryTokenStore.set(token, record);
-
-  // Persist to public.users as "token:views"
+  // Persist to public.users as "${type}:${token}:0"
   const patchPayload = {
-    reset_password_token: `${token}:0`,
+    reset_password_token: `${type}:${token}:0`,
     reset_password_expires_at: expiresAtIso,
   };
 
-  const dbRes = await supabaseRest(`users?id=eq.${params.userId}`, {
+  const dbRes = await supabaseRest(`users?id=eq.${encodeURIComponent(params.userId)}`, {
     method: 'PATCH',
     body: JSON.stringify(patchPayload),
   });
 
   if (!dbRes.ok) {
-    console.error(`[TOKEN_SERVICE] Failed persisting token to DB for user ${params.userId}`);
+    const errText = await dbRes.text().catch(() => '');
+    throw new Error(`[TOKEN_SERVICE] Failed persisting token to DB for user ${params.userId} (HTTP ${dbRes.status}): ${errText}`);
   }
 
+  memoryTokenStore.set(token, record);
   return token;
 }
 
 /**
- * Records an opening/view of the token (e.g. GET request by Google scanner or User browser).
- * Strictly enforces maximum 2 views.
+ * Records an opening/view of the token (e.g. GET request by link scanner or user browser).
+ * Strictly enforces expected token type and expiration.
  */
-async function recordTokenView(token: string): Promise<{
+async function recordTokenView(
+  token: string,
+  expectedType: VerificationTokenType = 'reset_password'
+): Promise<{
   valid: boolean;
   views?: number;
   maxViews?: number;
@@ -77,6 +116,8 @@ async function recordTokenView(token: string): Promise<{
   reason?: string;
   message?: string;
 }> {
+  pruneExpiredTokens();
+
   const cleanToken = token.trim();
   if (!cleanToken) {
     return {
@@ -96,30 +137,30 @@ async function recordTokenView(token: string): Promise<{
 
   // 1. Look up in memory store
   let record = memoryTokenStore.get(cleanToken);
+  if (record && record.type !== expectedType) {
+    return {
+      valid: false,
+      reason: 'INVALID_TOKEN',
+      message: 'Liên kết không hợp lệ hoặc đã hết hạn.',
+    };
+  }
 
   // 2. If not found in memory (e.g. server restarted), restore from database
   if (!record) {
     const dbRes = await supabaseRest(
-      `users?reset_password_token=like.${cleanToken}:*&select=id,email,reset_password_token,reset_password_expires_at`
+      `users?reset_password_token=like.${expectedType}:${cleanToken}:*&select=id,email,reset_password_token,reset_password_expires_at`
     );
 
-    if (dbRes.ok) {
-      const users = (await dbRes.json()) as any[];
-      if (users && users.length > 0) {
-        const u = users[0];
-        const parts = (u.reset_password_token as string).split(':');
-        const dbViews = parseInt(parts[1] ?? '0', 10);
-        const expiresAt = u.reset_password_expires_at ? new Date(u.reset_password_expires_at).getTime() : 0;
+    if (!dbRes.ok) {
+      const errText = await dbRes.text().catch(() => '');
+      throw new Error(`[TOKEN_SERVICE] Failed querying token (HTTP ${dbRes.status}): ${errText}`);
+    }
 
-        record = {
-          token: cleanToken,
-          userId: u.id,
-          email: u.email,
-          type: 'reset_password',
-          views: dbViews,
-          maxViews: MAX_ALLOWED_VIEWS,
-          expiresAt,
-        };
+    const users = (await dbRes.json()) as any[];
+    if (users && users.length > 0) {
+      const parsed = parseDbTokenRecord(users[0], cleanToken);
+      if (parsed && parsed.type === expectedType) {
+        record = parsed;
         memoryTokenStore.set(cleanToken, record);
       }
     }
@@ -152,18 +193,24 @@ async function recordTokenView(token: string): Promise<{
     };
   }
 
-  // 5. Increment views (1st view: bot scan, 2nd view: actual user)
-  record.views += 1;
-  const newViews = record.views;
+  // 5. Increment views
+  const newViews = record.views + 1;
   const remainingViews = record.maxViews - newViews;
 
   // Persist updated view count to database
-  await supabaseRest(`users?id=eq.${record.userId}`, {
+  const patchRes = await supabaseRest(`users?id=eq.${encodeURIComponent(record.userId)}`, {
     method: 'PATCH',
     body: JSON.stringify({
-      reset_password_token: `${cleanToken}:${newViews}`,
+      reset_password_token: `${record.type}:${cleanToken}:${newViews}`,
     }),
   });
+
+  if (!patchRes.ok) {
+    const errText = await patchRes.text().catch(() => '');
+    throw new Error(`[TOKEN_SERVICE] Failed updating token view count (HTTP ${patchRes.status}): ${errText}`);
+  }
+
+  record.views = newViews;
 
   return {
     valid: true,
@@ -176,15 +223,20 @@ async function recordTokenView(token: string): Promise<{
 }
 
 /**
- * Validates and finalizes the action (e.g. submitting new password).
- * Consumes and deletes the token completely.
+ * Validates and finalizes the action (e.g. signup activation or submitting new password).
+ * Strictly enforces expected token type, then consumes and deletes the token completely.
  */
-async function consumeTokenFinal(token: string): Promise<{
+async function consumeTokenFinal(
+  token: string,
+  expectedType: VerificationTokenType = 'reset_password'
+): Promise<{
   valid: boolean;
   userId?: string;
   email?: string;
   message?: string;
 }> {
+  pruneExpiredTokens();
+
   const cleanToken = token.trim();
   if (!cleanToken) {
     return { valid: false, message: 'Thiếu mã token xác thực.' };
@@ -195,29 +247,25 @@ async function consumeTokenFinal(token: string): Promise<{
   }
 
   let record = memoryTokenStore.get(cleanToken);
+  if (record && record.type !== expectedType) {
+    return { valid: false, message: 'Liên kết không hợp lệ hoặc đã hết hạn.' };
+  }
 
   if (!record) {
     const dbRes = await supabaseRest(
-      `users?reset_password_token=like.${cleanToken}:*&select=id,email,reset_password_token,reset_password_expires_at`
+      `users?reset_password_token=like.${expectedType}:${cleanToken}:*&select=id,email,reset_password_token,reset_password_expires_at`
     );
 
-    if (dbRes.ok) {
-      const users = (await dbRes.json()) as any[];
-      if (users && users.length > 0) {
-        const u = users[0];
-        const parts = (u.reset_password_token as string).split(':');
-        const dbViews = parseInt(parts[1] ?? '0', 10);
-        const expiresAt = u.reset_password_expires_at ? new Date(u.reset_password_expires_at).getTime() : 0;
+    if (!dbRes.ok) {
+      const errText = await dbRes.text().catch(() => '');
+      throw new Error(`[TOKEN_SERVICE] Failed querying token for consumption (HTTP ${dbRes.status}): ${errText}`);
+    }
 
-        record = {
-          token: cleanToken,
-          userId: u.id,
-          email: u.email,
-          type: 'reset_password',
-          views: dbViews,
-          maxViews: MAX_ALLOWED_VIEWS,
-          expiresAt,
-        };
+    const users = (await dbRes.json()) as any[];
+    if (users && users.length > 0) {
+      const parsed = parseDbTokenRecord(users[0], cleanToken);
+      if (parsed && parsed.type === expectedType) {
+        record = parsed;
       }
     }
   }
@@ -235,10 +283,8 @@ async function consumeTokenFinal(token: string): Promise<{
     return { valid: false, message: 'Liên kết không hợp lệ hoặc đã hết hạn.' };
   }
 
-  // Token is valid and ready to be consumed: clear from memory and DB
-  memoryTokenStore.delete(cleanToken);
-
-  await supabaseRest(`users?id=eq.${record.userId}`, {
+  // Clear from DB first and verify ok before removing from memory
+  const patchRes = await supabaseRest(`users?id=eq.${encodeURIComponent(record.userId)}`, {
     method: 'PATCH',
     body: JSON.stringify({
       reset_password_token: null,
@@ -246,6 +292,13 @@ async function consumeTokenFinal(token: string): Promise<{
       updated_at: new Date().toISOString(),
     }),
   });
+
+  if (!patchRes.ok) {
+    const errText = await patchRes.text().catch(() => '');
+    throw new Error(`[TOKEN_SERVICE] Failed consuming token in DB (HTTP ${patchRes.status}): ${errText}`);
+  }
+
+  memoryTokenStore.delete(cleanToken);
 
   return {
     valid: true,

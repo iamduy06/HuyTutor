@@ -6,6 +6,15 @@ import { useSearchParams } from 'next/navigation';
 import { Loader2, AlertCircle, CheckCircle2, ArrowRight, RefreshCw } from 'lucide-react';
 import { sanitizeAuthError } from '@/lib/errorHandler';
 
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
@@ -42,7 +51,7 @@ function VerifyEmailContent() {
         const res = await fetch(`/api/auth/verify-token?${query.toString()}`, {
           method: 'GET',
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
 
         if (!active) return;
 
@@ -56,14 +65,16 @@ function VerifyEmailContent() {
           }
         } else {
           setSuccess(false);
-          const rawMsg = data.error?.message || (typeof data.error === 'string' ? data.error : '');
-          const msg = sanitizeAuthError(rawMsg, 'Liên kết xác thực không hợp lệ hoặc đã hết hạn.');
+          const msg = sanitizeAuthError(
+            { status: res.status, ...data },
+            'Liên kết xác thực không hợp lệ hoặc đã hết hạn.'
+          );
           setErrorMsg(msg);
         }
-      } catch {
+      } catch (err) {
         if (!active) return;
         setSuccess(false);
-        setErrorMsg('Lỗi kết nối máy chủ khi xác thực tài khoản. Vui lòng thử lại sau.');
+        setErrorMsg(sanitizeAuthError(err, 'Lỗi kết nối máy chủ khi xác thực tài khoản. Vui lòng thử lại sau.'));
       } finally {
         if (active) {
           setLoading(false);
@@ -90,15 +101,20 @@ function VerifyEmailContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: resendEmail.trim().toLowerCase(), turnstileToken }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (res.ok && data.success) {
         setResendStatus({ success: true, message: 'Đã gửi lại email xác thực thành công. Vui lòng kiểm tra hộp thư!' });
       } else {
-        const rawMsg = data.error?.message || (typeof data.error === 'string' ? data.error : '');
-        setResendStatus({ success: false, message: sanitizeAuthError(rawMsg, 'Không thể gửi lại email xác thực.') });
+        setResendStatus({
+          success: false,
+          message: sanitizeAuthError({ status: res.status, ...data }, 'Không thể gửi lại email xác thực.'),
+        });
       }
-    } catch {
-      setResendStatus({ success: false, message: 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.' });
+    } catch (err) {
+      setResendStatus({
+        success: false,
+        message: sanitizeAuthError(err, 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.'),
+      });
     } finally {
       setResending(false);
       turnstileRef.current?.reset();

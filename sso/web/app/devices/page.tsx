@@ -2,6 +2,16 @@
 
 import { useState, useEffect } from 'react';
 import { Smartphone, Monitor, ShieldAlert, LogOut, CheckCircle2, Loader2, Info, Store, BookOpen, Trash2 } from 'lucide-react';
+import { sanitizeAuthError } from '@/lib/errorHandler';
+
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function DevicesPage() {
   const [loading, setLoading] = useState(true);
@@ -20,17 +30,20 @@ export default function DevicesPage() {
         window.location.href = `/login?redirect=${encodeURIComponent('/devices')}`;
         return;
       }
-      const data = await res.json();
-      if (data.success) {
+      const data = await safeParseJson(res);
+      if (res.ok && data.success) {
         setSessions(data.sessions || []);
         setFlashcardDevices(data.flashcardDevices || []);
         setMaxDevices(data.maxDevices || 3);
       } else {
-        const errorText = data.error?.message || (typeof data.error === 'string' ? data.error : 'Vui lòng đăng nhập để xem thông tin thiết bị.');
+        const errorText = sanitizeAuthError(
+          { status: res.status, ...data },
+          'Vui lòng đăng nhập để xem thông tin thiết bị.'
+        );
         setMsg({ type: 'error', text: errorText });
       }
-    } catch {
-      setMsg({ type: 'error', text: 'Không thể kết nối máy chủ.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: sanitizeAuthError(err, 'Không thể kết nối máy chủ.') });
     } finally {
       setLoading(false);
     }
@@ -53,19 +66,26 @@ export default function DevicesPage() {
     try {
       const url = appFilter ? `/api/auth/sessions?app=${appFilter}` : '/api/auth/sessions';
       const res = await fetch(url, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
+      if (res.status === 401) {
+        window.location.href = `/login?redirect=${encodeURIComponent('/devices')}`;
+        return;
+      }
+      const data = await safeParseJson(res);
+      if (res.ok && data.success) {
         setMsg({
           type: 'success',
           text: data.message || 'Đã thu hồi các phiên thành công!',
         });
         await loadData();
       } else {
-        const errorText = data.error?.message || (typeof data.error === 'string' ? data.error : 'Lỗi khi đăng xuất các thiết bị.');
+        const errorText = sanitizeAuthError(
+          { status: res.status, ...data },
+          'Lỗi khi đăng xuất các thiết bị.'
+        );
         setMsg({ type: 'error', text: errorText });
       }
-    } catch {
-      setMsg({ type: 'error', text: 'Lỗi mạng khi thực hiện thao tác.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: sanitizeAuthError(err, 'Lỗi mạng khi thực hiện thao tác.') });
     } finally {
       setActionLoading(false);
     }
@@ -76,16 +96,23 @@ export default function DevicesPage() {
     setRevokingId(sessionId);
     try {
       const res = await fetch(`/api/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
+      if (res.status === 401) {
+        window.location.href = `/login?redirect=${encodeURIComponent('/devices')}`;
+        return;
+      }
+      const data = await safeParseJson(res);
+      if (res.ok && data.success) {
         setMsg({ type: 'success', text: 'Đã thu hồi phiên đăng nhập thành công.' });
         await loadData();
       } else {
-        const errorText = data.error?.message || (typeof data.error === 'string' ? data.error : 'Không thể thu hồi phiên.');
+        const errorText = sanitizeAuthError(
+          { status: res.status, ...data },
+          'Không thể thu hồi phiên.'
+        );
         setMsg({ type: 'error', text: errorText });
       }
-    } catch {
-      setMsg({ type: 'error', text: 'Lỗi mạng khi thu hồi phiên.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: sanitizeAuthError(err, 'Lỗi mạng khi thu hồi phiên.') });
     } finally {
       setRevokingId(null);
     }

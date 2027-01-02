@@ -23,10 +23,35 @@ function buildShopPolicyUrl(shopBase: string, slugOrUrl: string): string {
   return cleanBase ? `${cleanBase}/${cleanSlug}` : `/${cleanSlug}`;
 }
 
+function isShopOriginTarget(targetUrl: string, shopUrl: string): boolean {
+  if (!targetUrl || !shopUrl) return false;
+  try {
+    const parsedTarget = new URL(targetUrl, window.location.origin);
+    const parsedShop = new URL(shopUrl);
+    return parsedTarget.origin === parsedShop.origin;
+  } catch {
+    return false;
+  }
+}
+
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: RegisterClientProps) {
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get('redirect') || '';
   const app = searchParams.get('app') || '';
+
+  const authCrossParams = new URLSearchParams();
+  if (redirectUrl) authCrossParams.set('redirect', validateRedirectUrl(redirectUrl));
+  if (app) authCrossParams.set('app', app);
+  const authCrossQuery = authCrossParams.toString() ? `?${authCrossParams.toString()}` : '';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,7 +62,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
   const [errorMsg, setErrorMsg] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [termsUrl, setTermsUrl] = useState<string>(() =>
-    buildShopPolicyUrl(defaultShopUrl, 'chinh-sach-ban-quyen')
+    buildShopPolicyUrl(defaultShopUrl, 'dieu-khoan-su-dung')
   );
   const [privacyUrl, setPrivacyUrl] = useState<string>(() =>
     buildShopPolicyUrl(defaultShopUrl, 'chinh-sach-bao-mat')
@@ -89,11 +114,11 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: registeredEmail, turnstileToken }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (res.ok && data.success) {
         setResendStatus({ success: true, message: 'Đã gửi lại email xác thực thành công. Vui lòng kiểm tra hộp thư!' });
       } else {
-        setResendStatus({ success: false, message: sanitizeAuthError(data.error?.message || 'Không thể gửi lại email xác thực.') });
+        setResendStatus({ success: false, message: sanitizeAuthError({ status: res.status, ...data }, 'Không thể gửi lại email xác thực.') });
       }
     } catch {
       setResendStatus({ success: false, message: 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.' });
@@ -140,7 +165,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
         }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok || !data.success) {
         turnstileRef.current?.reset();
         setTurnstileToken('');
@@ -148,7 +173,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
         if (data.error?.code === 'ACCOUNT_EXISTS_UNACTIVATED') {
           setUnactivatedEmail(data.error?.email || cleanEmail);
         }
-        setErrorMsg(sanitizeAuthError(data.error?.message || 'Đăng ký không thành công.'));
+        setErrorMsg(sanitizeAuthError({ status: res.status, ...data }, 'Đăng ký không thành công.'));
         setLoading(false);
         return;
       }
@@ -163,13 +188,15 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
       // Fallback in case of immediate login token
       if (redirectUrl) {
         const safeRedirect = validateRedirectUrl(redirectUrl);
-        try {
-          const urlObj = new URL(safeRedirect, window.location.origin);
-          if (data.token) {
+        if (data.token && app !== 'flashcard' && isShopOriginTarget(safeRedirect, defaultShopUrl)) {
+          try {
+            const urlObj = new URL(safeRedirect, window.location.origin);
             urlObj.searchParams.set('sso_token', data.token);
+            window.location.href = urlObj.toString();
+          } catch {
+            window.location.href = safeRedirect;
           }
-          window.location.href = urlObj.toString();
-        } catch {
+        } else {
           window.location.href = safeRedirect;
         }
       } else if (app === 'flashcard' && defaultFlashcardUrl) {
@@ -438,7 +465,7 @@ export default function RegisterClient({ defaultFlashcardUrl, defaultShopUrl }: 
       <div className="mt-6 pt-4 border-t border-gray-200 text-center text-xs text-gray-500">
         Đã có tài khoản?{' '}
         <a
-          href={`/login${redirectUrl ? '?redirect=' + encodeURIComponent(validateRedirectUrl(redirectUrl)) : ''}`}
+          href={`/login${authCrossQuery}`}
           className="text-brand font-bold hover:underline"
         >
           Đăng nhập ngay

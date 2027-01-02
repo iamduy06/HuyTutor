@@ -24,18 +24,20 @@ async function calculateUserDeviceQuota(userId: string): Promise<number> {
       }
     }
 
-    // 2. Kiểm tra groups.max_device_per_user qua group_users
+    // 2. Kiểm tra groups.max_device_per_user qua group_users (lấy hạn mức cao nhất giữa các nhóm)
     const groupUsersRes = await supabaseRest(
-      `group_users?user_id=eq.${userId}&select=groups(max_device_per_user)`
+      `group_users?user_id=eq.${encodeURIComponent(userId)}&select=groups(max_device_per_user)`
     );
     if (groupUsersRes.ok) {
       const groupData = (await groupUsersRes.json()) as any[];
       if (Array.isArray(groupData)) {
-        for (const item of groupData) {
-          const groupQuota = item.groups?.max_device_per_user;
-          if (groupQuota !== null && groupQuota !== undefined) {
-            return Number(groupQuota);
-          }
+        const groupQuotas = groupData
+          .map((item) => item.groups?.max_device_per_user)
+          .filter((q) => q !== null && q !== undefined)
+          .map((q) => Number(q))
+          .filter((q) => Number.isFinite(q) && q > 0);
+        if (groupQuotas.length > 0) {
+          return Math.max(...groupQuotas);
         }
       }
     }
@@ -105,22 +107,30 @@ async function checkAndRegisterDevice(params: {
 
   // 3. Truy vấn danh sách thiết bị đã đăng ký của user trong public.user_devices
   const devRes = await supabaseRest(
-    `user_devices?user_id=eq.${userId}&order=last_seen.asc`
+    `user_devices?user_id=eq.${encodeURIComponent(userId)}&order=last_seen.asc`
   );
-  const existingDevices: any[] = devRes.ok ? ((await devRes.json()) as any[]) : [];
+  if (!devRes.ok) {
+    const errText = await devRes.text().catch(() => '');
+    throw new Error(`[deviceService] Failed querying user_devices (HTTP ${devRes.status}): ${errText}`);
+  }
+  const existingDevices = (await devRes.json()) as any[];
 
   // Kiểm tra xem thiết bị này đã từng đăng ký chưa
   const currentDevice = existingDevices.find((d) => d.device_id === deviceId);
 
   if (currentDevice) {
     // Đã tồn tại: Cập nhật last_seen và IP
-    await supabaseRest(`user_devices?id=eq.${currentDevice.id}`, {
+    const patchRes = await supabaseRest(`user_devices?id=eq.${encodeURIComponent(currentDevice.id)}`, {
       method: 'PATCH',
       body: JSON.stringify({
         last_seen: new Date().toISOString(),
         ip_address: ipAddress
       })
     });
+    if (!patchRes.ok) {
+      const errText = await patchRes.text().catch(() => '');
+      throw new Error(`[deviceService] Failed updating user_devices (HTTP ${patchRes.status}): ${errText}`);
+    }
 
     return {
       allowed: true,
@@ -146,7 +156,7 @@ async function checkAndRegisterDevice(params: {
   }
 
   // 5. Chưa vượt hạn mức: Đăng ký thiết bị mới vào public.user_devices
-  await supabaseRest('user_devices', {
+  const insertRes = await supabaseRest('user_devices', {
     method: 'POST',
     body: JSON.stringify({
       user_id: userId,
@@ -157,11 +167,48 @@ async function checkAndRegisterDevice(params: {
     })
   });
 
+  if (!insertRes.ok) {
+    const errText = await insertRes.text().catch(() => '');
+    throw new Error(`[deviceService] Failed inserting user_devices (HTTP ${insertRes.status}): ${errText}`);
+  }
+
+  // 6. Post-insert count verification để chặn race condition vượt quota
+  const countRes = await supabaseRest(
+    `user_devices?user_id=eq.${encodeURIComponent(userId)}&select=id,device_id`
+  );
+  if (!countRes.ok) {
+    await supabaseRest(
+      `user_devices?user_id=eq.${encodeURIComponent(userId)}&device_id=eq.${encodeURIComponent(deviceId)}`,
+      { method: 'DELETE' }
+    ).catch(() => {});
+    const errText = await countRes.text().catch(() => '');
+    throw new Error(`[deviceService] Failed verifying post-insert count (HTTP ${countRes.status}): ${errText}`);
+  }
+
+  const finalDevices = (await countRes.json()) as any[];
+  const finalCount = Array.isArray(finalDevices) ? finalDevices.length : 0;
+
+  if (finalCount > quota) {
+    await supabaseRest(
+      `user_devices?user_id=eq.${encodeURIComponent(userId)}&device_id=eq.${encodeURIComponent(deviceId)}`,
+      { method: 'DELETE' }
+    ).catch(() => {});
+
+    return {
+      allowed: false,
+      code: 'DEVICE_LIMIT_EXCEEDED',
+      message: `Tài khoản của bạn đã đạt giới hạn tối đa ${quota} thiết bị học Flashcard. Thiết bị này chưa được liên kết.`,
+      quota,
+      currentCount: Math.max(0, finalCount - 1),
+      devices: existingDevices
+    };
+  }
+
   return {
     allowed: true,
     code: 'DEVICE_REGISTERED',
     quota,
-    currentCount: existingDevices.length + 1,
+    currentCount: finalCount,
     devices: [...existingDevices, { device_id: deviceId, device_name: deviceName }]
   };
 }

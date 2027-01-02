@@ -16,11 +16,35 @@ import {
   ssoVerifyOtpSchema,
   ssoResetPasswordSchema,
   ssoChangePasswordSchema,
+  ssoSessionIdParamsSchema,
 } from '../middlewares/validate.js';
 import { emailService } from '../services/emailService.js';
 import { tokenService } from '../services/tokenService.js';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+function clearSsoCookies(res: Response): void {
+  const isProd = process.env.NODE_ENV === 'production';
+  const cookieDomain = process.env.COOKIE_DOMAIN?.trim();
+
+  const clearOpts = {
+    path: '/',
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax' as const,
+    maxAge: 0,
+    expires: new Date(0),
+  };
+
+  if (cookieDomain) {
+    res.cookie('ht_sso_token', '', { ...clearOpts, domain: cookieDomain });
+    if (cookieDomain.startsWith('.')) {
+      res.cookie('ht_sso_token', '', { ...clearOpts, domain: cookieDomain.slice(1) });
+    }
+  }
+
+  res.cookie('ht_sso_token', '', clearOpts);
+}
 
 async function login(req: Request, res: Response): Promise<void> {
   try {
@@ -83,7 +107,7 @@ async function login(req: Request, res: Response): Promise<void> {
     }
 
     // 3. Xử lý ngữ cảnh thiết bị (Context-Aware Device Guard)
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || req.socket?.remoteAddress || '';
     const userAgent = req.headers['user-agent'] || 'Unknown Browser';
 
     const deviceResult = await deviceService.checkAndRegisterDevice({
@@ -119,20 +143,16 @@ async function login(req: Request, res: Response): Promise<void> {
       device_id
     });
 
-    // 5. Lưu phiên vào public.user_sessions có thời hạn 3 NGÀY (bọc try-catch an toàn để không chặn luồng đăng nhập)
-    try {
-      await sessionService.createSession({
-        userId: user.id,
-        sessionToken: token,
-        deviceId: device_id,
-        deviceName: device_name,
-        appName: app || 'sso',
-        ipAddress: clientIp,
-        userAgent
-      });
-    } catch (sessErr) {
-      console.warn('[SSO_LOGIN_SESSION_WARN] Không thể lưu user_sessions:', sessErr);
-    }
+    // 5. Lưu phiên vào public.user_sessions (Fail-closed: phải lưu thành công trước khi cấp cookie/JWT)
+    await sessionService.createSession({
+      userId: user.id,
+      sessionToken: token,
+      deviceId: device_id,
+      deviceName: device_name,
+      appName: app || 'sso',
+      ipAddress: clientIp,
+      userAgent
+    });
 
     // Cập nhật last_login_at (bọc try-catch an toàn)
     try {
@@ -260,6 +280,7 @@ async function register(req: Request, res: Response): Promise<void> {
         school_or_org: school_or_org?.trim() || null,
         customer_group: customer_group || 'Học sinh',
         role: 'USER',
+        max_devices: null,
         is_active: false // Luôn chưa kích hoạt khi mới đăng ký!
       })
     });
@@ -319,43 +340,22 @@ async function register(req: Request, res: Response): Promise<void> {
 }
 
 async function logout(req: AuthenticatedRequest, res: Response): Promise<void> {
-  try {
-    const token = req.token || req.cookies?.ht_sso_token || req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const token = req.token || req.cookies?.ht_sso_token || req.headers.authorization?.replace(/^Bearer\s+/i, '');
 
-    if (token) {
+  if (token) {
+    try {
       // 1. Thu hồi phiên trong user_sessions (Token invalidation)
       await sessionService.revokeSession(token);
       // NOTE: TUYỆT ĐỐI KHÔNG XÓA RECORD TRONG user_devices!
+    } catch (err: any) {
+      console.warn('[SSO_LOGOUT_REVOKE_WARN]', err);
     }
-
-    const isProd = process.env.NODE_ENV === 'production';
-    const cookieDomain = process.env.COOKIE_DOMAIN;
-
-    const clearOpts = {
-      path: '/',
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax' as const,
-      maxAge: 0,
-      expires: new Date(0),
-    };
-
-    // 1. Clear on root domain if configured
-    if (cookieDomain) {
-      res.cookie('ht_sso_token', '', { ...clearOpts, domain: cookieDomain });
-      if (cookieDomain.startsWith('.')) {
-        res.cookie('ht_sso_token', '', { ...clearOpts, domain: cookieDomain.slice(1) });
-      }
-    }
-
-    // 2. Clear host-only (no domain specified)
-    res.cookie('ht_sso_token', '', clearOpts);
-
-    res.json({ success: true, message: 'Đăng xuất thành công.' });
-  } catch (err: any) {
-    console.error('[SSO_LOGOUT_ERROR]', err);
-    res.status(500).json({ success: false, error: { message: 'Lỗi khi đăng xuất.' } });
   }
+
+  // Luôn xóa cookie đa domain kể cả khi thu hồi phiên trong DB gặp lỗi
+  clearSsoCookies(res);
+
+  res.json({ success: true, message: 'Đăng xuất thành công.' });
 }
 
 async function getMe(req: AuthenticatedRequest, res: Response): Promise<void> {
@@ -363,28 +363,53 @@ async function getMe(req: AuthenticatedRequest, res: Response): Promise<void> {
     const userPayload = req.user!;
 
     const userRes = await supabaseRest(
-      `users?id=eq.${userPayload.sub}&select=id,email,role,full_name,phone,school_or_org,customer_group,default_tax_cccd,default_invoice_address,is_active,last_login_at,created_at`
+      `users?id=eq.${encodeURIComponent(userPayload.sub)}&select=id,email,role,full_name,phone,school_or_org,customer_group,default_invoice_address,is_active,last_login_at,created_at`
     );
 
     if (!userRes.ok) {
-      res.status(404).json({ success: false, error: 'Không tìm thấy thông tin người dùng.' });
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Lỗi máy chủ khi lấy thông tin người dùng.' },
+      });
       return;
     }
 
     const users = (await userRes.json()) as any[];
     if (!users || users.length === 0) {
-      res.status(404).json({ success: false, error: 'Tài khoản không tồn tại.' });
+      res.status(404).json({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'Tài khoản không tồn tại.' },
+      });
+      return;
+    }
+
+    const dbUser = users[0];
+    if (dbUser.is_active === false) {
+      if (req.token) {
+        await sessionService.revokeSession(req.token).catch(() => {});
+      }
+      clearSsoCookies(res);
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'ACCOUNT_DISABLED',
+          message: 'Tài khoản chưa được kích hoạt hoặc đã bị vô hiệu hóa.',
+        },
+      });
       return;
     }
 
     res.json({
       success: true,
-      user: users[0],
+      user: dbUser,
       token: req.token || ''
     });
   } catch (err: any) {
     console.error('[SSO_ME_ERROR]', err);
-    res.status(500).json({ success: false, error: 'Lỗi máy chủ khi lấy thông tin người dùng.' });
+    res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Lỗi máy chủ khi lấy thông tin người dùng.' },
+    });
   }
 }
 
@@ -403,11 +428,15 @@ async function verifyDevice(req: AuthenticatedRequest, res: Response): Promise<v
     }
 
     if (!device_id) {
-      res.status(400).json({ success: false, valid: false, message: 'Thiếu mã định danh X-Device-Id.' });
+      res.status(400).json({
+        success: false,
+        valid: false,
+        error: { code: 'MISSING_DEVICE_ID', message: 'Thiếu mã định danh X-Device-Id.' },
+      });
       return;
     }
 
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '127.0.0.1';
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || req.socket?.remoteAddress || '';
     const userAgent = req.headers['user-agent'] || 'Unknown Browser';
 
     // Rà soát thiết bị với Flashcard rules
@@ -425,11 +454,13 @@ async function verifyDevice(req: AuthenticatedRequest, res: Response): Promise<v
       res.status(403).json({
         success: false,
         valid: false,
-        code: 'DEVICE_LIMIT_EXCEEDED',
-        message: result.message,
-        quota: result.quota,
-        currentCount: result.currentCount,
-        devices: result.devices
+        error: {
+          code: 'DEVICE_LIMIT_EXCEEDED',
+          message: result.message || 'Tài khoản đã đạt giới hạn thiết bị.',
+          quota: result.quota,
+          currentCount: result.currentCount,
+          devices: result.devices,
+        },
       });
       return;
     }
@@ -442,7 +473,10 @@ async function verifyDevice(req: AuthenticatedRequest, res: Response): Promise<v
     });
   } catch (err: any) {
     console.error('[VERIFY_DEVICE_ERROR]', err);
-    res.status(500).json({ success: false, error: 'Lỗi khi kiểm tra thiết bị.' });
+    res.status(500).json({
+      success: false,
+      error: { code: 'VERIFY_DEVICE_ERROR', message: 'Lỗi khi kiểm tra thiết bị.' },
+    });
   }
 }
 
@@ -457,15 +491,29 @@ async function listDevices(req: AuthenticatedRequest, res: Response): Promise<vo
 
     // 1. Lấy danh sách thiết bị Flashcard trong public.user_devices
     const devRes = await supabaseRest(
-      `user_devices?user_id=eq.${userPayload.sub}&order=last_seen.desc`
+      `user_devices?user_id=eq.${encodeURIComponent(userPayload.sub)}&order=last_seen.desc`
     );
-    const devices = devRes.ok ? ((await devRes.json()) as any[]) : [];
+    if (!devRes.ok) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Lỗi khi tải danh sách thiết bị.' },
+      });
+      return;
+    }
+    const devices = (await devRes.json()) as any[];
 
     // 2. Lấy danh sách phiên đang hoạt động trong public.user_sessions
     const sessRes = await supabaseRest(
-      `user_sessions?user_id=eq.${userPayload.sub}&is_revoked=eq.false&order=created_at.desc`
+      `user_sessions?user_id=eq.${encodeURIComponent(userPayload.sub)}&is_revoked=eq.false&order=created_at.desc`
     );
-    const sessions = sessRes.ok ? ((await sessRes.json()) as any[]) : [];
+    if (!sessRes.ok) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Lỗi khi tải danh sách phiên đăng nhập.' },
+      });
+      return;
+    }
+    const sessions = (await sessRes.json()) as any[];
 
     const quota = await deviceService.calculateUserDeviceQuota(userPayload.sub);
 
@@ -481,7 +529,10 @@ async function listDevices(req: AuthenticatedRequest, res: Response): Promise<vo
     });
   } catch (err: any) {
     console.error('[LIST_DEVICES_ERROR]', err);
-    res.status(500).json({ success: false, error: 'Lỗi khi tải danh sách thiết bị.' });
+    res.status(500).json({
+      success: false,
+      error: { code: 'LIST_DEVICES_ERROR', message: 'Lỗi khi tải danh sách thiết bị.' },
+    });
   }
 }
 
@@ -495,28 +546,27 @@ async function revokeAllSessions(req: AuthenticatedRequest, res: Response): Prom
     const userPayload = req.user!;
     const appFilter = (req.query.app as string | undefined)?.toLowerCase();
 
-    if (appFilter && (appFilter === 'shop' || appFilter === 'flashcard')) {
-      await sessionService.revokeUserSessionsByApp(userPayload.sub, appFilter);
+    if (appFilter === 'shop') {
+      await sessionService.revokeUserSessionsByApp(userPayload.sub, ['shop', 'sso']);
+      clearSsoCookies(res);
       res.json({
         success: true,
-        message: `Đã đăng xuất khỏi toàn bộ phiên ${appFilter === 'shop' ? 'Huy Tutor Shop' : 'Flashcard'}.`
+        message: 'Đã đăng xuất khỏi toàn bộ phiên Huy Tutor Shop.'
+      });
+      return;
+    }
+
+    if (appFilter === 'flashcard') {
+      await sessionService.revokeUserSessionsByApp(userPayload.sub, 'flashcard');
+      res.json({
+        success: true,
+        message: 'Đã đăng xuất khỏi toàn bộ phiên Flashcard.'
       });
       return;
     }
 
     await sessionService.revokeAllUserSessions(userPayload.sub);
-
-    const isProd = process.env.NODE_ENV === 'production';
-    const cookieDomain = process.env.COOKIE_DOMAIN;
-
-    res.cookie('ht_sso_token', '', {
-      ...(cookieDomain ? { domain: cookieDomain } : {}),
-      path: '/',
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      maxAge: 0
-    });
+    clearSsoCookies(res);
 
     res.json({
       success: true,
@@ -524,7 +574,10 @@ async function revokeAllSessions(req: AuthenticatedRequest, res: Response): Prom
     });
   } catch (err: any) {
     console.error('[REVOKE_ALL_ERROR]', err);
-    res.status(500).json({ success: false, error: 'Lỗi khi thu hồi phiên đăng nhập.' });
+    res.status(500).json({
+      success: false,
+      error: { code: 'REVOKE_ALL_ERROR', message: 'Lỗi khi thu hồi phiên đăng nhập.' },
+    });
   }
 }
 
@@ -537,7 +590,10 @@ async function revokeSingleSession(req: AuthenticatedRequest, res: Response): Pr
     const sessionId = String(req.params.id || '');
 
     if (!sessionId) {
-      res.status(400).json({ success: false, error: 'Thiếu mã định danh phiên.' });
+      res.status(400).json({
+        success: false,
+        error: { code: 'MISSING_SESSION_ID', message: 'Thiếu mã định danh phiên.' },
+      });
       return;
     }
 
@@ -549,15 +605,24 @@ async function revokeSingleSession(req: AuthenticatedRequest, res: Response): Pr
     });
   } catch (err: any) {
     console.error('[REVOKE_SINGLE_SESSION_ERROR]', err);
-    res.status(500).json({ success: false, error: 'Lỗi khi thu hồi phiên đăng nhập.' });
+    res.status(500).json({
+      success: false,
+      error: { code: 'REVOKE_SINGLE_SESSION_ERROR', message: 'Lỗi khi thu hồi phiên đăng nhập.' },
+    });
   }
 }
 
 /**
  * Gửi mã xác thực khôi phục mật khẩu qua Email (SMTP)
  * Sinh verification token gắn với SSO để xác thực
+ * Luôn trả về 200 OK đồng nhất để chống dò quét tài khoản và rò rỉ lỗi gửi mail.
  */
 async function forgotPassword(req: Request, res: Response): Promise<void> {
+  const uniformResponse = {
+    success: true,
+    message: 'Nếu email này đã được đăng ký trên hệ thống, mã xác nhận khôi phục mật khẩu đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư đến.',
+  };
+
   try {
     const { email } = req.body;
     if (!email) {
@@ -571,17 +636,14 @@ async function forgotPassword(req: Request, res: Response): Promise<void> {
     );
 
     if (!userRes.ok) {
-      res.status(500).json({ success: false, error: { message: 'Lỗi truy vấn cơ sở dữ liệu.' } });
+      console.error('[FORGOT_PASSWORD_DB_ERROR]', userRes.status);
+      res.json(uniformResponse);
       return;
     }
 
     const users = (await userRes.json()) as any[];
-    // SEC-10: Chống dò quét danh sách email (User Enumeration) - Trả về thông báo thành công chung
     if (!users || users.length === 0 || users[0].is_active === false) {
-      res.json({
-        success: true,
-        message: 'Nếu email này đã được đăng ký trên hệ thống, mã xác nhận khôi phục mật khẩu đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư đến.',
-      });
+      res.json(uniformResponse);
       return;
     }
 
@@ -595,13 +657,10 @@ async function forgotPassword(req: Request, res: Response): Promise<void> {
 
     await emailService.sendPasswordResetOtp(cleanEmail, token);
 
-    res.json({
-      success: true,
-      message: 'Mã xác nhận khôi phục mật khẩu đã được gửi tới email của bạn.',
-    });
+    res.json(uniformResponse);
   } catch (err: any) {
     console.error('[FORGOT_PASSWORD_ERROR]', err);
-    res.status(500).json({ success: false, error: { message: 'Lỗi khi xử lý yêu cầu khôi phục mật khẩu.' } });
+    res.json(uniformResponse);
   }
 }
 
@@ -625,7 +684,10 @@ async function resendVerification(req: Request, res: Response): Promise<void> {
     );
 
     if (!userRes.ok) {
-      res.status(500).json({ success: false, error: { message: 'Lỗi truy vấn cơ sở dữ liệu.' } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Lỗi truy vấn cơ sở dữ liệu.' },
+      });
       return;
     }
 
@@ -661,7 +723,10 @@ async function resendVerification(req: Request, res: Response): Promise<void> {
     });
   } catch (err: any) {
     console.error('[RESEND_VERIFICATION_ERROR]', err);
-    res.status(500).json({ success: false, error: { message: 'Lỗi khi gửi lại email xác thực.' } });
+    res.status(500).json({
+      success: false,
+      error: { code: 'RESEND_VERIFICATION_ERROR', message: 'Lỗi khi gửi lại email xác thực.' },
+    });
   }
 }
 
@@ -701,7 +766,7 @@ async function verifyToken(req: Request, res: Response): Promise<void> {
         }
       }
 
-      const result = await tokenService.consumeTokenFinal(token);
+      const result = await tokenService.consumeTokenFinal(token, 'confirm_signup');
       if (!result.valid || !result.userId) {
         res.status(400).json({
           success: false,
@@ -712,13 +777,22 @@ async function verifyToken(req: Request, res: Response): Promise<void> {
       }
 
       // Kích hoạt tài khoản người dùng
-      await supabaseRest(`users?id=eq.${result.userId}`, {
+      const activateRes = await supabaseRest(`users?id=eq.${encodeURIComponent(result.userId)}`, {
         method: 'PATCH',
         body: JSON.stringify({
           is_active: true,
           updated_at: new Date().toISOString(),
         }),
       });
+
+      if (!activateRes.ok) {
+        res.status(500).json({
+          success: false,
+          valid: false,
+          error: { code: 'DATABASE_ERROR', message: 'Không thể kích hoạt tài khoản lúc này. Vui lòng thử lại sau.' },
+        });
+        return;
+      }
 
       res.json({
         success: true,
@@ -730,13 +804,13 @@ async function verifyToken(req: Request, res: Response): Promise<void> {
     }
 
     // Mặc định: Ghi nhận lượt xem token (reset_password)
-    const result = await tokenService.recordTokenView(token);
+    const result = await tokenService.recordTokenView(token, 'reset_password');
 
     if (!result.valid) {
       res.status(400).json({
         success: false,
         valid: false,
-        error: { code: result.reason ?? 'INVALID_TOKEN', message: result.message },
+        error: { code: result.reason ?? 'INVALID_TOKEN', message: result.message || 'Liên kết không hợp lệ hoặc đã hết hạn.' },
       });
       return;
     }
@@ -751,7 +825,10 @@ async function verifyToken(req: Request, res: Response): Promise<void> {
     });
   } catch (err: any) {
     console.error('[VERIFY_TOKEN_ERROR]', err);
-    res.status(500).json({ success: false, error: { message: 'Lỗi khi xác thực token.' } });
+    res.status(500).json({
+      success: false,
+      error: { code: 'VERIFY_TOKEN_ERROR', message: 'Lỗi khi xác thực token.' },
+    });
   }
 }
 
@@ -773,7 +850,7 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
     }
 
     const cleanToken = token.trim();
-    const result = await tokenService.consumeTokenFinal(cleanToken);
+    const result = await tokenService.consumeTokenFinal(cleanToken, 'reset_password');
 
     if (!result.valid || !result.userId) {
       res.status(400).json({
@@ -784,9 +861,12 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
     }
 
     // Kiểm tra tài khoản có tồn tại trong database không
-    const userRes = await supabaseRest(`users?id=eq.${result.userId}&select=id,email,is_active`);
+    const userRes = await supabaseRest(`users?id=eq.${encodeURIComponent(result.userId)}&select=id,email,is_active`);
     if (!userRes.ok) {
-      res.status(500).json({ success: false, error: { message: 'Lỗi máy chủ khi kiểm tra tài khoản.' } });
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Lỗi máy chủ khi kiểm tra tài khoản.' },
+      });
       return;
     }
 
@@ -800,7 +880,7 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
     }
 
     const hashedPassword = await hashPassword(new_password);
-    await supabaseRest(`users?id=eq.${result.userId}`, {
+    const updateRes = await supabaseRest(`users?id=eq.${encodeURIComponent(result.userId)}`, {
       method: 'PATCH',
       body: JSON.stringify({
         password_hash: hashedPassword,
@@ -809,6 +889,14 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
         updated_at: new Date().toISOString(),
       }),
     });
+
+    if (!updateRes.ok) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
+      });
+      return;
+    }
 
     // Revoke all active sessions so all previous logins are terminated
     await sessionService.revokeAllUserSessions(result.userId);
@@ -819,7 +907,10 @@ async function resetPassword(req: Request, res: Response): Promise<void> {
     });
   } catch (err: any) {
     console.error('[RESET_PASSWORD_ERROR]', err);
-    res.status(500).json({ success: false, error: { message: 'Đã có lỗi xảy ra, vui lòng thử lại.' } });
+    res.status(500).json({
+      success: false,
+      error: { code: 'RESET_PASSWORD_ERROR', message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
+    });
   }
 }
 
@@ -833,7 +924,7 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (!userPayload?.sub) {
       res.status(401).json({
         success: false,
-        error: { message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' },
+        error: { code: 'UNAUTHORIZED', message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' },
       });
       return;
     }
@@ -844,7 +935,7 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (!current_password || !finalNewPassword) {
       res.status(400).json({
         success: false,
-        error: { message: 'Vui lòng nhập đầy đủ thông tin.' },
+        error: { code: 'MISSING_FIELDS', message: 'Vui lòng nhập đầy đủ thông tin.' },
       });
       return;
     }
@@ -852,20 +943,20 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (finalNewPassword.length < 6) {
       res.status(400).json({
         success: false,
-        error: { message: 'Mật khẩu mới phải từ 6 ký tự trở lên.' },
+        error: { code: 'INVALID_PASSWORD', message: 'Mật khẩu mới phải từ 6 ký tự trở lên.' },
       });
       return;
     }
 
     // 1. Tìm thông tin người dùng trong public.users
     const userRes = await supabaseRest(
-      `users?id=eq.${userPayload.sub}&select=id,password_hash`
+      `users?id=eq.${encodeURIComponent(userPayload.sub)}&select=id,password_hash`
     );
 
     if (!userRes.ok) {
-      res.status(400).json({
+      res.status(500).json({
         success: false,
-        error: { message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
+        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
       });
       return;
     }
@@ -874,7 +965,7 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (!users || users.length === 0) {
       res.status(404).json({
         success: false,
-        error: { message: 'Tài khoản không tồn tại.' },
+        error: { code: 'USER_NOT_FOUND', message: 'Tài khoản không tồn tại.' },
       });
       return;
     }
@@ -886,14 +977,14 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (!isValid) {
       res.status(400).json({
         success: false,
-        error: { message: 'Mật khẩu hiện tại không chính xác.' },
+        error: { code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu hiện tại không chính xác.' },
       });
       return;
     }
 
     // 3. Hash mật khẩu mới và cập nhật vào public.users
     const hashed = await hashPassword(finalNewPassword);
-    const updateRes = await supabaseRest(`users?id=eq.${userPayload.sub}`, {
+    const updateRes = await supabaseRest(`users?id=eq.${encodeURIComponent(userPayload.sub)}`, {
       method: 'PATCH',
       body: JSON.stringify({
         password_hash: hashed,
@@ -904,9 +995,16 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     if (!updateRes.ok) {
       res.status(500).json({
         success: false,
-        error: { message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
+        error: { code: 'DATABASE_ERROR', message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
       });
       return;
+    }
+
+    // 4. Thu hồi toàn bộ các phiên đăng nhập khác sau khi đổi mật khẩu
+    try {
+      await sessionService.revokeOtherUserSessions(userPayload.sub, req.token);
+    } catch (revokeErr) {
+      console.warn('[CHANGE_PASSWORD_REVOKE_WARN]', revokeErr);
     }
 
     res.json({
@@ -917,7 +1015,7 @@ async function changePassword(req: AuthenticatedRequest, res: Response): Promise
     console.error('[CHANGE_PASSWORD_ERROR]', err);
     res.status(500).json({
       success: false,
-      error: { message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
+      error: { code: 'CHANGE_PASSWORD_ERROR', message: 'Đã có lỗi xảy ra, vui lòng thử lại.' },
     });
   }
 }
@@ -941,6 +1039,6 @@ export function registerAuthRoutes(router: Router): void {
   router.get('/devices', requireAuth, listDevices);
   router.post('/devices/revoke-all', requireAuth, revokeAllSessions);
   router.get('/sessions', requireAuth, listDevices);
-  router.delete('/sessions/:id', requireAuth, revokeSingleSession);
+  router.delete('/sessions/:id', requireAuth, validate({ params: ssoSessionIdParamsSchema }), revokeSingleSession);
   router.delete('/sessions', requireAuth, revokeAllSessions);
 }

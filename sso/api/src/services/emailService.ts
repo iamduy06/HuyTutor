@@ -262,7 +262,7 @@ function renderConfirmSignupTemplate(token: string, email?: string): string {
         <p>Thank you for signing up. Please use the verification code (OTP) below to complete your registration:</p>
         <div class="otp-container">
           <div class="otp-code">${tokenHtml}</div>
-          <div class="expiry-note">This code expires in 5 minutes</div>
+          <div class="expiry-note">This code expires in 15 minutes</div>
         </div>
         <p style="font-size: 0.9em; color: #ed0046; font-weight: 600;">⚠️ Security Note: Do not share this code with anyone.</p>
       </div>
@@ -425,7 +425,7 @@ function renderResetPasswordTemplate(token: string): string {
         
         <div class="otp-container">
           <div class="otp-code">${tokenHtml}</div>
-          <div class="expiry-note">This code expires in 5 minutes</div>
+          <div class="expiry-note">This code expires in 15 minutes</div>
         </div>
 
         <p style="font-size: 0.9em;">If you did not request this, please ignore this email or contact support if you have concerns about your account security.</p>

@@ -6,7 +6,7 @@
 export function validateRedirectUrl(
   redirectUrl: string | null | undefined,
   cookieDomain: string | undefined = process.env.COOKIE_DOMAIN,
-  allowLocalhost: boolean = true
+  allowLocalhost: boolean = false
 ): string {
   if (!redirectUrl || typeof redirectUrl !== 'string') return '/';
   const trimmed = redirectUrl.trim();
@@ -39,7 +39,7 @@ export function validateRedirectUrl(
       return '/';
     }
 
-    // Reject userinfo spoofing (e.g., https://huytutor.edu.vn@evil.com)
+    // Reject userinfo spoofing (e.g., https://trusted.example@evil.example)
     if (parsed.username || parsed.password) {
       return '/';
     }
@@ -47,7 +47,6 @@ export function validateRedirectUrl(
     const hostname = parsed.hostname.toLowerCase();
     const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1';
 
-    // Allow localhost / loopback in development / testing (http: or https:)
     if (allowLocalhost && isLoopback) {
       return trimmed;
     }

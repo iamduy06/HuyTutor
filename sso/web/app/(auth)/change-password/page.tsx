@@ -6,6 +6,15 @@ import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, KeyRound } from 'lucid
 import { validateRedirectUrl } from '@/lib/urlValidator';
 import { sanitizeAuthError } from '@/lib/errorHandler';
 
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
 function ChangePasswordContent() {
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get('redirect') || '';
@@ -44,14 +53,14 @@ function ChangePasswordContent() {
         }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok || !data.success) {
         if (res.status === 401) {
           window.location.href = `/login?redirect=${encodeURIComponent('/change-password')}`;
           return;
         }
         const errorText = sanitizeAuthError(
-          data.error?.message || (typeof data.error === 'string' ? data.error : ''),
+          { status: res.status, ...data },
           'Đã có lỗi xảy ra, vui lòng thử lại.'
         );
         setErrorMsg(errorText);
@@ -61,8 +70,8 @@ function ChangePasswordContent() {
 
       setSuccess(true);
       setLoading(false);
-    } catch {
-      setErrorMsg('Đã có lỗi xảy ra, vui lòng thử lại.');
+    } catch (err) {
+      setErrorMsg(sanitizeAuthError(err, 'Đã có lỗi xảy ra, vui lòng thử lại.'));
       setLoading(false);
     }
   }

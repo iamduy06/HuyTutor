@@ -15,13 +15,13 @@ export async function verifyTurnstileToken(
 ): Promise<TurnstileVerificationResult> {
   const secretKey = process.env.TURNSTILE_SECRET_KEY?.trim();
 
-  // 1. Nếu hệ thống chưa cấu hình Secret Key:
-  // Cho phép bypass trong môi trường local development để không chặn luồng dev/test.
+  // 1. Fail-closed: bắt buộc phải cấu hình Secret Key
   if (!secretKey) {
-    if (process.env.NODE_ENV === 'production') {
-      console.warn('[TURNSTILE_WARN] Biến môi trường TURNSTILE_SECRET_KEY chưa được cấu hình trên production.');
-    }
-    return { success: true };
+    console.error('[TURNSTILE_CONFIG_ERROR] Missing required environment variable: TURNSTILE_SECRET_KEY');
+    return {
+      success: false,
+      error: 'Hệ thống xác thực bảo mật chưa sẵn sàng. Vui lòng thử lại sau.',
+    };
   }
 
   // 2. Kiểm tra token gửi lên

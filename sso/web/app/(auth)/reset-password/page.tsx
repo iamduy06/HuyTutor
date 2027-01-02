@@ -6,6 +6,15 @@ import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Turnstile, type TurnstileRef } from '@/components/Turnstile';
 import { sanitizeAuthError } from '@/lib/errorHandler';
 
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
 function ResetPasswordContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
@@ -36,7 +45,7 @@ function ResetPasswordContent() {
         const res = await fetch(`/api/auth/verify-token?token=${encodeURIComponent(token)}`, {
           method: 'GET',
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
 
         if (!active) return;
 
@@ -44,14 +53,16 @@ function ResetPasswordContent() {
           setTokenValid(true);
         } else {
           setTokenValid(false);
-          const rawMsg = data.error?.message || (typeof data.error === 'string' ? data.error : '');
-          const errorText = sanitizeAuthError(rawMsg, 'Liên kết không hợp lệ hoặc đã hết hạn.');
+          const errorText = sanitizeAuthError(
+            { status: res.status, ...data },
+            'Liên kết không hợp lệ hoặc đã hết hạn.'
+          );
           setErrorMsg(errorText);
         }
-      } catch {
+      } catch (err) {
         if (!active) return;
         setTokenValid(false);
-        setErrorMsg('Đã có lỗi xảy ra, vui lòng thử lại.');
+        setErrorMsg(sanitizeAuthError(err, 'Đã có lỗi xảy ra, vui lòng thử lại.'));
       } finally {
         if (active) {
           setCheckingToken(false);
@@ -88,12 +99,14 @@ function ResetPasswordContent() {
         body: JSON.stringify({ token, new_password: password, turnstileToken }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok || !data.success) {
         turnstileRef.current?.reset();
         setTurnstileToken('');
-        const rawMsg = data.error?.message || (typeof data.error === 'string' ? data.error : '');
-        const errorText = sanitizeAuthError(rawMsg, 'Đã có lỗi xảy ra, vui lòng thử lại.');
+        const errorText = sanitizeAuthError(
+          { status: res.status, ...data },
+          'Đã có lỗi xảy ra, vui lòng thử lại.'
+        );
         setErrorMsg(errorText);
         setLoading(false);
         return;
@@ -101,10 +114,10 @@ function ResetPasswordContent() {
 
       setSuccess(true);
       setLoading(false);
-    } catch {
+    } catch (err) {
       turnstileRef.current?.reset();
       setTurnstileToken('');
-      setErrorMsg('Đã có lỗi xảy ra, vui lòng thử lại.');
+      setErrorMsg(sanitizeAuthError(err, 'Đã có lỗi xảy ra, vui lòng thử lại.'));
       setLoading(false);
     }
   }

@@ -81,65 +81,67 @@ async function resolvePolicyLinksFromDb(): Promise<PolicyLinksPayload> {
     }),
   ]);
 
+  if (!pagesRes.ok || !configRes.ok) {
+    throw new Error(
+      `[POLICY_LINKS_DB_ERROR] pagesStatus=${pagesRes.status}, configStatus=${configRes.status}`
+    );
+  }
+
   const candidates: PolicyCandidate[] = [];
   const seenKeys = new Set<string>();
 
-  if (configRes.ok) {
-    const configRows = (await configRes.json()) as Array<{ key?: string; value?: unknown }>;
-    const rawLinks = Array.isArray(configRows?.[0]?.value) ? configRows[0].value : [];
-    const activeFooterLinks = rawLinks
-      .filter((item: any) => item && item.is_active !== false && (item.url || item.slug))
-      .sort((a: any, b: any) => (Number(a.order_index) || 0) - (Number(b.order_index) || 0));
+  const configRows = (await configRes.json()) as Array<{ key?: string; value?: unknown }>;
+  const rawLinks = Array.isArray(configRows?.[0]?.value) ? configRows[0].value : [];
+  const activeFooterLinks = rawLinks
+    .filter((item: any) => item && item.is_active !== false && (item.url || item.slug))
+    .sort((a: any, b: any) => (Number(a.order_index) || 0) - (Number(b.order_index) || 0));
 
-    for (const item of activeFooterLinks) {
-      const rawUrl = String(item.url || item.slug || '').trim();
-      const slug = /^https?:\/\//i.test(rawUrl) ? normalizeSlug(item.slug || '') : normalizeSlug(rawUrl);
-      const dedupeKey = (slug || rawUrl).toLowerCase();
-      if (!dedupeKey || seenKeys.has(dedupeKey)) continue;
-      seenKeys.add(dedupeKey);
-      candidates.push({
-        slug,
-        title: String(item.label || item.title || slug).trim(),
-        aliases: [],
-        rawUrl,
-        order: Number(item.order_index) || 0,
-      });
-    }
+  for (const item of activeFooterLinks) {
+    const rawUrl = String(item.url || item.slug || '').trim();
+    const slug = /^https?:\/\//i.test(rawUrl) ? normalizeSlug(item.slug || '') : normalizeSlug(rawUrl);
+    const dedupeKey = (slug || rawUrl).toLowerCase();
+    if (!dedupeKey || seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+    candidates.push({
+      slug,
+      title: String(item.label || item.title || slug).trim(),
+      aliases: [],
+      rawUrl,
+      order: Number(item.order_index) || 0,
+    });
   }
 
-  if (pagesRes.ok) {
-    const pageRows = (await pagesRes.json()) as Array<{
-      slug?: string;
-      title?: string;
-      aliases?: unknown;
-      sort_order?: number;
-    }>;
+  const pageRows = (await pagesRes.json()) as Array<{
+    slug?: string;
+    title?: string;
+    aliases?: unknown;
+    sort_order?: number;
+  }>;
 
-    for (const page of Array.isArray(pageRows) ? pageRows : []) {
-      const slug = normalizeSlug(String(page.slug || ''));
-      if (!slug) continue;
-      const dedupeKey = slug.toLowerCase();
-      const aliases = Array.isArray(page.aliases)
-        ? page.aliases.map((a) => normalizeSlug(String(a))).filter(Boolean)
-        : [];
-      const existing = candidates.find((c) => c.slug.toLowerCase() === dedupeKey);
-      if (existing) {
-        existing.aliases = aliases;
-        if (!existing.title && page.title) {
-          existing.title = String(page.title).trim();
-        }
-        continue;
+  for (const page of Array.isArray(pageRows) ? pageRows : []) {
+    const slug = normalizeSlug(String(page.slug || ''));
+    if (!slug) continue;
+    const dedupeKey = slug.toLowerCase();
+    const aliases = Array.isArray(page.aliases)
+      ? page.aliases.map((a) => normalizeSlug(String(a))).filter(Boolean)
+      : [];
+    const existing = candidates.find((c) => c.slug.toLowerCase() === dedupeKey);
+    if (existing) {
+      existing.aliases = aliases;
+      if (!existing.title && page.title) {
+        existing.title = String(page.title).trim();
       }
-      if (seenKeys.has(dedupeKey)) continue;
-      seenKeys.add(dedupeKey);
-      candidates.push({
-        slug,
-        title: String(page.title || slug).trim(),
-        aliases,
-        rawUrl: slug,
-        order: 1000 + (Number(page.sort_order) || 0),
-      });
+      continue;
     }
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+    candidates.push({
+      slug,
+      title: String(page.title || slug).trim(),
+      aliases,
+      rawUrl: slug,
+      order: 1000 + (Number(page.sort_order) || 0),
+    });
   }
 
   const policies: PolicyLinkSummary[] = candidates.map((c) => ({
@@ -179,9 +181,9 @@ async function resolvePolicyLinksFromDb(): Promise<PolicyLinksPayload> {
         url: buildPolicyUrl(shopBase, termsMatch.rawUrl || termsMatch.slug),
       }
     : {
-        slug: 'chinh-sach-ban-quyen',
+        slug: 'dieu-khoan-su-dung',
         title: 'Điều khoản sử dụng',
-        url: buildPolicyUrl(shopBase, 'chinh-sach-ban-quyen'),
+        url: buildPolicyUrl(shopBase, 'dieu-khoan-su-dung'),
       };
 
   return {

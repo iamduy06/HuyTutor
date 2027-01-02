@@ -23,14 +23,7 @@ export function isOriginAllowed(origin: string): boolean {
     return false;
   }
 
-  // 1. Local development environments: strict hostname check for loopback
-  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-      return true;
-    }
-  }
-
-  // 2. Official production & staging subdomains derived dynamically from COOKIE_DOMAIN
+  // 1. Official origins derived dynamically from COOKIE_DOMAIN
   const cookieDomain = process.env.COOKIE_DOMAIN?.trim().replace(/^\.+/, '');
   if (cookieDomain) {
     const escaped = cookieDomain.replace(/\./g, '\\.');
@@ -41,7 +34,7 @@ export function isOriginAllowed(origin: string): boolean {
     }
   }
 
-  // 3. Configured origins from environment variables
+  // 2. Configured origins from environment variables
   const configured = getConfiguredOrigins();
   return configured.some((allowed) => {
     if (allowed === clean) return true;
@@ -94,7 +87,7 @@ export function corsMiddleware(req: Request, res: Response, next: NextFunction):
         success: false,
         error: {
           code: 'CORS_ORIGIN_DENIED',
-          message: `Tên miền không được phép truy cập (CORS Origin Blocked: ${origin}).`
+          message: 'Tên miền không được phép truy cập.'
         }
       });
       return;

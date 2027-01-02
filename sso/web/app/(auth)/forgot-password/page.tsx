@@ -1,11 +1,31 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Loader2, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { Turnstile, type TurnstileRef } from '@/components/Turnstile';
+import { validateRedirectUrl } from '@/lib/urlValidator';
 import { sanitizeAuthError } from '@/lib/errorHandler';
 
-export default function ForgotPasswordPage() {
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
+function ForgotPasswordContent() {
+  const searchParams = useSearchParams();
+  const app = searchParams.get('app') || '';
+  const redirectUrl = searchParams.get('redirect') || '';
+
+  const authCrossParams = new URLSearchParams();
+  if (redirectUrl) authCrossParams.set('redirect', validateRedirectUrl(redirectUrl));
+  if (app) authCrossParams.set('app', app);
+  const authCrossQuery = authCrossParams.toString() ? `?${authCrossParams.toString()}` : '';
+
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -27,12 +47,12 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ email, turnstileToken }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok || !data.success) {
         turnstileRef.current?.reset();
         setTurnstileToken('');
         const errorText = sanitizeAuthError(
-          data.error?.message || (typeof data.error === 'string' ? data.error : ''),
+          { status: res.status, ...data },
           'Đã có lỗi xảy ra, vui lòng thử lại.'
         );
         setErrorMsg(errorText);
@@ -42,10 +62,10 @@ export default function ForgotPasswordPage() {
 
       setSent(true);
       setLoading(false);
-    } catch {
+    } catch (err) {
       turnstileRef.current?.reset();
       setTurnstileToken('');
-      setErrorMsg('Đã có lỗi xảy ra, vui lòng thử lại.');
+      setErrorMsg(sanitizeAuthError(err, 'Đã có lỗi xảy ra, vui lòng thử lại.'));
       setLoading(false);
     }
   }
@@ -53,7 +73,7 @@ export default function ForgotPasswordPage() {
   return (
     <div className="w-full max-w-md bg-white rounded-sm border border-gray-200 shadow-xs p-6 sm:p-8">
       <a
-        href="/login"
+        href={`/login${authCrossQuery}`}
         className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-brand font-medium mb-4 transition"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
@@ -90,7 +110,7 @@ export default function ForgotPasswordPage() {
           </p>
           <div className="pt-2">
             <a
-              href="/login"
+              href={`/login${authCrossQuery}`}
               className="inline-block px-3 py-1.5 bg-green-700 hover:bg-green-800 text-white text-xs font-bold rounded-xs transition"
             >
               Về trang Đăng nhập
@@ -133,5 +153,19 @@ export default function ForgotPasswordPage() {
         </form>
       )}
     </div>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="w-full max-w-md bg-white rounded-sm border border-gray-200 shadow-xs p-8 flex justify-center py-16">
+          <Loader2 className="w-6 h-6 animate-spin text-brand" />
+        </div>
+      }
+    >
+      <ForgotPasswordContent />
+    </Suspense>
   );
 }

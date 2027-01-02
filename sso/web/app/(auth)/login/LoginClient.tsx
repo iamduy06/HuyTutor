@@ -13,12 +13,37 @@ interface LoginClientProps {
   defaultShopUrl: string;
 }
 
+function isShopOriginTarget(targetUrl: string, shopUrl: string): boolean {
+  if (!targetUrl || !shopUrl) return false;
+  try {
+    const parsedTarget = new URL(targetUrl, window.location.origin);
+    const parsedShop = new URL(shopUrl);
+    return parsedTarget.origin === parsedShop.origin;
+  } catch {
+    return false;
+  }
+}
+
+async function safeParseJson(res: Response): Promise<Record<string, any>> {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: LoginClientProps) {
   const searchParams = useSearchParams();
   const app = searchParams.get('app') || '';
   const redirectUrl = searchParams.get('redirect') || '';
   const initialEmail = searchParams.get('email') || '';
   const isVerified = searchParams.get('verified') === 'true';
+
+  const authCrossParams = new URLSearchParams();
+  if (redirectUrl) authCrossParams.set('redirect', validateRedirectUrl(redirectUrl));
+  if (app) authCrossParams.set('app', app);
+  const authCrossQuery = authCrossParams.toString() ? `?${authCrossParams.toString()}` : '';
 
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
@@ -45,11 +70,11 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: targetEmail, turnstileToken }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (res.ok && data.success) {
         setResendStatus('Đã gửi lại email kích hoạt! Vui lòng kiểm tra hộp thư (cả mục Spam).');
       } else {
-        setResendStatus(sanitizeAuthError(data.error?.message || 'Không thể gửi email kích hoạt.'));
+        setResendStatus(sanitizeAuthError({ status: res.status, ...data }, 'Không thể gửi email kích hoạt.'));
       }
     } catch {
       setResendStatus('Lỗi kết nối máy chủ.');
@@ -85,7 +110,7 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
         }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
 
       if (!res.ok || !data.success) {
         turnstileRef.current?.reset();
@@ -93,7 +118,7 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
 
         if (data.error?.code === 'DEVICE_LIMIT_EXCEEDED') {
           setBlocked({
-            message: sanitizeAuthError(data.error.message || 'Tài khoản đã đạt giới hạn thiết bị.'),
+            message: sanitizeAuthError({ status: res.status, ...data }, 'Tài khoản đã đạt giới hạn thiết bị.'),
             contactUrl: data.error.contactUrl || '',
           });
           setLoading(false);
@@ -102,12 +127,12 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
 
         if (data.error?.code === 'ACCOUNT_NOT_ACTIVATED') {
           setUnactivatedEmail(data.error?.email || cleanEmail);
-          setErrorMsg(sanitizeAuthError(data.error?.message || 'Tài khoản chưa được kích hoạt qua email.'));
+          setErrorMsg(sanitizeAuthError({ status: res.status, ...data }, 'Tài khoản chưa được kích hoạt qua email.'));
           setLoading(false);
           return;
         }
 
-        setErrorMsg(sanitizeAuthError(data.error?.message || 'Email hoặc mật khẩu không chính xác.'));
+        setErrorMsg(sanitizeAuthError({ status: res.status, ...data }, 'Email hoặc mật khẩu không chính xác.'));
         setLoading(false);
         return;
       }
@@ -115,13 +140,15 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
       // Successful login
       if (redirectUrl) {
         const safeRedirect = validateRedirectUrl(redirectUrl);
-        try {
-          const urlObj = new URL(safeRedirect, window.location.origin);
-          if (data.token) {
+        if (data.token && app !== 'flashcard' && isShopOriginTarget(safeRedirect, defaultShopUrl)) {
+          try {
+            const urlObj = new URL(safeRedirect, window.location.origin);
             urlObj.searchParams.set('sso_token', data.token);
+            window.location.href = urlObj.toString();
+          } catch {
+            window.location.href = safeRedirect;
           }
-          window.location.href = urlObj.toString();
-        } catch {
+        } else {
           window.location.href = safeRedirect;
         }
       } else if (app === 'flashcard' && defaultFlashcardUrl) {
@@ -254,7 +281,7 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
               Mật khẩu
             </label>
             <a
-              href={`/forgot-password${app ? `?app=${app}` : ''}`}
+              href={`/forgot-password${authCrossQuery}`}
               className="text-xs text-brand hover:underline font-medium"
             >
               Quên mật khẩu?
@@ -302,7 +329,7 @@ export default function LoginClient({ defaultFlashcardUrl, defaultShopUrl }: Log
       <div className="mt-6 pt-4 border-t border-gray-200 text-center text-xs text-gray-500">
         Chưa có tài khoản?{' '}
         <a
-          href={`/register${redirectUrl ? '?redirect=' + encodeURIComponent(validateRedirectUrl(redirectUrl)) : ''}`}
+          href={`/register${authCrossQuery}`}
           className="text-brand font-bold hover:underline"
         >
           Đăng ký ngay

@@ -9,8 +9,31 @@ import { getFooterConfig } from './controllers/footerController.js';
 
 dotenv.config();
 
+function validateRequiredEnv(): number {
+  const requiredKeys = [
+    'PORT',
+    'JWT_SECRET',
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SSO_URL',
+    'SHOP_URL',
+  ] as const;
+
+  const missing = requiredKeys.filter((key) => !process.env[key]?.trim());
+  if (missing.length > 0) {
+    throw new Error(`[SSO_ENV_ERROR] Missing required environment variables: ${missing.join(', ')}`);
+  }
+
+  const port = Number(process.env.PORT);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`[SSO_ENV_ERROR] Invalid PORT: "${process.env.PORT}". Must be a valid integer between 1 and 65535.`);
+  }
+
+  return port;
+}
+
 const app = express();
-const PORT = Number(process.env.PORT);
+const PORT = validateRequiredEnv();
 
 app.use(corsMiddleware);
 app.use(cookieParser());
