@@ -94,6 +94,7 @@ export const AdminCategoryCms: React.FC = () => {
   const { categories, products, refreshCatalog, showToast } = useStore();
 
   const [selectedCatSlug, setSelectedCatSlug] = useState<string>('high-school');
+  const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [editingCategory, setEditingCategory] = useState<Partial<CategoryItem>>({
     name: '',
     slug: '',
@@ -107,8 +108,9 @@ export const AdminCategoryCms: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [showLivePreview, setShowLivePreview] = useState<boolean>(false);
 
-  // Đồng bộ category khi chọn từ danh sách
+  // Đồng bộ category khi chọn từ danh sách (bỏ qua khi đang ở chế độ tạo mới)
   useEffect(() => {
+    if (isCreatingNew) return;
     if (categories.length > 0) {
       const found = categories.find((c) => c.slug === selectedCatSlug) || categories[0];
       if (found) {
@@ -125,13 +127,14 @@ export const AdminCategoryCms: React.FC = () => {
         });
       }
     }
-  }, [categories, selectedCatSlug, products]);
+  }, [categories, selectedCatSlug, products, isCreatingNew]);
 
   const blocks: CategoryBlockItem[] = Array.isArray(editingCategory.blocks)
     ? editingCategory.blocks
     : [];
 
   const handleSelectCategory = (cat: CategoryItem) => {
+    setIsCreatingNew(false);
     setSelectedCatSlug(cat.slug);
     const catProds = products.filter((p) => p.category_slug === cat.slug);
     const initialBlocks =
@@ -146,6 +149,8 @@ export const AdminCategoryCms: React.FC = () => {
   };
 
   const handleResetNewCategory = () => {
+    setIsCreatingNew(true);
+    setSelectedCatSlug('');
     const defaultBlocks: CategoryBlockItem[] = [
       {
         id: `cblock_hero_${Date.now()}`,
@@ -376,6 +381,7 @@ export const AdminCategoryCms: React.FC = () => {
       const res = await apiClient.upsertCategory(payloadToSave);
       showToast(res.message);
       await refreshCatalog();
+      setIsCreatingNew(false);
       setSelectedCatSlug(res.category.slug);
       setEditingCategory(res.category);
     } catch (err: any) {
@@ -423,6 +429,9 @@ export const AdminCategoryCms: React.FC = () => {
             }}
             className="border border-gray-300 rounded-sm px-3 py-1.5 text-xs font-bold text-[#e60049] bg-white min-w-[280px]"
           >
+            {isCreatingNew && (
+              <option value="">-- Đang tạo Trang Cấp 1 Mới --</option>
+            )}
             {categories.map((c) => (
               <option key={c.id} value={c.slug}>
                 {c.name} (/{c.slug})
@@ -454,11 +463,11 @@ export const AdminCategoryCms: React.FC = () => {
       {/* Form Cấu hình Chi tiết Trang cấp 1 */}
       <form onSubmit={handleSaveCategory} className="space-y-6">
         {/* Top Header Controls */}
-        <div className="bg-white border border-gray-200 rounded-md p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-white border border-gray-200 rounded-sm p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-extrabold text-[#e60049] uppercase flex items-center gap-2">
-              <span>Quản lý Khối Động Trang Cấp 1 (/{editingCategory.slug || 'category'})</span>
-              <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded">
+            <h2 className="text-sm font-extrabold text-[#e60049] uppercase flex items-center gap-2">
+              <span>[CẤU HÌNH TRANG CẤP 1] - QUẢN LÝ KHỐI ĐỘNG DANH MỤC (/{editingCategory.slug || 'category'})</span>
+              <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded-sm">
                 {blocks.length} KHỐI
               </span>
             </h2>
@@ -471,16 +480,16 @@ export const AdminCategoryCms: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowLivePreview(!showLivePreview)}
-              className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition"
+              className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition cursor-pointer"
             >
-              {showLivePreview ? 'Ẩn Xem trước' : '👁️ Xem trước Trang Cấp 1'}
+              {showLivePreview ? 'Ẩn Xem trước' : 'Xem trước Trang Cấp 1'}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm"
+              className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm cursor-pointer"
             >
-              {saving ? 'Đang lưu...' : '💾 Lưu Cấu Hình Khối'}
+              {saving ? 'Đang lưu...' : 'Lưu Cấu Hình Khối'}
             </button>
           </div>
         </div>
@@ -510,11 +519,11 @@ export const AdminCategoryCms: React.FC = () => {
           <div className="border-b border-gray-100 pb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-[#e60049] text-white">
-                  KHỐI 1: THÔNG TIN CƠ SỞ
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-sm bg-[#e60049] text-white">
+                  KHỐI 1
                 </span>
                 <h2 className="text-sm font-black text-gray-900">
-                  Cấu hình: {editingCategory.name || 'Trang cấp 1 mới'}
+                  [KHỐI 1: THÔNG TIN CƠ SỞ] - CẤU HÌNH: {editingCategory.name || 'Trang cấp 1 mới'}
                 </h2>
               </div>
               <p className="text-xs text-gray-500 mt-1">

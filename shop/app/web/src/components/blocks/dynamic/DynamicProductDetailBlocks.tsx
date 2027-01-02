@@ -242,7 +242,6 @@ export const ProductHeroBlock: React.FC<{
   onBuyNow: (fmt: UiFormatCode) => void;
   onAddToCart: (fmt: UiFormatCode) => void;
 }> = ({ config, product, selectedFormat, onSelectFormat, onBuyNow, onAddToCart }) => {
-  const { isItemInLibrary } = useAuth();
   const { checkOwnershipStatus } = useStore();
   if (!config || config.is_active === false) return null;
 
@@ -450,11 +449,8 @@ export const ProductHeroBlock: React.FC<{
 
       {/* Cảnh báo đã sở hữu trong Tủ sách cá nhân (ngăn chặn) */}
       {isBlocked && (
-        <div className="p-3 bg-amber-50 border border-amber-300 rounded-md flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 font-semibold">
-          <div className="flex items-center gap-2">
-            <span className="text-base">⚠️</span>
-            <span>{ownershipStatus.errorMessage}</span>
-          </div>
+        <div className="p-3 bg-amber-50 border border-amber-300 rounded-sm flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 font-semibold">
+          <span>{ownershipStatus.errorMessage}</span>
           <SmartLink
             to="/my-library"
             className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-1 rounded text-xs transition"

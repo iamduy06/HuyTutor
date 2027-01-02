@@ -757,7 +757,7 @@ export const AdminMediaManager: React.FC = () => {
                       className="p-1 text-center font-bold bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xs transition"
                       title="Xem chi tiết"
                     >
-                      👁️ Xem
+                      Xem
                     </button>
                     <button
                       type="button"
@@ -765,7 +765,7 @@ export const AdminMediaManager: React.FC = () => {
                       className="p-1 text-center font-bold bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xs transition"
                       title="Sao chép link CDN"
                     >
-                      📋 Copy
+                      Copy
                     </button>
                     <button
                       type="button"
@@ -1156,8 +1156,8 @@ export const AdminMediaManager: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-sm shadow-2xl border border-gray-200 max-w-lg w-full p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-sm font-black text-red-600 uppercase flex items-center gap-1.5">
-                <span>⚠️</span> XÁC NHẬN XÓA VĨNH VIỄN TRÊN R2
+              <h3 className="text-sm font-black text-red-600 uppercase">
+                XÁC NHẬN XÓA VĨNH VIỄN TRÊN R2
               </h3>
               <button
                 type="button"
@@ -1189,8 +1189,8 @@ export const AdminMediaManager: React.FC = () => {
             ) : deleteModal.checkError ? (
               <div className="space-y-3">
                 <div className="bg-amber-50 border border-amber-300 p-3 rounded-xs text-xs text-amber-900 space-y-2">
-                  <p className="font-extrabold text-amber-800 uppercase flex items-center gap-1.5">
-                    <span>⚠️</span> LỖI KIỂM TRA THAM CHIẾU AN TOÀN
+                  <p className="font-extrabold text-amber-800 uppercase">
+                    LỖI KIỂM TRA THAM CHIẾU AN TOÀN
                   </p>
                   <p className="text-[11px] leading-relaxed">
                     Không thể kiểm tra tham chiếu của tệp tin do lỗi kết nối:{' '}
@@ -1221,8 +1221,8 @@ export const AdminMediaManager: React.FC = () => {
             ) : deleteModal.inUse ? (
               <div className="space-y-3">
                 <div className="bg-amber-50 border border-amber-300 p-3 rounded-xs text-xs text-amber-900 space-y-1.5">
-                  <p className="font-extrabold text-amber-800 uppercase flex items-center gap-1.5">
-                    <span>⚠️</span> CẢNH BÁO: TỆP TIN ĐANG ĐƯỢC SỬ DỤNG TRÊN WEBSITE!
+                  <p className="font-extrabold text-amber-800 uppercase">
+                    CẢNH BÁO: TỆP TIN ĐANG ĐƯỢC SỬ DỤNG TRÊN WEBSITE!
                   </p>
                   <p className="text-[11px] leading-relaxed">
                     Có <strong>{deleteModal.usages.length} vị trí</strong> đang liên kết trực tiếp tới các tệp tin này.

@@ -305,7 +305,6 @@ export const CustomHtmlBlockEditor: React.FC<CustomHtmlBlockEditorProps> = ({
           <div className="p-4 bg-gray-200/50 flex justify-center min-h-[160px] items-center">
             {!config.html_content || !config.html_content.trim() ? (
               <div className="flex flex-col items-center justify-center py-10 text-gray-400">
-                <span className="text-2xl mb-1.5">👁️</span>
                 <p className="text-xs font-semibold">Chưa có mã nguồn để xem trước</p>
                 <p className="text-[11px] text-gray-400 mt-0.5">
                   Nhập mã HTML/CSS ở trên hoặc bấm &quot;Chọn / Upload nhanh ảnh R2&quot; để xem hiển thị trực tiếp.

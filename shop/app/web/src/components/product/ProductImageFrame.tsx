@@ -229,7 +229,7 @@ const SaleOverlaySvg: React.FC = () => (
         fontFamily="sans-serif"
         letterSpacing="2"
       >
-        ⚡ SIÊU KHUYẾN MÃI
+        SIÊU KHUYẾN MÃI
       </text>
     </g>
   </svg>
@@ -348,7 +348,7 @@ const ChristmasOverlaySvg: React.FC = () => (
         textAnchor="middle"
         fontFamily="sans-serif"
       >
-        ❄️ XMAS SALE
+        XMAS SALE
       </text>
     </g>
   </svg>
@@ -365,7 +365,7 @@ export const ProductImageFrame: React.FC<ProductImageFrameProps> = ({
   customRatioH,
   maxWidthPx,
   objectFit = 'contain',
-  rounded = '2xl',
+  rounded = 'sm',
   showBorder = true,
   borderColor = 'border-gray-200',
   showShadow = true,

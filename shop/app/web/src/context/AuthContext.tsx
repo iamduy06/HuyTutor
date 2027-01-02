@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { apiClient, SESSION_STORAGE_KEY } from '../api/client';
 import { UserProfile, UserLibraryItem, UiFormatCode } from '../types';
+import { getSsoUrl } from '../utils/env';
 
 export type AuthModalTab = 'login' | 'register' | 'forgot';
 
@@ -43,12 +44,27 @@ function isSameUserProfile(a: UserProfile | null, b: UserProfile | null): boolea
     a.role === b.role &&
     a.customerGroup === b.customerGroup &&
     a.schoolOrOrg === b.schoolOrOrg &&
-    a.defaultTaxCccd === b.defaultTaxCccd &&
     a.defaultInvoiceAddress === b.defaultInvoiceAddress &&
     a.isActive === b.isActive &&
     a.lastLoginAt === b.lastLoginAt &&
     a.createdAt === b.createdAt
   );
+}
+
+function normalizeShopUser(raw: any): UserProfile {
+  return {
+    id: String(raw?.id || ''),
+    email: String(raw?.email || ''),
+    fullName: raw?.full_name ?? raw?.fullName ?? '',
+    phone: raw?.phone ?? '',
+    role: String(raw?.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
+    customerGroup: (raw?.customer_group ?? raw?.customerGroup ?? '') as UserProfile['customerGroup'],
+    schoolOrOrg: raw?.school_or_org ?? raw?.schoolOrOrg ?? '',
+    defaultInvoiceAddress: raw?.default_invoice_address ?? raw?.defaultInvoiceAddress ?? '',
+    isActive: raw?.is_active ?? raw?.isActive ?? true,
+    lastLoginAt: raw?.last_login_at ?? raw?.lastLoginAt ?? null,
+    createdAt: raw?.created_at ?? raw?.createdAt ?? '',
+  };
 }
 
 function deriveCookieDomainsFromHost(hostname: string): string[] {
@@ -73,14 +89,6 @@ function deriveCookieDomainsFromHost(hostname: string): string[] {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-function getSsoUrl(): string {
-  const envUrl = import.meta.env.SSO_URL;
-  if (envUrl) {
-    return (envUrl as string).replace(/\/+$/, '');
-  }
-  return '';
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -111,11 +119,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isItemInLibrary = (slugOrId: string, formatCode: UiFormatCode): boolean => {
     if (!userLibrary || userLibrary.length === 0) return false;
     const clean = String(slugOrId || '').toLowerCase().trim();
-    return userLibrary.some(
-      (it) =>
-        ((it.product_slug || (it as any).productSlug || '').toLowerCase().trim() === clean || it.id === clean) &&
-        ((it.format_code || (it as any).formatCode) === formatCode)
-    );
+    if (!clean) return false;
+    return userLibrary.some((it) => {
+      const itemSlug = String(it.product_slug || (it as any).productSlug || '').toLowerCase().trim();
+      const itemProductId = String((it as any).product_id || (it as any).productId || '').toLowerCase().trim();
+      const itemFormat = it.format_code || (it as any).formatCode;
+      return (itemSlug === clean || (Boolean(itemProductId) && itemProductId === clean)) && itemFormat === formatCode;
+    });
   };
 
   useEffect(() => {
@@ -167,20 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 localStorage.setItem(SESSION_STORAGE_KEY, ssoData.token);
                 setSessionToken(ssoData.token);
               }
-              const nextUser: UserProfile = {
-                id: ssoData.user.id,
-                email: ssoData.user.email,
-                fullName: ssoData.user.full_name ? ssoData.user.full_name : '',
-                phone: ssoData.user.phone ? ssoData.user.phone : '',
-                role: String(ssoData.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
-                customerGroup: ssoData.user.customer_group ? ssoData.user.customer_group : 'Học sinh',
-                schoolOrOrg: ssoData.user.school_or_org ? ssoData.user.school_or_org : '',
-                defaultTaxCccd: ssoData.user.default_tax_cccd ? ssoData.user.default_tax_cccd : '',
-                defaultInvoiceAddress: ssoData.user.default_invoice_address ? ssoData.user.default_invoice_address : '',
-                isActive: ssoData.user.is_active,
-                lastLoginAt: ssoData.user.last_login_at,
-                createdAt: ssoData.user.created_at,
-              };
+              const nextUser = normalizeShopUser(ssoData.user);
               setUser((prev) => (isSameUserProfile(prev, nextUser) ? prev : nextUser));
               setIsLoading(false);
               return;
@@ -203,10 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const res = await apiClient.getCurrentUser();
         if (res && res.user) {
-          const nextUser: UserProfile = {
-            ...res.user,
-            role: String(res.user.role || '').toLowerCase() === 'admin' ? 'admin' : 'user',
-          };
+          const nextUser = normalizeShopUser(res.user);
           setUser((prev) => (isSameUserProfile(prev, nextUser) ? prev : nextUser));
           const saved = typeof window !== 'undefined' ? localStorage.getItem(SESSION_STORAGE_KEY) : null;
           if (saved) setSessionToken(saved);
@@ -272,11 +266,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string): Promise<UserProfile> => {
     const res = await apiClient.login(email, password);
+    const normalizedUser = normalizeShopUser(res.user);
     localStorage.setItem(SESSION_STORAGE_KEY, res.token);
     setSessionToken(res.token);
-    setUser(res.user);
+    setUser(normalizedUser);
     setIsAuthModalOpen(false);
-    return res.user;
+    return normalizedUser;
   };
 
   const register = async (payload: {
@@ -288,11 +283,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     schoolOrOrg?: string;
   }): Promise<UserProfile> => {
     const res = await apiClient.register(payload);
+    const normalizedUser = normalizeShopUser(res.user);
     localStorage.setItem(SESSION_STORAGE_KEY, res.token);
     setSessionToken(res.token);
-    setUser(res.user);
+    setUser(normalizedUser);
     setIsAuthModalOpen(false);
-    return res.user;
+    return normalizedUser;
   };
 
   const logout = async () => {

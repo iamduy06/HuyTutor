@@ -793,7 +793,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                           isUploadingLogo ? 'opacity-50 pointer-events-none' : ''
                         }`}
                       >
-                        <span>{isUploadingLogo ? 'Đang tải lên R2...' : '📤 Tải ảnh Logo lên R2'}</span>
+                        <span>{isUploadingLogo ? 'Đang tải lên R2...' : 'Tải ảnh Logo lên R2'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1294,7 +1294,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                                     {uploadingSocialIdx === idx ? (
                                       <span className="text-[#e60049]">Đang tải...</span>
                                     ) : (
-                                      <span>{hasImage ? '🔄 Đổi ảnh' : '📤 Tải ảnh'}</span>
+                                      <span>{hasImage ? 'Đổi ảnh' : 'Tải ảnh'}</span>
                                     )}
                                     <input
                                       type="file"
@@ -1385,7 +1385,7 @@ export const AdminFooterBusinessInfoCms: React.FC<AdminFooterBusinessInfoCmsProp
                   <span>Đang lưu toàn bộ Footer...</span>
                 </>
               ) : (
-                <span>💾 Lưu Toàn Bộ Cấu Hình Footer</span>
+                <span>Lưu Toàn Bộ Cấu Hình Footer</span>
               )}
             </button>
           </div>

@@ -460,7 +460,7 @@ export const BlogAndGiftEditors: React.FC<UniversalBlockEditorProps> = ({
             <label className="block font-bold text-gray-700 mb-1">Chữ Watermark bảo vệ bản quyền</label>
             <input
               type="text"
-              value={cfg.watermark_text || 'TÀI LIỆU QUÀ TẶNG - HUYTUTOR.EDU.VN'}
+              value={cfg.watermark_text || 'TÀI LIỆU QUÀ TẶNG - HUY TUTOR'}
               onChange={(e) => onUpdateConfig({ watermark_text: e.target.value })}
               className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:border-[#e60049] bg-white"
             />

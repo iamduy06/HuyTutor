@@ -48,7 +48,6 @@ export const CheckoutModal: React.FC = () => {
   const isAccountGmail = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(accountEmail);
   const [customerGroup, setCustomerGroup] = useState<CustomerGroupType | ''>('');
   const [needInvoice, setNeedInvoice] = useState(false);
-  const [invoiceTaxOrCccd, setInvoiceTaxOrCccd] = useState('');
   const [invoiceAddress, setInvoiceAddress] = useState('');
   const [flashcardQtyOverride, setFlashcardQtyOverride] = useState<{
     baseSignature: string;
@@ -105,11 +104,6 @@ export const CheckoutModal: React.FC = () => {
       }
 
       // 4. Thông tin xuất hóa đơn VAT: Chỉ điền nếu user đã từng lưu thông tin mặc định
-      if (user.defaultTaxCccd && user.defaultTaxCccd.trim()) {
-        setInvoiceTaxOrCccd(user.defaultTaxCccd.trim());
-      } else {
-        setInvoiceTaxOrCccd('');
-      }
       if (user.defaultInvoiceAddress && user.defaultInvoiceAddress.trim()) {
         setInvoiceAddress(user.defaultInvoiceAddress.trim());
       } else {
@@ -427,12 +421,12 @@ export const CheckoutModal: React.FC = () => {
     e.preventDefault();
     setFormError(null);
 
-    if (effectiveCheckoutItems.length === 0) {
+    if (effectiveCheckoutItemsWithQty.length === 0) {
       setFormError('Không có sản phẩm nào được chọn để thanh toán.');
       return;
     }
 
-    const checkoutFormats = Array.from(new Set(effectiveCheckoutItems.map((it) => it.formatCode)));
+    const checkoutFormats = Array.from(new Set(effectiveCheckoutItemsWithQty.map((it) => it.formatCode)));
     if (checkoutFormats.length > 1) {
       setFormError(
         'Mỗi đơn hàng chỉ được phép thanh toán cho 1 định dạng duy nhất. Vui lòng quay lại giỏ hàng để chọn đồng nhất định dạng.'
@@ -440,8 +434,8 @@ export const CheckoutModal: React.FC = () => {
       return;
     }
 
-    const hasMultipleNonFlashcard = effectiveCheckoutItems.some(
-      (it) => it.formatCode !== 'Flashcard' && (it.quantity || 1) > 1
+    const hasMultipleNonFlashcard = effectiveCheckoutItemsWithQty.some(
+      (it) => it.formatCode !== 'Flashcard' && Number(it.quantity || 1) !== 1
     );
     if (hasMultipleNonFlashcard) {
       setFormError(
@@ -450,15 +444,29 @@ export const CheckoutModal: React.FC = () => {
       return;
     }
 
+    const nonFlashcardItems = effectiveCheckoutItemsWithQty.filter(
+      (it) => it.formatCode !== 'Flashcard'
+    );
+    if (
+      !isFlashcardPackageMode &&
+      nonFlashcardItems.length > 1 &&
+      !(checkoutEvaluation.matchedCombo && !checkoutEvaluation.hasExtraItems)
+    ) {
+      setFormError(
+        'Trừ định dạng Flashcard hoặc gói Combo THPT trọn gói, mỗi đơn hàng chỉ được phép đặt duy nhất 1 tài liệu với số lượng 1.'
+      );
+      return;
+    }
+
     if (!isFlashcardPackageMode) {
-      const hasOwnedItem = effectiveCheckoutItems.some((it) => {
+      const hasOwnedItem = effectiveCheckoutItemsWithQty.some((it) => {
         if (it.isUpgrade) return false;
         if (!isItemInLibrary) return false;
         if (it.formatCode === 'PDF' && isItemInLibrary(it.slug, 'Word')) return true;
         return isItemInLibrary(it.slug, it.formatCode);
       });
       if (hasOwnedItem) {
-        const isWordOwnedPdfRequest = effectiveCheckoutItems.some(
+        const isWordOwnedPdfRequest = effectiveCheckoutItemsWithQty.some(
           (it) => it.formatCode === 'PDF' && isItemInLibrary && isItemInLibrary(it.slug, 'Word')
         );
         if (isWordOwnedPdfRequest) {
@@ -492,8 +500,8 @@ export const CheckoutModal: React.FC = () => {
     }
 
     const effectiveNeedInvoice = isVatInvoiceEnabled && needInvoice;
-    if (effectiveNeedInvoice && (!invoiceTaxOrCccd.trim() || !invoiceAddress.trim())) {
-      setFormError('Vui lòng nhập đầy đủ MST/CCCD và Địa chỉ khi tích chọn Xuất hóa đơn VAT.');
+    if (effectiveNeedInvoice && !invoiceAddress.trim()) {
+      setFormError('Vui lòng nhập đầy đủ Địa chỉ khi tích chọn Xuất hóa đơn VAT.');
       return;
     }
 
@@ -515,7 +523,6 @@ export const CheckoutModal: React.FC = () => {
           customerPhone: customerPhone.trim(),
           customerGroup,
           needInvoice: effectiveNeedInvoice,
-          invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
           invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
           consentOrderProcessing: true,
           consentMarketingEmails: Boolean(consentMarketingEmails),
@@ -534,18 +541,18 @@ export const CheckoutModal: React.FC = () => {
             : `Đã tạo đơn hàng ${fcRes.order.order_code}.`
         );
       } else {
+        const hasComboItems = effectiveCheckoutItemsWithQty.some((it) => Boolean(it.comboPackageId));
         const response = await apiClient.createOrder({
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           customerGroup,
           needInvoice: effectiveNeedInvoice,
-          invoiceTaxOrCccd: effectiveNeedInvoice ? invoiceTaxOrCccd.trim() : '',
           invoiceAddress: effectiveNeedInvoice ? invoiceAddress.trim() : '',
           flashcardQuantity: activeFormat === 'Flashcard' ? flashcardQuantity : null,
           paymentMethod: 'sepay',
           consentOrderProcessing: true,
           consentMarketingEmails: Boolean(consentMarketingEmails),
-          keptOwnedOptionalByCombo,
+          keptOwnedOptionalByCombo: hasComboItems ? keptOwnedOptionalByCombo : undefined,
           items: effectiveCheckoutItemsWithQty.map((it) => ({
             productId: it.slug,
             productTitle: it.title,
@@ -789,33 +796,18 @@ export const CheckoutModal: React.FC = () => {
                   </label>
 
                   {needInvoice && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t border-gray-100">
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                          Mã số thuế hoặc CCCD *
-                        </label>
-                        <input
-                          type="text"
-                          required={needInvoice}
-                          value={invoiceTaxOrCccd}
-                          onChange={(e) => setInvoiceTaxOrCccd(e.target.value)}
-                          placeholder="Nhập MST cơ quan hoặc số CCCD"
-                          className="w-full border border-gray-300 rounded-sm px-3 py-1.5 text-xs focus:outline-none focus:border-[#e60049]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                          Địa chỉ xuất hóa đơn *
-                        </label>
-                        <input
-                          type="text"
-                          required={needInvoice}
-                          value={invoiceAddress}
-                          onChange={(e) => setInvoiceAddress(e.target.value)}
-                          placeholder="Nhập địa chỉ đơn vị / cá nhân"
-                          className="w-full border border-gray-300 rounded-sm px-3 py-1.5 text-xs focus:outline-none focus:border-[#e60049]"
-                        />
-                      </div>
+                    <div className="mt-3 pt-3 border-t border-gray-100">
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Địa chỉ xuất hóa đơn *
+                      </label>
+                      <input
+                        type="text"
+                        required={needInvoice}
+                        value={invoiceAddress}
+                        onChange={(e) => setInvoiceAddress(e.target.value)}
+                        placeholder="Nhập địa chỉ đơn vị / cá nhân"
+                        className="w-full border border-gray-300 rounded-sm px-3 py-1.5 text-xs focus:outline-none focus:border-[#e60049]"
+                      />
                     </div>
                   )}
                 </div>

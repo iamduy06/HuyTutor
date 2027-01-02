@@ -125,7 +125,7 @@ export const AdminProductDetailTab: React.FC<AdminProductDetailTabProps> = ({
               rel="noopener noreferrer"
               className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition"
             >
-              👁️ Xem Trang Chi Tiết
+              Xem Trang Chi Tiết
             </a>
             <button
               type="button"
@@ -133,7 +133,7 @@ export const AdminProductDetailTab: React.FC<AdminProductDetailTabProps> = ({
               disabled={savingDetailBlocks}
               className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm"
             >
-              {savingDetailBlocks ? 'Đang lưu...' : '💾 Lưu Cấu Hình Trang Chi Tiết'}
+              {savingDetailBlocks ? 'Đang lưu...' : 'Lưu Cấu Hình Trang Chi Tiết'}
             </button>
           </div>
         )}
@@ -141,7 +141,6 @@ export const AdminProductDetailTab: React.FC<AdminProductDetailTabProps> = ({
 
       {products.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-sm p-8 text-center shadow-xs">
-          <div className="text-3xl mb-2">📚</div>
           <h3 className="text-sm font-bold text-gray-800 uppercase tracking-tight">
             Kho tài liệu hiện chưa có sản phẩm nào
           </h3>

@@ -468,11 +468,11 @@ export const AdminHomepageCms: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header Controls */}
-      <div className="bg-white border border-gray-200 rounded-md p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white border border-gray-200 rounded-sm p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-extrabold text-[#e60049] uppercase flex items-center gap-2">
-            <span>Quản lý Khối Động Trang Chủ (/)</span>
-            <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded">
+          <h2 className="text-sm font-extrabold text-[#e60049] uppercase flex items-center gap-2">
+            <span>[CẤU HÌNH TRANG CHỦ] - QUẢN LÝ KHỐI ĐỘNG TRANG CHỦ (/)</span>
+            <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded-sm">
               {blocks.length} KHỐI
             </span>
           </h2>
@@ -486,24 +486,24 @@ export const AdminHomepageCms: React.FC = () => {
             type="button"
             onClick={handleResetToOriginal}
             disabled={saving}
-            className="border border-pink-300 hover:border-[#e60049] bg-pink-50 hover:bg-pink-100 text-[#e60049] font-bold text-xs px-3.5 py-2 rounded-sm transition"
+            className="border border-pink-300 hover:border-[#e60049] bg-pink-50 hover:bg-pink-100 text-[#e60049] font-bold text-xs px-3.5 py-2 rounded-sm transition cursor-pointer"
           >
-            🔄 Khôi phục Cấu hình Gốc
+            Khôi phục Cấu hình Gốc
           </button>
           <button
             type="button"
             onClick={() => setIsSideBySide(!isSideBySide)}
-            className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition"
+            className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition cursor-pointer"
           >
-            {isSideBySide ? 'Ẩn Xem trước' : '👁️ Xem trước Trang Chủ'}
+            {isSideBySide ? 'Ẩn Xem trước' : 'Xem trước Trang Chủ'}
           </button>
           <button
             type="button"
             onClick={handleSaveAllLayout}
             disabled={saving}
-            className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm"
+            className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm cursor-pointer"
           >
-            {saving ? 'Đang lưu...' : '💾 Lưu Cấu Hình Khối'}
+            {saving ? 'Đang lưu...' : 'Lưu Cấu Hình Khối'}
           </button>
         </div>
       </div>

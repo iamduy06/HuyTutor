@@ -10,11 +10,11 @@ export const AdminMappingTab: React.FC = () => {
               ĐỐI SOÁT GOOGLE FORM
             </span>
             <h2 className="text-sm font-black text-gray-900 uppercase">
-              [ĐỐI SOÁT GOOGLE FORM] - BẢNG 14 ENTRY IDS ĐƠN HÀNG
+              [ĐỐI SOÁT GOOGLE FORM] - BẢNG 13 ENTRY IDS ĐƠN HÀNG
             </h2>
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            Kiểm tra khớp nối 14 trường dữ liệu đơn hàng và định dạng khi đồng bộ tự động sang Google Sheet (`1FAIpQLSdz1BLDnkEDLz0fWfhkLhB6SknNSVFUI6UDsLU2cEvIKTVN2Q`).
+            Kiểm tra khớp nối 13 trường dữ liệu đơn hàng và định dạng khi đồng bộ tự động sang Google Sheet (`1FAIpQLSdz1BLDnkEDLz0fWfhkLhB6SknNSVFUI6UDsLU2cEvIKTVN2Q`).
           </p>
         </div>
       </div>
@@ -57,26 +57,18 @@ export const AdminMappingTab: React.FC = () => {
             </tr>
             <tr>
               <td className="border p-2">5</td>
-              <td className="border p-2 font-mono font-bold">entry.575498379</td>
-              <td className="border p-2 font-bold">MST / CCCD</td>
-              <td className="border p-2">
-                Chỉ điền khi khách tích chọn `need_invoice = true`, ngược lại gửi trống `""`
-              </td>
-            </tr>
-            <tr className="bg-gray-50">
-              <td className="border p-2">6</td>
               <td className="border p-2 font-mono font-bold">entry.2088729906</td>
               <td className="border p-2 font-bold">Sản phẩm</td>
               <td className="border p-2">Lấy từ `product.google_form_product_name`</td>
             </tr>
-            <tr>
-              <td className="border p-2">7</td>
+            <tr className="bg-gray-50">
+              <td className="border p-2">6</td>
               <td className="border p-2 font-mono font-bold">entry.801296064</td>
               <td className="border p-2 font-bold">Số tiền</td>
               <td className="border p-2">Số tiền thực thu sau chiết khấu Combo</td>
             </tr>
-            <tr className="bg-gray-50">
-              <td className="border p-2">8</td>
+            <tr>
+              <td className="border p-2">7</td>
               <td className="border p-2 font-mono font-bold">entry.906534887</td>
               <td className="border p-2 font-bold">Ghi chú</td>
               <td className="border p-2 font-bold text-[#e60049]">
@@ -84,42 +76,42 @@ export const AdminMappingTab: React.FC = () => {
                 tính &rarr; Trang tính | Thiết kế &rarr; Thiết kế
               </td>
             </tr>
-            <tr>
-              <td className="border p-2">9</td>
+            <tr className="bg-gray-50">
+              <td className="border p-2">8</td>
               <td className="border p-2 font-mono font-bold">entry.1610762805</td>
               <td className="border p-2 font-bold">Gmail</td>
               <td className="border p-2">Gmail khách hàng đã xác thực 2 lớp</td>
             </tr>
-            <tr className="bg-gray-50">
-              <td className="border p-2">10</td>
+            <tr>
+              <td className="border p-2">9</td>
               <td className="border p-2 font-mono font-bold">entry.1680953650</td>
               <td className="border p-2 font-bold">Bạn là... (Nhóm khách hàng)</td>
               <td className="border p-2">
                 Giáo viên công lập / Giáo viên ngoài công lập / Gia sư / Học sinh / Phụ huynh / Chủ trung tâm
               </td>
             </tr>
-            <tr>
-              <td className="border p-2">11</td>
+            <tr className="bg-gray-50">
+              <td className="border p-2">10</td>
               <td className="border p-2 font-mono font-bold">entry.112780521</td>
               <td className="border p-2 font-bold">Trừ điểm tích lũy</td>
               <td className="border p-2">Luôn gửi chuỗi rỗng `""`</td>
             </tr>
-            <tr className="bg-gray-50">
-              <td className="border p-2">12</td>
+            <tr>
+              <td className="border p-2">11</td>
               <td className="border p-2 font-mono font-bold">entry.242891304</td>
               <td className="border p-2 font-bold">Số lượng</td>
               <td className="border p-2">
                 Chỉ điền số lượng tài khoản khi định dạng là `Flashcard`, còn lại để trống `""`
               </td>
             </tr>
-            <tr>
-              <td className="border p-2">13</td>
+            <tr className="bg-gray-50">
+              <td className="border p-2">12</td>
               <td className="border p-2 font-mono font-bold">entry.317416358</td>
               <td className="border p-2 font-bold">Đơn vị khác</td>
               <td className="border p-2">Luôn gửi chuỗi rỗng `""`</td>
             </tr>
-            <tr className="bg-gray-50">
-              <td className="border p-2">14</td>
+            <tr>
+              <td className="border p-2">13</td>
               <td className="border p-2 font-mono font-bold">entry.118891792</td>
               <td className="border p-2 font-bold">Người bán</td>
               <td className="border p-2 font-bold text-[#e60049]">Luôn mặc định là "Website"</td>

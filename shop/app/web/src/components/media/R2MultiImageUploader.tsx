@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { apiClient } from '../../api/client';
 import { useStore } from '../../context/StoreContext';
+import { getClientErrorMessage } from '../../utils/errorHandler';
 
 // Cấu hình worker cho pdfjs-dist
 if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
@@ -235,14 +236,16 @@ export const R2MultiImageUploader: React.FC<R2MultiImageUploaderProps> = ({
     setIsDeletingUrl(url);
     try {
       const res = await apiClient.deleteR2File(url);
-      const next = images.filter((_, idx) => idx !== index);
-      onImagesChange(next);
-      if (!res?.ok || (res.result && !res.result.deleted)) {
+      if (!res?.ok || (res.result && res.result.deleted === false)) {
         showToast(
-          (res as any)?.error || res?.result?.reason || 'Lỗi khi xóa file trên Cloudflare R2.'
+          (res as any)?.error ||
+            res?.result?.reason ||
+            'Lỗi khi xóa file vật lý trên Cloudflare R2. Vui lòng thử lại.'
         );
         return;
       }
+      const next = images.filter((_, idx) => idx !== index);
+      onImagesChange(next);
       const cleanupCount = res?.cleanupReport?.totalCleaned ?? 0;
       if (cleanupCount > 0) {
         showToast(
@@ -252,10 +255,11 @@ export const R2MultiImageUploader: React.FC<R2MultiImageUploaderProps> = ({
         showToast(`Đã xóa vĩnh viễn trang ${index + 1} khỏi Cloudflare R2.`);
       }
     } catch (err: any) {
-      console.warn('Lỗi xóa file trên R2, gỡ khỏi danh sách:', err);
-      const next = images.filter((_, idx) => idx !== index);
-      onImagesChange(next);
-      showToast(`Đã gỡ trang ${index + 1} khỏi danh sách.`);
+      const detailed = getClientErrorMessage(err, true);
+      showToast(
+        detailed ||
+          `Lỗi xóa file vật lý trên Cloudflare R2: ${err?.message || 'Lỗi không xác định'}. Vui lòng thử lại.`
+      );
     } finally {
       setIsDeletingUrl(null);
     }
@@ -288,14 +292,27 @@ export const R2MultiImageUploader: React.FC<R2MultiImageUploaderProps> = ({
     }
 
     setIsUploading(true);
+    const failedUrls: string[] = [];
     for (const u of images) {
-      if (u) {
-        apiClient.deleteR2File(u).catch(() => {});
+      if (!u) continue;
+      try {
+        const res = await apiClient.deleteR2File(u);
+        if (!res?.ok || (res.result && res.result.deleted === false)) {
+          failedUrls.push(u);
+        }
+      } catch {
+        failedUrls.push(u);
       }
     }
-    onImagesChange([]);
+    onImagesChange(failedUrls);
     setIsUploading(false);
-    showToast('Đã xóa toàn bộ các trang ảnh.');
+    if (failedUrls.length === 0) {
+      showToast('Đã xóa toàn bộ các trang ảnh khỏi Cloudflare R2.');
+    } else {
+      showToast(
+        `Đã xóa ${images.length - failedUrls.length} trang; còn ${failedUrls.length} trang xóa thất bại trên R2, vui lòng thử lại.`
+      );
+    }
   };
 
   return (
@@ -391,7 +408,7 @@ export const R2MultiImageUploader: React.FC<R2MultiImageUploaderProps> = ({
               <span className="text-[#e60049] underline font-bold">bấm để chọn file PDF/Ảnh</span>
             </div>
             <p className="text-[11px] text-gray-500">
-              🔥 Hỗ trợ file PDF (tự động render toàn bộ trang sang ảnh A4 độ nét cao) hoặc chọn nhiều ảnh (PNG, JPG, WEBP).
+              Hỗ trợ file PDF (tự động render toàn bộ trang sang ảnh A4 độ nét cao) hoặc chọn nhiều ảnh (PNG, JPG, WEBP).
             </p>
           </div>
         )}

@@ -285,13 +285,12 @@ export const ProductFormatSelectionModal: React.FC = () => {
                 </p>
               </div>
             ) : isBlocked ? (
-              <div className="p-3 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-900 font-semibold flex items-start gap-2">
-                <span className="shrink-0 text-sm">⚠️</span>
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-sm text-[11px] text-amber-900 font-semibold">
                 <span>{ownershipStatus.errorMessage}</span>
               </div>
             ) : (
-              <div className="bg-gray-50 border border-gray-200 rounded p-2.5 text-[11px] text-gray-600 leading-relaxed">
-                ℹ️ Định dạng <strong>{selectedFormat}</strong> là tài liệu số có bản quyền, hệ thống tự động đặt số lượng <strong>1</strong> cho mỗi đơn hàng.
+              <div className="bg-gray-50 border border-gray-200 rounded-sm p-2.5 text-[11px] text-gray-600 leading-relaxed">
+                Định dạng <strong>{selectedFormat}</strong> là tài liệu số có bản quyền, hệ thống tự động đặt số lượng <strong>1</strong> cho mỗi đơn hàng.
               </div>
             )}
           </div>

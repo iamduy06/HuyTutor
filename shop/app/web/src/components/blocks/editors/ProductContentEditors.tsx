@@ -203,7 +203,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
               media_type: 'images',
               images: [],
               watermark_enabled: true,
-              watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+              watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
               default_open: true,
               is_active: true,
               sort_order: 1,
@@ -224,7 +224,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
         media_type: 'images',
         images: [],
         watermark_enabled: true,
-        watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+        watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
         default_open: true,
         is_active: true,
         sort_order: groups.length + 1,
@@ -471,7 +471,7 @@ export const ProductContentEditors: React.FC<UniversalBlockEditorProps> = ({
                   />
                   <input
                     type="text"
-                    value={group.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN'}
+                    value={group.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR'}
                     onChange={(e) =>
                       handleUpdateGroup(groupIdx, { watermark_text: e.target.value })
                     }

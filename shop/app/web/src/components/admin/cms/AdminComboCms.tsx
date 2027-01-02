@@ -283,11 +283,11 @@ export const AdminComboCms: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header Controls */}
-      <div className="bg-white border border-gray-200 rounded-md p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white border border-gray-200 rounded-sm p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-extrabold text-[#e60049] uppercase flex items-center gap-2">
-            <span>Quản lý Khối Động Trang Combo THPT (/combo-thpt)</span>
-            <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded">
+          <h2 className="text-sm font-extrabold text-[#e60049] uppercase flex items-center gap-2">
+            <span>[CẤU HÌNH COMBO THPT] - QUẢN LÝ KHỐI ĐỘNG TRANG COMBO (/combo-thpt)</span>
+            <span className="text-[10px] bg-pink-100 text-[#e60049] font-black px-2 py-0.5 rounded-sm">
               {blocks.length} KHỐI
             </span>
           </h2>
@@ -300,17 +300,17 @@ export const AdminComboCms: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowPreview(!showPreview)}
-            className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition"
+            className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-2 rounded-sm transition cursor-pointer"
           >
-            {showPreview ? 'Ẩn Xem trước' : '👁️ Xem trước Trang Combo'}
+            {showPreview ? 'Ẩn Xem trước' : 'Xem trước Trang Combo'}
           </button>
           <button
             type="button"
             onClick={handleSaveBlocks}
             disabled={saving}
-            className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm"
+            className="bg-[#e60049] hover:bg-[#cc0041] disabled:opacity-50 text-white font-bold text-xs px-5 py-2 rounded-sm transition shadow-sm cursor-pointer"
           >
-            {saving ? 'Đang lưu...' : '💾 Lưu Cấu Hình Khối'}
+            {saving ? 'Đang lưu...' : 'Lưu Cấu Hình Khối'}
           </button>
         </div>
       </div>
@@ -1414,7 +1414,7 @@ export const EditComboSectionsConfig: React.FC<{
                       title={isExpanded ? 'Thu gọn nhóm này' : 'Mở rộng nhóm này'}
                     >
                       <svg
-                        className={`w-3.5 h-3.5 transition-transform duration-150 ${isExpanded ? '' : '-rotate-90'}`}
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"

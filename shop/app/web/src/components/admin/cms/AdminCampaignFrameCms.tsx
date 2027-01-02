@@ -267,16 +267,16 @@ export const AdminCampaignFrameCms: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Action Bar chuẩn: Title trang - Mô tả trang */}
-      <div className="bg-white border border-gray-200 rounded-md p-5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white border border-gray-200 rounded-sm p-5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#e60049] animate-pulse"></span>
             <h2 className="text-sm font-extrabold text-[#e60049] uppercase tracking-wide">
-              Quản Trị Khung Hình & Khung Đè Chiến Dịch (Campaign Overlay CMS)
+              [CẤU HÌNH KHUNG VIỀN CAMPAIGN] - QUẢN TRỊ KHUNG HÌNH &amp; KHUNG ĐÈ CHIẾN DỊCH
             </h2>
           </div>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl leading-relaxed">
-            Quy chuẩn khung hình bo tròn 16px, viền xám, đổ bóng 3D, hỗ trợ thiết kế full tấm.
+            Quy chuẩn khung hình vuông vức/bo góc linh hoạt, viền xám, đổ bóng 3D, hỗ trợ thiết kế full tấm.
             Bật/tắt lớp khung đè sự kiện (Tết, Sale, Mùa thi, Giáng Sinh) tức thì cho toàn bộ website
             hoặc chỉ định đích danh từng tuyến đường slug/sản phẩm mà không cần sửa ảnh gốc.
           </p>
@@ -285,12 +285,10 @@ export const AdminCampaignFrameCms: React.FC = () => {
         <button
           onClick={handleSave}
           disabled={isSaving}
-          className="bg-white hover:bg-gray-100 text-[#e60049] border border-[#e60049]/30 font-bold text-xs px-5 py-2.5 rounded-md shadow-xs transition flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-70"
+          className="bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-5 py-2.5 rounded-sm shadow-xs transition flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-70"
         >
-          {isSaving ? (
+          {isSaving && (
             <span className="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full" />
-          ) : (
-            <span>💾</span>
           )}
           <span>{isSaving ? 'Đang lưu...' : 'Lưu Thay Đổi'}</span>
         </button>
@@ -380,23 +378,25 @@ export const AdminCampaignFrameCms: React.FC = () => {
             {config.frame_type === 'preset' ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                 {[
-                  { id: 'tet', label: 'Tết & Năm Mới', icon: '🌸', desc: 'Hoa mai, hoa đào, ruy băng vàng' },
-                  { id: 'sale', label: 'Mega Sale / Hot Deal', icon: '🔥', desc: 'Viền Neon, nhãn -25%' },
-                  { id: 'exam', label: 'Mùa Thi & Ôn Luyện', icon: '🎓', desc: 'Cúp vàng, ma trận 2026' },
-                  { id: 'christmas', label: 'Giáng Sinh / Đông', icon: '❄️', desc: 'Bông tuyết, nơ đỏ, thông' },
+                  { id: 'tet', label: 'Tết & Năm Mới', tag: 'TET', desc: 'Hoa mai, hoa đào, ruy băng vàng' },
+                  { id: 'sale', label: 'Mega Sale / Hot Deal', tag: 'SALE', desc: 'Viền Neon, nhãn -25%' },
+                  { id: 'exam', label: 'Mùa Thi & Ôn Luyện', tag: 'EXAM', desc: 'Cúp vàng, ma trận 2026' },
+                  { id: 'christmas', label: 'Giáng Sinh / Đông', tag: 'XMAS', desc: 'Bông tuyết, nơ đỏ, thông' },
                 ].map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => updateField('preset_name', item.id as CampaignFramePreset)}
-                    className={`p-3 rounded-md border text-left transition flex flex-col justify-between h-28 cursor-pointer ${
+                    className={`p-3 rounded-sm border text-left transition flex flex-col justify-between h-24 cursor-pointer ${
                       config.preset_name === item.id
                         ? 'border-[#e60049] bg-pink-50/50 shadow-xs ring-2 ring-[#e60049]/20'
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
                     <div>
-                      <div className="text-xl mb-1">{item.icon}</div>
+                      <span className="inline-block text-[10px] font-black uppercase px-1.5 py-0.5 rounded-sm bg-gray-100 text-gray-700 mb-1.5">
+                        {item.tag}
+                      </span>
                       <div className="text-xs font-bold text-gray-900 leading-tight">
                         {item.label}
                       </div>
@@ -1316,8 +1316,8 @@ export const AdminCampaignFrameCms: React.FC = () => {
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-white border border-gray-200 rounded-md p-5 shadow-xs sticky top-4 space-y-5">
             <div className="border-b border-gray-100 pb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                <span>👁️</span> Sandbox Xem Trước & Thử Nghiệm Tỷ Lệ
+              <h3 className="text-sm font-bold text-gray-900">
+                Sandbox Xem Trước &amp; Thử Nghiệm Tỷ Lệ
               </h3>
               <span className="text-[10px] bg-green-100 text-green-700 font-bold px-2 py-0.5 rounded-full">
                 Live Preview

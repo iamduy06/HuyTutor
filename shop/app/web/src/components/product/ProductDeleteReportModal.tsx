@@ -55,8 +55,7 @@ export const ProductDeleteReportModal: React.FC<ProductDeleteReportModalProps> =
             /* BƯỚC 1: XÁC NHẬN TRƯỚC KHI XÓA                                */
             /* ============================================================== */
             <div className="space-y-4">
-              <div className="flex items-start gap-3.5 bg-red-50 border border-red-200 rounded p-3 text-red-900">
-                <span className="text-xl">⚠️</span>
+              <div className="bg-red-50 border border-red-200 rounded-sm p-3 text-red-900">
                 <div className="space-y-1">
                   <p className="font-extrabold text-xs">Cảnh báo hành động xóa vĩnh viễn tài liệu:</p>
                   <p className="text-[11px] text-red-700">

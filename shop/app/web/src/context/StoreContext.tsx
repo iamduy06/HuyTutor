@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
+import { cartSerialization } from './cartSerialization';
 import {
   CartItem,
   CategoryItem,
@@ -251,7 +252,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const openAuthPrompt = (items: CartItem[]) => {
     setPendingCheckoutItems(items);
-    savePendingCheckout(items, 'cart');
     setIsAuthPromptOpen(true);
   };
 
@@ -307,7 +307,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsCheckoutOpen(true);
   };
 
-  // Auto-resume checkout when authenticated
+  // Auto-resume checkout when authenticated and library + catalog are ready
   useEffect(() => {
     if (!user) {
       hasResumedPendingRef.current = false;
@@ -315,6 +315,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setIsAuthPromptOpen(false);
     setPendingCheckoutItems([]);
+    if (!isLibraryLoaded || !catalog.hasInitialHydrated) {
+      return;
+    }
     if (!hasResumedPendingRef.current) {
       if (typeof window === 'undefined') return;
       try {
@@ -328,7 +331,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setFlashcardPurchaseRequest(parsed.flashcardPurchaseRequest);
           }
           if (items.length > 0) {
-            cartOps.setCheckoutItems(items);
+            const resumedItems =
+              !parsed?.flashcardPurchaseRequest && catalog.products.length > 0
+                ? cartSerialization.hydrateCompactCart(
+                    cartSerialization.compactCart(items),
+                    catalog.products,
+                    isItemInLibrary,
+                    catalog.comboPackages
+                  )
+                : items;
+            cartOps.setCheckoutItems(resumedItems);
             setIsCheckoutOpen(true);
             showToast('Đã khôi phục đơn hàng, bạn có thể tiếp tục thanh toán.');
           }
@@ -337,7 +349,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
       }
     }
-  }, [user]);
+  }, [user, isLibraryLoaded, catalog.hasInitialHydrated, catalog.products, catalog.comboPackages]);
 
   // Phím tắt Ctrl+K mở tìm kiếm
   useEffect(() => {

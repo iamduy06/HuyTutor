@@ -1053,7 +1053,6 @@ export interface OrderRecord {
   selected_format: UiFormatCode;
   flashcard_quantity: number | null;
   need_invoice: boolean;
-  invoice_tax_or_cccd: string;
   invoice_address: string;
   subtotal_amount: number;
   discount_percent: number;
@@ -1421,9 +1420,8 @@ export interface UserProfile {
   fullName: string;
   phone: string;
   role: 'user' | 'admin' | 'subadmin';
-  customerGroup: CustomerGroupType | 'Giáo viên' | 'Khác';
+  customerGroup: CustomerGroupType | 'Giáo viên' | 'Khác' | '';
   schoolOrOrg: string;
-  defaultTaxCccd: string;
   defaultInvoiceAddress: string;
   isActive: boolean;
   lastLoginAt: string | null;

@@ -523,7 +523,7 @@ function renderCustomPageMarkdown(page: PublicCustomPage, origin: string): strin
   const lines: string[] = [
     `# ${page.title}`,
     '',
-    `- **Canonical URL**: ${origin}/p/${encodeURIComponent(page.slug)}`,
+    `- **Canonical URL**: ${origin}/${encodeURIComponent(page.slug)}`,
   ];
   if (page.updated_at) {
     lines.push(`- **Updated**: ${page.updated_at}`);

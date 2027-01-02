@@ -647,7 +647,7 @@ export function createDefaultUniversalBlock(
             media_type: 'images',
             images: [],
             watermark_enabled: true,
-            watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+            watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
             is_active: true,
             sort_order: 1,
           },
@@ -682,7 +682,7 @@ export function createDefaultUniversalBlock(
       config = {
         text: 'Tham gia nhóm Thảo luận & Hỗ trợ chuyên môn giáo viên tiếng Anh trên Facebook',
         cta_button_text: 'Tham gia ngay',
-        cta_button_link: 'https://web.facebook.com/huytutor',
+        cta_button_link: '',
         is_active: true,
       } as HomepageNoticeTextConfig;
       break;
@@ -791,7 +791,7 @@ export function createDefaultUniversalBlock(
         subtitle: 'File PDF có đáp án chi tiết',
         download_url: '',
         preview_images: [],
-        watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+        watermark_text: 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
         is_active: true,
       };
       break;
@@ -989,7 +989,7 @@ export const DEFAULT_HOMEPAGE_BLOCKS: HomepageBlockItem[] = [
     config: {
       text: 'Tham gia nhóm Thảo luận & Hỗ trợ chuyên môn giáo viên tiếng Anh trên Facebook',
       cta_button_text: 'Tham gia ngay',
-      cta_button_link: 'https://web.facebook.com/huytutor',
+      cta_button_link: '',
       is_active: true,
     } as HomepageNoticeTextConfig,
   },

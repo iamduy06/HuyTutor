@@ -297,7 +297,7 @@ const CategoriesGridBlockEditor: React.FC<{
                         : 'bg-gray-100 text-gray-400 border-gray-300'
                     }`}
                   >
-                    {it.is_active !== false ? '👁️ Hiển thị' : '🚫 Đang ẩn'}
+                    {it.is_active !== false ? 'Hiển thị' : 'Đang ẩn'}
                   </button>
 
                   <button
@@ -668,7 +668,7 @@ const SectionGroupsBlockEditor: React.FC<{
                       : 'bg-gray-100 text-gray-400 border-gray-300'
                   }`}
                 >
-                  {sec.is_active !== false ? '👁️ Hiển thị' : '🚫 Đang ẩn'}
+                  {sec.is_active !== false ? 'Hiển thị' : 'Đang ẩn'}
                 </button>
 
                 <button
@@ -838,7 +838,7 @@ const SectionGroupsBlockEditor: React.FC<{
                                 : 'bg-gray-100 text-gray-400 border-gray-300'
                             }`}
                           >
-                            {it.is_active !== false ? '👁️' : '🚫'}
+                            {it.is_active !== false ? 'Hiện' : 'Ẩn'}
                           </button>
                           <button
                             type="button"

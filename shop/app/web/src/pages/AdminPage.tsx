@@ -204,7 +204,7 @@ export const AdminPage: React.FC = () => {
         : undefined,
     },
     { tab: 'orders', label: '10. Quản lý Đơn hàng', badge: orders.length },
-    { tab: 'mapping', label: '11. Đối soát & Tự động', badge: '14 Entry' },
+    { tab: 'mapping', label: '11. Đối soát & Tự động', badge: '13 Entry' },
     { tab: 'users', label: '12. Thành viên & Phân quyền', badge: adminUsers.length },
     { tab: 'media', label: '13. Quản lý Media R2', badge: 'Cloudflare R2' },
     { tab: 'blog_cms', label: '14. Blog & Bài viết', badge: 'Blog CMS' },
@@ -217,7 +217,7 @@ export const AdminPage: React.FC = () => {
         <div className="max-w-[1520px] mx-auto flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider opacity-90">
-              HỆ THỐNG QUẢN TRỊ TRUNG TÂM • HUYTUTOR.EDU.VN
+              HỆ THỐNG QUẢN TRỊ TRUNG TÂM • HUY TUTOR
             </div>
             <h1 className="text-lg sm:text-xl font-extrabold mt-0.5">
               Trang Quản trị Hệ thống Huy Tutor

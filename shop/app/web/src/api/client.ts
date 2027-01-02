@@ -109,6 +109,34 @@ export function buildAuthHeaders(extra?: HeadersInit): Record<string, string> {
   return headers;
 }
 
+async function parseJsonResponseSafely(
+  response: Response,
+  fallbackError: string
+): Promise<any> {
+  const rawText = await response.text();
+  if (!rawText) {
+    if (!response.ok) {
+      const err = new Error(`HTTP ${response.status}: ${response.statusText || fallbackError}`) as Error & {
+        status?: number;
+      };
+      err.status = response.status;
+      throw err;
+    }
+    return {};
+  }
+
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    const snippet = rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const err = new Error(
+      `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}${snippet ? `: ${snippet}` : ''}`
+    ) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
+  }
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const isSafeToRetry = !init?.method || init.method.toUpperCase() === 'GET';
   const maxAttempts = isSafeToRetry ? 3 : 1;
@@ -127,7 +155,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
         }),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponseSafely(response, `HTTP Error ${response.status}`);
       if (!response.ok || data.ok === false) {
         const err = new Error(data.error || `HTTP Error ${response.status}`) as Error & {
           status?: number;
@@ -280,9 +308,8 @@ export const apiClient = {
   async updateUserProfile(payload: {
     fullName?: string;
     phone?: string;
-    customerGroup?: CustomerGroupType | 'Giáo viên' | 'Khác';
+    customerGroup?: CustomerGroupType | 'Giáo viên' | 'Khác' | '';
     schoolOrOrg?: string;
-    defaultTaxCccd?: string;
     defaultInvoiceAddress?: string;
   }): Promise<{
     ok: boolean;
@@ -405,7 +432,6 @@ export const apiClient = {
     customerPhone: string;
     customerGroup: CustomerGroupType;
     needInvoice: boolean;
-    invoiceTaxOrCccd: string;
     invoiceAddress: string;
     flashcardQuantity?: number | null;
     paymentMethod: 'sepay';
@@ -446,27 +472,6 @@ export const apiClient = {
     quote: UpgradeQuote;
   }> {
     return requestJson(`/api/orders/upgrade-quote?slug=${encodeURIComponent(slug)}`);
-  },
-
-  async simulatePaymentSuccess(orderCode: string): Promise<{
-    ok: boolean;
-    order: OrderRecord;
-    googleFormSync: {
-      orderCode: string;
-      allSuccess: boolean;
-      submissions: Array<{
-        productName: string;
-        mappedFormatNote: string;
-        httpStatus: number;
-        isSuccess: boolean;
-        payload: Record<string, string>;
-      }>;
-    };
-  }> {
-    return requestJson('/api/webhook/simulate-payment', {
-      method: 'POST',
-      body: JSON.stringify({ orderCode }),
-    });
   },
 
   // ====================================================================
@@ -547,7 +552,7 @@ export const apiClient = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonResponseSafely(response, 'Lỗi tải file lên Cloudflare R2.');
     if (!response.ok || data.ok === false) {
       const err = new Error(data.error || 'Lỗi tải file lên Cloudflare R2.') as Error & {
         status?: number;
@@ -598,7 +603,6 @@ export const apiClient = {
     uploadUrl: string;
     publicUrl: string;
     objectKey: string;
-    isSimulated: boolean;
   }> {
     return requestJson('/api/admin/upload-presign', {
       method: 'POST',
@@ -621,7 +625,7 @@ export const apiClient = {
   /**
    * Duyệt thanh toán thủ công cho đơn hàng pending (Admin Manual Approval)
    * POST /api/admin/orders/:orderCode/manual-payment
-   * Cập nhật payment_status='paid', paid_at, cấp tủ sách và bắn 14 Entry Google Form
+   * Cập nhật payment_status='paid', paid_at, cấp tủ sách và bắn 13 Entry Google Form
    */
   async manualConfirmOrderPayment(
     orderCode: string,
@@ -779,7 +783,7 @@ export const apiClient = {
       body: formData,
     });
 
-    const data = await response.json();
+    const data = await parseJsonResponseSafely(response, 'Lỗi tải tệp tin lên kho Media R2.');
     if (!response.ok || data.ok === false) {
       const err = new Error(data.error || 'Lỗi tải tệp tin lên kho Media R2.') as Error & {
         status?: number;
@@ -1030,7 +1034,6 @@ export const apiClient = {
     customerPhone?: string;
     customerGroup: CustomerGroupType;
     needInvoice?: boolean;
-    invoiceTaxOrCccd?: string;
     invoiceAddress?: string;
     consentOrderProcessing: boolean;
     consentMarketingEmails?: boolean;

@@ -3,14 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
 import { SmartLink } from './SmartLink';
-
-function getSsoUrl(): string {
-  const envUrl = import.meta.env.SSO_URL;
-  if (envUrl) {
-    return (envUrl as string).replace(/\/+$/, '');
-  }
-  return '';
-}
+import { getSsoUrl } from '../../utils/env';
 
 export const Header: React.FC = () => {
   const {
@@ -262,14 +255,16 @@ export const Header: React.FC = () => {
                       Tủ sách của tôi
                     </Link>
 
-                    <a
-                      href={`${getSsoUrl()}/devices`}
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center justify-between px-3 py-2 text-gray-700 hover:bg-[#fff5f7] hover:text-[#e60049] font-semibold"
-                    >
-                      <span>Quản lý thiết bị &amp; Phiên</span>
-                      <span className="text-[10px] bg-pink-100 text-[#e60049] font-extrabold px-1.5 py-0.5 rounded">SSO</span>
-                    </a>
+                    {getSsoUrl() && (
+                      <a
+                        href={`${getSsoUrl()}/devices`}
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center justify-between px-3 py-2 text-gray-700 hover:bg-[#fff5f7] hover:text-[#e60049] font-semibold"
+                      >
+                        <span>Quản lý thiết bị &amp; Phiên</span>
+                        <span className="text-[10px] bg-pink-100 text-[#e60049] font-extrabold px-1.5 py-0.5 rounded">SSO</span>
+                      </a>
+                    )}
 
                     {isAdmin && (
                       <Link

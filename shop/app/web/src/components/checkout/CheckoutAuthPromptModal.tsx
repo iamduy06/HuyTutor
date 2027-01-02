@@ -9,14 +9,7 @@ import {
   UiFormatCode,
 } from '../../types';
 import { comboPricingEngine } from '../../domain/pricing/comboPricingEngine';
-
-function getSsoUrl(): string {
-  const envUrl = import.meta.env.SSO_URL;
-  if (envUrl) {
-    return (envUrl as string).replace(/\/+$/, '');
-  }
-  return '';
-}
+import { getSsoUrl } from '../../utils/env';
 
 export interface CheckoutAuthPromptModalProps {
   isOpen?: boolean;

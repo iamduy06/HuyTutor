@@ -1700,6 +1700,7 @@ export async function resolveRouteSeoData(
       )?.page;
 
     if (matched && matched.is_active !== false) {
+      canonicalUrl = `${origin}/${encodeURIComponent(matched.slug)}`;
       title = formatDocumentTitle(brandName, matched.title);
       const blocksHtml = extractCustomPageTextHtml(matched);
       description = truncateDescription(
@@ -2209,6 +2210,7 @@ export async function resolveRouteSeoData(
         )?.page;
 
       if (matchedPage && matchedPage.is_active !== false) {
+        canonicalUrl = `${origin}/${encodeURIComponent(matchedPage.slug)}`;
         title = formatDocumentTitle(brandName, matchedPage.title);
         const blocksHtml = extractCustomPageTextHtml(matchedPage);
         description = truncateDescription(

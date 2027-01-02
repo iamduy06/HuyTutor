@@ -1,4 +1,5 @@
 import { getClientErrorMessage, sanitizeClientRejectionReason } from '../utils/errorHandler';
+import { getSsoUrl } from '../utils/env';
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
@@ -17,14 +18,6 @@ import {
 } from '../types';
 
 type LibraryTab = 'library' | 'orders' | 'profile';
-
-function getSsoUrl(): string {
-  const envUrl = import.meta.env.SSO_URL;
-  if (envUrl) {
-    return (envUrl as string).replace(/\/+$/, '');
-  }
-  return '';
-}
 
 export const MyLibraryPage: React.FC = () => {
   const { user, isAdmin, logout, logoutAllDevices, setUserState } = useAuth();
@@ -53,10 +46,9 @@ export const MyLibraryPage: React.FC = () => {
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [customerGroup, setCustomerGroup] = useState<
-    CustomerGroupType | 'Giáo viên' | 'Khác'
-  >(user?.customerGroup || 'Giáo viên công lập');
+    CustomerGroupType | 'Giáo viên' | 'Khác' | ''
+  >(user?.customerGroup || '');
   const [schoolOrOrg, setSchoolOrOrg] = useState(user?.schoolOrOrg || '');
-  const [defaultTaxCccd, setDefaultTaxCccd] = useState(user?.defaultTaxCccd || '');
   const [defaultInvoiceAddress, setDefaultInvoiceAddress] = useState(
     user?.defaultInvoiceAddress || ''
   );
@@ -113,9 +105,8 @@ export const MyLibraryPage: React.FC = () => {
     if (user) {
       setFullName(user.fullName || '');
       setPhone(user.phone || '');
-      setCustomerGroup(user.customerGroup || 'Giáo viên công lập');
+      setCustomerGroup(user.customerGroup || '');
       setSchoolOrOrg(user.schoolOrOrg || '');
-      setDefaultTaxCccd(user.defaultTaxCccd || '');
       setDefaultInvoiceAddress(user.defaultInvoiceAddress || '');
     }
   }, [user]);
@@ -136,7 +127,6 @@ export const MyLibraryPage: React.FC = () => {
         phone,
         customerGroup,
         schoolOrOrg,
-        defaultTaxCccd,
         defaultInvoiceAddress,
       });
       setUserState(res.user);
@@ -608,11 +598,12 @@ export const MyLibraryPage: React.FC = () => {
                       value={customerGroup}
                       onChange={(e) =>
                         setCustomerGroup(
-                          e.target.value as CustomerGroupType | 'Giáo viên' | 'Khác'
+                          e.target.value as CustomerGroupType | 'Giáo viên' | 'Khác' | ''
                         )
                       }
                       className="w-full border border-gray-300 rounded-sm px-3 py-2 text-xs bg-white focus:outline-none focus:border-[#e60049]"
                     >
+                      <option value="">-- Chọn đối tượng --</option>
                       {CUSTOMER_GROUP_OPTIONS.map((grp) => (
                         <option key={grp} value={grp}>
                           {grp}
@@ -637,15 +628,21 @@ export const MyLibraryPage: React.FC = () => {
                   Đổi mật khẩu bảo mật
                 </h2>
                 <div className="pt-2">
-                  <a
-                    href={`${getSsoUrl()}/change-password?redirect=${encodeURIComponent(
-                      typeof window !== 'undefined' ? window.location.href : ''
-                    )}`}
-                    className="inline-flex items-center gap-2 bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-5 py-2.5 rounded-sm transition"
-                  >
-                    <span>Ấn vào đây để đổi mật khẩu</span>
-                    <span>→</span>
-                  </a>
+                  {getSsoUrl() ? (
+                    <a
+                      href={`${getSsoUrl()}/change-password?redirect=${encodeURIComponent(
+                        typeof window !== 'undefined' ? window.location.href : ''
+                      )}`}
+                      className="inline-flex items-center gap-2 bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-5 py-2.5 rounded-sm transition"
+                    >
+                      <span>Ấn vào đây để đổi mật khẩu</span>
+                      <span>→</span>
+                    </a>
+                  ) : (
+                    <p className="text-xs text-gray-500">
+                      Cổng đổi mật khẩu SSO hiện chưa được cấu hình hoặc tạm thời không khả dụng.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

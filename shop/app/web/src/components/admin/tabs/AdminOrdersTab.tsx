@@ -150,7 +150,8 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
 
     for (const ord of filteredOrders) {
       const amount = Number(ord.total_amount) || 0;
-      if (ord.payment_status === 'paid') {
+      const isPaid = ord.payment_status === 'paid';
+      if (isPaid) {
         paidRev += amount;
         paidCount++;
         if (ord.google_form_submitted) {
@@ -165,12 +166,16 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       }
 
       paymentBreakdown.sepay.count++;
-      paymentBreakdown.sepay.revenue += amount;
+      if (isPaid) {
+        paymentBreakdown.sepay.revenue += amount;
+      }
 
       const fmt = ord.selected_format || 'Word';
       if (!formatBreakdown[fmt]) formatBreakdown[fmt] = { count: 0, revenue: 0 };
       formatBreakdown[fmt].count++;
-      formatBreakdown[fmt].revenue += amount;
+      if (isPaid) {
+        formatBreakdown[fmt].revenue += amount;
+      }
 
       const grp = ord.customer_group || 'Khác';
       customerGroupBreakdown[grp] = (customerGroupBreakdown[grp] || 0) + 1;
@@ -319,7 +324,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
               {orderStats.pendingCount} đơn
             </div>
             <div className="text-[10px] font-bold text-rose-600">
-              {orderStats.pendingCount > 0 ? '⚠️ Cần kiểm tra bank' : '✓ Đã đối soát hết'}
+              {orderStats.pendingCount > 0 ? 'Cần kiểm tra bank' : 'Đã đối soát hết'}
             </div>
           </div>
 
@@ -432,7 +437,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
               </h2>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Điều khiển việc hiển thị mục &ldquo;Yêu cầu xuất hóa đơn VAT điện tử&rdquo; (MST/CCCD &amp; Địa chỉ) tại cửa sổ Thanh toán của khách hàng.
+              Điều khiển việc hiển thị mục &ldquo;Yêu cầu xuất hóa đơn VAT điện tử&rdquo; (Địa chỉ) tại cửa sổ Thanh toán của khách hàng.
             </p>
           </div>
           <button
@@ -476,7 +481,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 QUẢN LÝ ĐƠN HÀNG
               </span>
               <h2 className="text-xs sm:text-sm font-black text-gray-900 uppercase">
-                [DANH SÁCH ĐƠN HÀNG] - [THEO DÕI KHÁCH HÀNG, DUYỆT THANH TOÁN THỦ CÔNG, TỪ CHỐI ĐƠN VÀ ĐỒNG BỘ 14 ENTRY GOOGLE FORM]
+                [DANH SÁCH ĐƠN HÀNG] - [THEO DÕI KHÁCH HÀNG, DUYỆT THANH TOÁN THỦ CÔNG, TỪ CHỐI ĐƠN VÀ ĐỒNG BỘ 13 ENTRY GOOGLE FORM]
               </h2>
             </div>
             <p className="text-xs text-gray-500 mt-1">
@@ -566,8 +571,6 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                     <td className="border border-gray-200 p-2.5 text-[11px]">
                       {ord.need_invoice ? (
                         <span className="text-gray-800">
-                          MST/CCCD: {ord.invoice_tax_or_cccd}
-                          <br />
                           Đ/c: {ord.invoice_address}
                         </span>
                       ) : (
@@ -602,7 +605,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                       <div className="text-[10px] mt-1">
                         Form:{' '}
                         <strong>
-                          {ord.google_form_submitted ? 'Đã gửi 14 Entry' : 'Chưa gửi'}
+                          {ord.google_form_submitted ? 'Đã gửi 13 Entry' : 'Chưa gửi'}
                         </strong>
                       </div>
                     </td>
@@ -629,7 +632,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                             onClick={() => setSelectedOrderForPayment(ord)}
                             className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] px-2.5 py-1 rounded-sm shadow-xs transition inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <span>⚡</span> Duyệt TT
+                            Duyệt TT
                           </button>
                           <button
                             type="button"
@@ -711,7 +714,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
         {inspectedPayload && (
           <div className="bg-gray-900 text-emerald-400 p-4 rounded-md text-xs font-mono overflow-x-auto">
             <div className="text-white font-sans font-bold mb-2">
-              Payload 14 Entry vừa gửi tới Google Form (`formResponse`):
+              Payload 13 Entry vừa gửi tới Google Form (`formResponse`):
             </div>
             <pre>{JSON.stringify(inspectedPayload, null, 2)}</pre>
           </div>

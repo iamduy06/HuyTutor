@@ -95,18 +95,22 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
     setIsDeleting(true);
     try {
       const res = await apiClient.deleteR2File(imageUrl);
-      if (!res?.ok || (res.result && !res.result.deleted)) {
-        const errorReason = (res as any)?.error || res?.result?.reason || 'Lỗi khi xóa file trên Cloudflare R2.';
+      if (!res?.ok || (res.result && res.result.deleted === false)) {
+        const errorReason =
+          (res as any)?.error ||
+          res?.result?.reason ||
+          'Lỗi khi xóa file vật lý trên Cloudflare R2. Vui lòng thử lại.';
         showToast(errorReason);
-        onUrlChange('');
         return;
       }
       onUrlChange('');
       showToast(successDeleteToast || 'Đã xoá ảnh thành công');
     } catch (err: any) {
       const detailed = getClientErrorMessage(err, true);
-      showToast(detailed || `Lỗi xóa file vật lý trên Cloudflare R2: ${err?.message || 'Lỗi không xác định'}. Vui lòng thử lại.`);
-      onUrlChange('');
+      showToast(
+        detailed ||
+          `Lỗi xóa file vật lý trên Cloudflare R2: ${err?.message || 'Lỗi không xác định'}. Vui lòng thử lại.`
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -171,7 +175,7 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
                 isDragOver ? 'border-[#e60049] bg-pink-50/40' : 'border-gray-300'
               } hover:border-[#e60049] text-gray-700 font-bold rounded-sm cursor-pointer shadow-2xs transition`}
             >
-              <span>🔄 Thay ảnh khác</span>
+              <span>Thay ảnh khác</span>
               <input
                 type="file"
                 accept="image/*"
@@ -214,7 +218,7 @@ export const R2ImageUploader: React.FC<R2ImageUploaderProps> = ({
                 Đang tải lên Cloudflare R2...
               </span>
             ) : (
-              <span>📤 Chọn ảnh tải lên Cloudflare R2</span>
+              <span>Chọn ảnh tải lên Cloudflare R2</span>
             )}
             <input
               type="file"

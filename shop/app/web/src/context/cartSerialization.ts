@@ -128,7 +128,7 @@ function hydrateCompactCart(
     let upgradeOffset = 0;
     let isUpgrade = false;
 
-    if (compact.isUpgrade && isItemInLibrary) {
+    if (isItemInLibrary) {
       const ownsWord = isItemInLibrary(p.slug, 'Word');
       const ownsPdf = isItemInLibrary(p.slug, 'PDF');
       if (compact.formatCode === 'Word' && ownsPdf && !ownsWord) {

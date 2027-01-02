@@ -450,7 +450,7 @@ export function useCartOperations({
                 );
                 const title = p?.title || item.productId;
                 showToastRef.current(
-                  `⚠️ Bạn đã sở hữu tài liệu "${title}" (${item.formatCode}) trong Tủ sách cá nhân.`
+                  `Bạn đã sở hữu tài liệu "${title}" (${item.formatCode}) trong Tủ sách cá nhân.`
                 );
               }
             }
@@ -607,7 +607,7 @@ export function useCartOperations({
     const status = checkOwnershipStatus(product.slug, formatCode);
 
     if (!status.canPurchase) {
-      showToast(`⚠️ ${status.errorMessage}`);
+      showToast(status.errorMessage || 'Bạn đã sở hữu tài liệu này trong Tủ sách cá nhân.');
       return;
     }
 
@@ -627,50 +627,55 @@ export function useCartOperations({
     const cartItemId = `${product.slug}__${formatCode}`;
 
     if (formatCode !== 'Flashcard') {
+      const replacedExisting = cartItemsRef.current.some(
+        (it) => it.formatCode !== 'Flashcard' && it.cartItemId !== cartItemId
+      );
+
       setCartItems((prev) => {
-        const normalized = prev.map((it) => ({
-          ...it,
-          selected: it.formatCode === formatCode ? it.selected : false,
-        }));
-        const existingIdx = normalized.findIndex((it) => it.cartItemId === cartItemId);
-        if (existingIdx >= 0) {
-          const next = [...normalized];
-          next[existingIdx] = {
-            ...next[existingIdx],
-            selected: true,
-            quantity: 1,
-            unitPrice,
-            originalPrice,
-            upgradeOffset,
-            isUpgrade,
-          };
-          return next;
-        }
-        return [
-          ...normalized,
-          {
-            cartItemId,
-            productId: product.id,
-            slug: product.slug,
-            categorySlug: product.category_slug,
-            code: product.code,
-            title: product.title,
-            googleFormProductName: product.google_form_product_name || product.title,
-            formatCode,
-            unitPrice,
-            originalPrice,
-            upgradeOffset,
-            isUpgrade,
-            upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
-            quantity: 1,
-            selected: true,
-            isComboEligible: product.is_combo_eligible,
-          },
-        ];
+        const flashcardItems = prev
+          .filter((it) => it.formatCode === 'Flashcard')
+          .map((it) => ({ ...it, selected: false }));
+        const existingItem = prev.find((it) => it.cartItemId === cartItemId);
+        const nextItem: CartItem = existingItem
+          ? {
+              ...existingItem,
+              selected: true,
+              quantity: 1,
+              unitPrice,
+              originalPrice,
+              upgradeOffset,
+              isUpgrade,
+              upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+              comboPackageId: undefined,
+              comboPackageTitle: undefined,
+            }
+          : {
+              cartItemId,
+              productId: product.id,
+              slug: product.slug,
+              categorySlug: product.category_slug,
+              code: product.code,
+              title: product.title,
+              googleFormProductName: product.google_form_product_name || product.title,
+              formatCode,
+              unitPrice,
+              originalPrice,
+              upgradeOffset,
+              isUpgrade,
+              upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+              quantity: 1,
+              selected: true,
+              isComboEligible: product.is_combo_eligible,
+            };
+        return [...flashcardItems, nextItem];
       });
 
       if (isUpgrade) {
         showToast(`Đã thêm bản Nâng cấp lên Word (Chỉ bù ${formatVnd(unitPrice)}) vào giỏ hàng.`);
+      } else if (replacedExisting) {
+        showToast(
+          `Đã thay thế tài liệu trước đó bằng "${product.title}" (${formatCode}) do mỗi đơn chỉ đặt 1 tài liệu lẻ.`
+        );
       } else {
         showToast(`Đã thêm "${product.title}" (${formatCode}) vào giỏ hàng.`);
       }
@@ -731,7 +736,7 @@ export function useCartOperations({
     const status = checkOwnershipStatus(product.slug, formatCode);
 
     if (!status.canPurchase) {
-      showToast(`⚠️ ${status.errorMessage}`);
+      showToast(status.errorMessage || 'Bạn đã sở hữu tài liệu này trong Tủ sách cá nhân.');
       setIsCartOpen(true);
       return;
     }
@@ -782,45 +787,42 @@ export function useCartOperations({
         cartItemId: existingMatch ? existingMatch.cartItemId : cartItemId,
       };
       setCartItems((prev) => {
-        const normalized = prev.map((it) => ({
-          ...it,
-          selected: it.formatCode === formatCode ? it.selected : false,
-        }));
-        const existingIdx = normalized.findIndex((it) => it.cartItemId === cartItemId);
-        if (existingIdx >= 0) {
-          const next = [...normalized];
-          next[existingIdx] = {
-            ...next[existingIdx],
-            selected: true,
-            quantity: 1,
-            unitPrice,
-            originalPrice,
-            upgradeOffset,
-            isUpgrade,
-          };
-          return next;
-        }
-        return [
-          ...normalized,
-          {
-            cartItemId,
-            productId: product.id,
-            slug: product.slug,
-            categorySlug: product.category_slug,
-            code: product.code,
-            title: product.title,
-            googleFormProductName: product.google_form_product_name || product.title,
-            formatCode,
-            unitPrice,
-            originalPrice,
-            upgradeOffset,
-            isUpgrade,
-            upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
-            quantity: 1,
-            selected: true,
-            isComboEligible: product.is_combo_eligible,
-          },
-        ];
+        const flashcardItems = prev
+          .filter((it) => it.formatCode === 'Flashcard')
+          .map((it) => ({ ...it, selected: false }));
+        const existingItem = prev.find((it) => it.cartItemId === cartItemId);
+        const nextItem: CartItem = existingItem
+          ? {
+              ...existingItem,
+              selected: true,
+              quantity: 1,
+              unitPrice,
+              originalPrice,
+              upgradeOffset,
+              isUpgrade,
+              upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+              comboPackageId: undefined,
+              comboPackageTitle: undefined,
+            }
+          : {
+              cartItemId,
+              productId: product.id,
+              slug: product.slug,
+              categorySlug: product.category_slug,
+              code: product.code,
+              title: product.title,
+              googleFormProductName: product.google_form_product_name || product.title,
+              formatCode,
+              unitPrice,
+              originalPrice,
+              upgradeOffset,
+              isUpgrade,
+              upgradeFromFormat: isUpgrade ? 'PDF' : undefined,
+              quantity: 1,
+              selected: true,
+              isComboEligible: product.is_combo_eligible,
+            };
+        return [...flashcardItems, nextItem];
       });
       setCheckoutItems([checkoutBuyNowItem]);
       setIsCartOpen(false);
@@ -921,11 +923,15 @@ export function useCartOperations({
     }
 
     setCartItems((prev) => {
-      // Bỏ chọn các định dạng khác định dạng formatCode để giỏ hàng đồng nhất
-      const updated = prev.map((it) => ({
-        ...it,
-        selected: it.formatCode === formatCode ? it.selected : false,
-      }));
+      const updated =
+        formatCode !== 'Flashcard'
+          ? prev
+              .filter((it) => it.formatCode === 'Flashcard')
+              .map((it) => ({ ...it, selected: false }))
+          : prev.map((it) => ({
+              ...it,
+              selected: it.formatCode === formatCode ? it.selected : false,
+            }));
 
       for (const product of unownedProducts) {
         const status = checkOwnershipStatus(product.slug, formatCode);
@@ -1165,7 +1171,7 @@ export function useCartOperations({
     const status = checkOwnershipStatus(item.slug, newFormatCode);
 
     if (!status.canPurchase) {
-      showToast(`⚠️ ${status.errorMessage}`);
+      showToast(status.errorMessage || 'Bạn đã sở hữu tài liệu này trong Tủ sách cá nhân.');
       return;
     }
 
@@ -1300,11 +1306,6 @@ export function useCartOperations({
 
   const hasFormatConflict = selectedFormats.length > 1;
 
-  // Quy tắc: Trừ định dạng Flashcard, mỗi sản phẩm trong đơn chỉ được đặt với số lượng 1
-  const hasMultipleProductsConflict = useMemo(() => {
-    return selectedCartItems.some((it) => it.formatCode !== 'Flashcard' && it.quantity > 1);
-  }, [selectedCartItems]);
-
   const activeFormat: UiFormatCode = selectedFormats[0] || 'Word';
 
   const comboEvaluation = useMemo(() => {
@@ -1330,6 +1331,24 @@ export function useCartOperations({
     userLibrary,
     keptOwnedOptionalByCombo,
   ]);
+
+  // Quy tắc: Trừ định dạng Flashcard và gói Combo THPT trọn gói,
+  // đơn hàng tài liệu số chỉ được phép đặt duy nhất 1 sản phẩm với số lượng 1
+  const hasMultipleProductsConflict = useMemo(() => {
+    const selectedNonFlashcard = selectedCartItems.filter((it) => it.formatCode !== 'Flashcard');
+    if (selectedNonFlashcard.some((it) => Number(it.quantity || 1) !== 1)) {
+      return true;
+    }
+    if (selectedNonFlashcard.length > 1) {
+      const isValidCompleteCombo = Boolean(
+        comboEvaluation.matchedCombo && !comboEvaluation.hasExtraItems
+      );
+      if (!isValidCompleteCombo) {
+        return true;
+      }
+    }
+    return false;
+  }, [selectedCartItems, comboEvaluation.matchedCombo, comboEvaluation.hasExtraItems]);
 
   useEffect(() => {
     const prev = prevMatchedComboRef.current;

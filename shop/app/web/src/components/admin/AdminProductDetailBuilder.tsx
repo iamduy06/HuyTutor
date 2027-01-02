@@ -323,7 +323,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
             download_url: product.download_url || product.sample_pdf_url || '',
             preview_images: product.preview_images || [],
             sample_pdf_url: product.sample_pdf_url || '',
-            watermark_text: product.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR - HUYTUTOR.EDU.VN',
+            watermark_text: product.watermark_text || 'TÀI LIỆU ĐỌC THỬ HUY TUTOR',
           },
         };
       case 'gift_cross_sell':
@@ -537,7 +537,7 @@ export const AdminProductDetailBuilder: React.FC<AdminProductDetailBuilderProps>
                   onClick={() => setShowLivePreview(!showLivePreview)}
                   className="border border-gray-300 bg-white hover:border-[#e60049] text-gray-700 font-bold text-xs px-3.5 py-1.5 rounded-sm transition cursor-pointer"
                 >
-                  {showLivePreview ? 'Ẩn Xem trước' : '👁️ Xem trước'}
+                  {showLivePreview ? 'Ẩn Xem trước' : 'Xem trước'}
                 </button>
               </div>
             )}

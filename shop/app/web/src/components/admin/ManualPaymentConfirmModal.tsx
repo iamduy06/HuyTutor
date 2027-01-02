@@ -182,14 +182,13 @@ export const ManualPaymentConfirmModal: React.FC<ManualPaymentConfirmModalProps>
               </div>
 
               {/* Cảnh báo hậu quả nghiệp vụ */}
-              <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-sm p-3.5 text-amber-900">
-                <span className="text-xl">⚠️</span>
+              <div className="bg-amber-50 border border-amber-200 rounded-sm p-3.5 text-amber-900">
                 <div className="space-y-1 text-[11px]">
                   <p className="font-black text-amber-950 uppercase">Hậu quả nghiệp vụ sau khi duyệt:</p>
                   <ul className="list-disc pl-4 space-y-1 text-amber-800">
                     <li>Đơn hàng sẽ chuyển sang trạng thái <strong>ĐÃ THANH TOÁN (PAID)</strong> và hoàn tất.</li>
                     <li>Tự động cấp quyền tài liệu vào <strong>Tủ sách cá nhân (my_library)</strong> của khách ngay lập tức.</li>
-                    <li>Tự động bắn <strong>14 Entry Google Form</strong> để hệ thống gửi Gmail link tài liệu cho khách.</li>
+                    <li>Tự động bắn <strong>13 Entry Google Form</strong> để hệ thống gửi Gmail link tài liệu cho khách.</li>
                     <li className="font-bold text-rose-700">Thao tác này không thể hoàn tác.</li>
                   </ul>
                 </div>

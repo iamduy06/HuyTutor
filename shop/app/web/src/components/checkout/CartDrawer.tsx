@@ -284,8 +284,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ variant = 'desktop' }) =
                       ) : null}
 
                       {item.isInactive && (
-                        <div className="mt-2 p-2 bg-red-100 border border-red-300 rounded text-[11px] text-red-700 font-bold flex items-center gap-1.5 leading-snug">
-                          <span className="shrink-0">⚠️</span>
+                        <div className="mt-2 p-2 bg-red-100 border border-red-300 rounded text-[11px] text-red-700 font-bold leading-snug">
                           <span>
                             {item.inactiveReason ||
                               'Sản phẩm tạm ngưng kinh doanh. Vui lòng xóa món này khỏi giỏ hàng.'}
@@ -304,15 +303,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ variant = 'desktop' }) =
                           </div>
                         </div>
                       ) : item.formatCode === 'PDF' && isItemInLibrary && isItemInLibrary(item.slug, 'Word') ? (
-                        <div className="mt-2 p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-800 font-semibold flex items-start gap-1.5 leading-snug">
-                          <span className="shrink-0">⚠️</span>
+                        <div className="mt-2 p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-800 font-semibold leading-snug">
                           <span>
                             Bạn đã sở hữu định dạng Word, không cần mua thêm bản PDF vì nội dung chúng là giống nhau.
                           </span>
                         </div>
                       ) : alreadyOwned ? (
-                        <div className="mt-2 p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-800 font-semibold flex items-start gap-1.5 leading-snug">
-                          <span className="shrink-0">⚠️</span>
+                        <div className="mt-2 p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-800 font-semibold leading-snug">
                           <span>
                             Bạn đã sở hữu tài liệu này ({item.formatCode}) trong Tủ sách cá nhân! Hãy kiểm tra Tủ sách trước khi thanh toán lại.
                           </span>
@@ -434,16 +431,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ variant = 'desktop' }) =
 
         {/* Cảnh báo tài liệu đã sở hữu trong Tủ sách (Chặn thanh toán) */}
         {hasOwnedItemSelected && (
-          <div className="mx-5 mb-2 p-3 bg-amber-50 border border-amber-400 rounded-md text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
-            <span className="text-base shrink-0 leading-none">⛔</span>
-            <div>
-              <p className="font-extrabold uppercase mb-0.5">
-                Không thể thanh toán tài liệu đã sở hữu:
-              </p>
-              <p>
-                Đơn hàng có tài liệu bạn đã sở hữu trong Tủ sách cá nhân. Vui lòng bỏ tích chọn tài liệu đó để có thể tiếp tục thanh toán.
-              </p>
-            </div>
+          <div className="mx-5 mb-2 p-3 bg-amber-50 border border-amber-400 rounded-sm text-[11px] text-amber-900 leading-relaxed">
+            <p className="font-extrabold uppercase mb-0.5">
+              Không thể thanh toán tài liệu đã sở hữu:
+            </p>
+            <p>
+              Đơn hàng có tài liệu bạn đã sở hữu trong Tủ sách cá nhân. Vui lòng bỏ tích chọn tài liệu đó để có thể tiếp tục thanh toán.
+            </p>
           </div>
         )}
 
@@ -454,30 +448,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ variant = 'desktop' }) =
           </div>
         )}
 
-        {/* Cảnh báo Giới hạn số lượng tài liệu số */}
+        {/* Cảnh báo Quy tắc 1 sản phẩm phi Flashcard */}
         {hasMultipleProductsConflict && (
-          <div className="mx-5 mb-2 p-3 bg-red-50 border border-red-400 rounded-md text-[11px] text-red-700 leading-relaxed">
+          <div className="mx-5 mb-2 p-3 bg-red-50 border border-red-400 rounded-sm text-[11px] text-red-700 leading-relaxed">
             <p className="font-extrabold uppercase mb-1">
-              Giới hạn số lượng tài liệu số:
+              Quy tắc đơn hàng 1 tài liệu (Phi Flashcard):
             </p>
             <p>
-              Trừ định dạng Flashcard, mỗi tài liệu chỉ được phép đặt với số lượng 1. Vui lòng giảm số lượng về 1 để tiếp tục thanh toán.
+              Trừ định dạng Flashcard hoặc gói Combo THPT trọn gói, mỗi đơn hàng chỉ được phép đặt duy nhất 1 tài liệu với số lượng 1. Vui lòng bỏ chọn các tài liệu dư để tiếp tục thanh toán.
             </p>
           </div>
         )}
 
         {/* Cảnh báo Sản phẩm tạm ngưng kinh doanh trong giỏ (Chặn thanh toán) */}
         {hasInactiveItems && (
-          <div className="mx-5 mb-2 p-3 bg-red-50 border border-red-500 rounded-md text-[11px] text-red-700 leading-relaxed flex items-start gap-2">
-            <span className="text-base shrink-0 leading-none">⛔</span>
-            <div>
-              <p className="font-extrabold uppercase mb-0.5">
-                Có sản phẩm tạm ngưng kinh doanh trong giỏ:
-              </p>
-              <p>
-                Giỏ hàng chứa sản phẩm đã tạm ngưng kinh doanh hoặc định dạng không còn khả dụng. Vui lòng xóa các sản phẩm viền đỏ ra khỏi giỏ để có thể tiến hành thanh toán.
-              </p>
-            </div>
+          <div className="mx-5 mb-2 p-3 bg-red-50 border border-red-500 rounded-sm text-[11px] text-red-700 leading-relaxed">
+            <p className="font-extrabold uppercase mb-0.5">
+              Có sản phẩm tạm ngưng kinh doanh trong giỏ:
+            </p>
+            <p>
+              Giỏ hàng chứa sản phẩm đã tạm ngưng kinh doanh hoặc định dạng không còn khả dụng. Vui lòng xóa các sản phẩm viền đỏ ra khỏi giỏ để có thể tiến hành thanh toán.
+            </p>
           </div>
         )}
 

@@ -267,7 +267,7 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
                 : 'border-transparent text-gray-600 hover:text-gray-900'
             }`}
           >
-            📤 Tải Ảnh Nhanh Vào R2
+            Tải Ảnh Nhanh Vào R2
           </button>
         </div>
 
@@ -559,7 +559,7 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
               onClick={handleInsertUrl}
               className="px-3 py-1.5 text-xs font-bold bg-gray-800 hover:bg-gray-900 text-white rounded-sm transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              🔗 Chèn URL CDN
+              Chèn URL CDN
             </button>
             <button
               type="button"
@@ -567,7 +567,7 @@ export const R2MediaPickerModal: React.FC<R2MediaPickerModalProps> = ({
               onClick={handleInsertImgTag}
               className="px-4 py-1.5 text-xs font-bold bg-[#e60049] hover:bg-[#c4003e] text-white rounded-sm shadow-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              ⚡ Chèn thẻ &lt;img&gt;
+              Chèn thẻ &lt;img&gt;
             </button>
           </div>
         </div>

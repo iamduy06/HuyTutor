@@ -221,25 +221,91 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
     }));
   };
 
+  const syncFieldsWithBlocks = (
+    prev: Partial<Product>,
+    patch: Partial<Product>
+  ): Partial<Product> => {
+    const blocks = Array.isArray(prev.detail_blocks) ? [...prev.detail_blocks] : [];
+    const nextBlocks = blocks.map((b) => {
+      if (b.type === 'product_hero' && patch.specs !== undefined) {
+        return {
+          ...b,
+          config: { ...(b.config as ProductHeroBlockConfig), specs: patch.specs },
+        };
+      }
+      if (b.type === 'product_intro' && patch.features !== undefined) {
+        const oldBullets = ((b.config as ProductIntroBlockConfig)?.bullets || []);
+        const newBullets = patch.features.map((text, idx) => ({
+          id: oldBullets[idx]?.id || `bullet_${Date.now()}_${idx}`,
+          text,
+          is_highlight: Boolean(oldBullets[idx]?.is_highlight),
+        }));
+        return {
+          ...b,
+          config: { ...(b.config as ProductIntroBlockConfig), bullets: newBullets },
+        };
+      }
+      if (b.type === 'topic_accordion' && patch.topics !== undefined) {
+        const tCfg = b.config as TopicAccordionBlockConfig;
+        const accordions = Array.isArray(tCfg?.accordions) ? [...tCfg.accordions] : [];
+        if (accordions.length > 0) {
+          accordions[0] = { ...accordions[0], items: patch.topics };
+        } else {
+          accordions.push({
+            id: 'acc_1',
+            title: 'Danh sách các chủ đề trong bộ tài liệu',
+            default_open: true,
+            items: patch.topics,
+          });
+        }
+        return {
+          ...b,
+          config: { ...tCfg, accordions },
+        };
+      }
+      if (b.type === 'sample_groups' && patch.preview_images !== undefined) {
+        const sCfg = b.config as SampleGroupsBlockConfig;
+        const groups = Array.isArray(sCfg?.groups) ? [...sCfg.groups] : [];
+        if (groups.length > 0) {
+          groups[0] = { ...groups[0], images: patch.preview_images };
+        }
+        return {
+          ...b,
+          config: { ...sCfg, groups },
+        };
+      }
+      return b;
+    });
+    return { ...prev, ...patch, detail_blocks: nextBlocks };
+  };
+
   const handleSpecChange = (idx: number, key: keyof ProductSpec, val: string) => {
     setEditingProduct((prev) => {
       const list = [...(prev.specs || [])];
       list[idx] = { ...list[idx], [key]: val };
-      return { ...prev, specs: list };
+      return syncFieldsWithBlocks(prev, { specs: list });
     });
   };
 
   const handleAddSpec = () =>
-    setEditingProduct((prev) => ({
-      ...prev,
-      specs: [...(prev.specs || []), { label: 'Thông số mới', val: 'Nội dung thông số' }],
-    }));
+    setEditingProduct((prev) =>
+      syncFieldsWithBlocks(prev, {
+        specs: [...(prev.specs || []), { label: 'Thông số mới', val: 'Nội dung thông số' }],
+      })
+    );
 
   const handleRemoveSpec = (idx: number) =>
-    setEditingProduct((prev) => ({ ...prev, specs: (prev.specs || []).filter((_, i) => i !== idx) }));
+    setEditingProduct((prev) =>
+      syncFieldsWithBlocks(prev, {
+        specs: (prev.specs || []).filter((_, i) => i !== idx),
+      })
+    );
 
   const updateListField = (field: 'topics' | 'features', updater: (list: string[]) => string[]) =>
-    setEditingProduct((prev) => ({ ...prev, [field]: updater([...(prev[field] || [])]) }));
+    setEditingProduct((prev) => {
+      const nextList = updater([...(prev[field] || [])]);
+      return syncFieldsWithBlocks(prev, { [field]: nextList });
+    });
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -433,7 +499,7 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
             disabled={saving}
             className="bg-[#e60049] hover:bg-[#cc0041] text-white font-bold text-xs px-4 py-2 rounded-sm transition shadow-xs"
           >
-            {saving ? 'Đang lưu...' : '💾 Lưu cấu hình sản phẩm'}
+            {saving ? 'Đang lưu...' : 'Lưu cấu hình sản phẩm'}
           </button>
         </div>
 
@@ -831,11 +897,34 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
           allProducts={products}
           onChangeBlocks={(nextBlocks) => {
             const heroBlock = nextBlocks.find((b) => b.type === 'product_hero');
-            const heroImg = (heroBlock?.config as ProductHeroBlockConfig)?.image_url;
+            const heroCfg = heroBlock?.config as ProductHeroBlockConfig | undefined;
+            const introBlock = nextBlocks.find((b) => b.type === 'product_intro');
+            const introCfg = introBlock?.config as ProductIntroBlockConfig | undefined;
+            const topicBlock = nextBlocks.find((b) => b.type === 'topic_accordion');
+            const topicCfg = topicBlock?.config as TopicAccordionBlockConfig | undefined;
+            const sampleBlock = nextBlocks.find((b) => b.type === 'sample_groups');
+            const sampleCfg = sampleBlock?.config as SampleGroupsBlockConfig | undefined;
+
+            const heroImg = heroCfg?.image_url;
+            const nextSpecs = Array.isArray(heroCfg?.specs) ? heroCfg.specs : undefined;
+            const nextFeatures = Array.isArray(introCfg?.bullets)
+              ? introCfg.bullets.map((b) => (b.text || '').trim()).filter(Boolean)
+              : undefined;
+            const nextTopics = Array.isArray(topicCfg?.accordions?.[0]?.items)
+              ? topicCfg!.accordions![0].items
+              : undefined;
+            const nextPreviews = sampleCfg
+              ? (sampleCfg.groups || []).flatMap((g) => g.images || []).filter(Boolean)
+              : undefined;
+
             setEditingProduct((prev) => ({
               ...prev,
               detail_blocks: nextBlocks,
               thumbnail_url: heroImg !== undefined ? heroImg : prev.thumbnail_url,
+              specs: nextSpecs !== undefined ? nextSpecs : prev.specs,
+              features: nextFeatures !== undefined ? nextFeatures : prev.features,
+              topics: nextTopics !== undefined ? nextTopics : prev.topics,
+              preview_images: nextPreviews !== undefined ? nextPreviews : prev.preview_images,
             }));
           }}
           showToast={showToast}
@@ -943,7 +1032,11 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
                     label="Tải lên các trang ảnh đọc thử A4 trên Cloudflare R2 (`preview_images`):"
                     helperText="Kéo thả hoặc chọn nhiều ảnh cùng lúc (PNG, JPG, WEBP) để tải tự động lên Cloudflare R2."
                     images={editingProduct.preview_images || []}
-                    onImagesChange={(newImgs) => setEditingProduct((prev) => ({ ...prev, preview_images: newImgs }))}
+                    onImagesChange={(newImgs) =>
+                      setEditingProduct((prev) =>
+                        syncFieldsWithBlocks(prev, { preview_images: newImgs })
+                      )
+                    }
                     folder="samples/pages"
                     aspectRatioHint="Khổ A4 dọc tỉ lệ 1:1.414"
                   />
@@ -961,10 +1054,11 @@ export const AdminProductsTab: React.FC<AdminProductsTabProps> = ({
                         type="button"
                         onClick={() => {
                           if (!newPreviewImageUrl.trim()) return;
-                          setEditingProduct((prev) => ({
-                            ...prev,
-                            preview_images: [...(prev.preview_images || []), newPreviewImageUrl.trim()],
-                          }));
+                          setEditingProduct((prev) =>
+                            syncFieldsWithBlocks(prev, {
+                              preview_images: [...(prev.preview_images || []), newPreviewImageUrl.trim()],
+                            })
+                          );
                           setNewPreviewImageUrl('');
                         }}
                         className="bg-gray-800 hover:bg-gray-900 text-white font-bold text-xs px-3 py-1.5 rounded-sm"
